@@ -252,7 +252,8 @@ const lockOrderMoney = (contractId: string, orderId: string) => {
 
 /**
  * Поступление по заказу целиком или, с `itemId`, по его позиции без публикаций.
- * Деньги идут с ранних публикаций и услуг, лишнее — в аванс.
+ * Деньги идут с ранних публикаций и услуг, невышедшие — последними, лишнее — в
+ * аванс.
  */
 export async function addOrderPayment(
   _prev: FormState,

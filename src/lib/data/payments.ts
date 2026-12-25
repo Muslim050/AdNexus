@@ -88,8 +88,10 @@ export const charges = sql`(
 /**
  * Раскладывает незачтённые деньги договора по неоплаченным строкам `target`
  * (условие на `c` из `charges`): с ранних поступлений на ранние публикации и
- * услуги, каждую до её суммы. Деньги и долги — два отрезка от нуля: зачёт — их
- * пересечение. Только внутри батча после `lockContract` и блокировки строк.
+ * услуги, каждую до её суммы. Невышедшие публикации — последними: иначе деньги
+ * уйдут в них, а за вышедшее останется просрочка. Деньги и долги — два отрезка
+ * от нуля: зачёт — их пересечение. Только внутри батча после `lockContract` и
+ * блокировки строк.
  */
 export const allocate = (input: {
   contractId: string
@@ -116,7 +118,7 @@ export const allocate = (input: {
     ) m
     join (
       select c.booking_id, c.order_item_id, c.due,
-        sum(c.due) over (order by c.day, c.time, coalesce(c.booking_id, c.order_item_id)) as upto
+        sum(c.due) over (order by c.outcome is not distinct from 'missed', c.day, c.time, coalesce(c.booking_id, c.order_item_id)) as upto
       from ${charges} c
       where c.contract_id = ${input.contractId}::uuid and c.due > 0 and ${input.target}
     ) d on least(m.upto, d.upto) > greatest(m.upto - m.free, d.upto - d.due)

@@ -4,7 +4,12 @@ import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingFacts, contracts } from '@/db/schema'
 import { setPaymentDue } from '@/app/actions/orders'
-import { addBookingPayment, addOrderPayment } from '@/app/actions/payments'
+import {
+  addBookingPayment,
+  addOrderPayment,
+  creditOrder,
+  returnToAdvance,
+} from '@/app/actions/payments'
 import { contractFinance, financeRows } from '@/lib/data/finance'
 import { orderPlan } from '@/lib/data/plans'
 import { addTotals } from '@/lib/finance'
@@ -220,6 +225,51 @@ describe('просрочка', () => {
     )
     succeeded(await as(manager, () => setPaymentDue(order.id, '')))
     assert.deepEqual(await debt(own), [0, 0, 100_000])
+  })
+
+  it('деньги заказа закрывают невышедшую публикацию последней', async () => {
+    const own = await brand()
+    const order = await placed(own, manager, [
+      slot(await format(), day(0)),
+      slot(await format(), day(1)),
+      service(await format({ kind: 'service' })),
+    ])
+    const [early, late] = order.slots
+    await getDb()
+      .insert(bookingFacts)
+      .values({ bookingId: early.id, outcome: 'missed', createdBy: 'тест' })
+    succeeded(await as(manager, () => setPaymentDue(order.id, at(-2))))
+    assert.deepEqual(await debt(own), [700_000, 2, 0])
+
+    const pay = async (amount: string) =>
+      succeeded(
+        await as(manager, () =>
+          addOrderPayment({}, payment({ orderId: order.id }, amount)),
+        ),
+      )
+    const paid = async () => {
+      const card = await as(manager, () => orderPlan(order.id))
+      const slots = card?.items.flatMap((i) => i.slots) ?? []
+      return [early, late].map(({ id }) =>
+        Number(slots.find((s) => s.id === id)?.paid),
+      )
+    }
+    // Ранняя не вышла: вышедшее и услуга оплачены — просрочки нет.
+    await pay('700000')
+    assert.deepEqual(await paid(), [0, 500_000])
+    assert.deepEqual(await debt(own), [0, 0, 0])
+    // Остаток у невышедшей есть: следующие деньги идут в неё.
+    await pay('100000')
+    assert.deepEqual(await paid(), [100_000, 500_000])
+
+    // «Зачесть» раскладывает в том же порядке.
+    const { payments } = (await as(manager, () => orderPlan(order.id)))!
+    for (const part of payments.flatMap((p) => p.parts)) {
+      succeeded(await as(manager, () => returnToAdvance(part.id)))
+    }
+    assert.deepEqual(await paid(), [0, 0])
+    succeeded(await as(manager, () => creditOrder(order.id)))
+    assert.deepEqual(await paid(), [100_000, 500_000])
   })
 })
 
