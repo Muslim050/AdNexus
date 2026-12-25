@@ -561,7 +561,7 @@ describe('setServiceDone', () => {
       .where(eq(orderServices.id, id))
     assert.equal(first.doneBy, manager.name)
 
-    const second = await person('manager')
+    const second = await person('admin')
     succeeded(
       await changesNothing(() => as(second, () => setServiceDone(id, true))),
     )

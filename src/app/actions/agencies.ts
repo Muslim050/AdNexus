@@ -6,6 +6,7 @@ import { getDb } from '@/db'
 import { AGENCY_LINK_INDEX, advertisers, agencyBrands } from '@/db/schema'
 import { linksOverlap } from '@/lib/agencies'
 import { requireRole } from '@/lib/auth'
+import { notYourClient } from '@/lib/data/ownership'
 import { formatDay } from '@/lib/dates'
 import { dateField, isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
@@ -48,6 +49,9 @@ export async function linkBrand(
     return { errors }
   }
   if (!isUuid(agencyId)) return { error: 'Агентство не найдено' }
+  // Размещать бренд по договору агентства будет его ответственный.
+  const foreign = await notYourClient('client', agencyId, user)
+  if (foreign) return foreign
 
   const db = getDb()
   const [clients, links] = await Promise.all([
@@ -97,11 +101,13 @@ export async function closeLink(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   const id = text(fd, 'id', 36)
   const endDate = dateField(fd, 'endDate')
   if (!endDate) return { errors: { endDate: 'Укажите последний день' } }
   if (!isUuid(id)) return { error: 'Связь не найдена' }
+  const foreign = await notYourClient('link', id, user)
+  if (foreign) return foreign
 
   const db = getDb()
   const closed = await db

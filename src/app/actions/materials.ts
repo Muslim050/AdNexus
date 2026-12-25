@@ -11,6 +11,7 @@ import {
   contracts,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { notYourClient } from '@/lib/data/ownership'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
@@ -165,6 +166,8 @@ export async function reviewMaterial(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const id = text(fd, 'materialId', 36)
+  const foreign = await notYourClient('material', id, user)
+  if (foreign) return foreign
   const seen = text(fd, 'seen', 20)
   const decision = text(fd, 'decision', 20)
   const comment = text(fd, 'comment', 1000)

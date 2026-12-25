@@ -62,13 +62,11 @@ export function AdvertiserTable({
             </Td>
             <Td className="text-right tnum">{a.contractsCount}</Td>
             <Td>
-              <Access advertiser={a} canEdit={canEdit} />
+              <Access advertiser={a} canEdit={canEdit && a.own} />
             </Td>
             <Td className="tnum">{formatMoment(a.createdAt)}</Td>
             {canEdit && (
-              <Td>
-                <Edit advertiser={a} managers={managers} />
-              </Td>
+              <Td>{a.own && <Edit advertiser={a} managers={managers} />}</Td>
             )}
           </Tr>
         ))}

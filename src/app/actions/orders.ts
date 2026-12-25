@@ -45,6 +45,8 @@ import {
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { orderCatalog } from '@/lib/data/orderCatalog'
+import { visibleOrders } from '@/lib/data/clientScope'
+import { notYourClient } from '@/lib/data/ownership'
 import { checkParties } from '@/lib/data/parties'
 import { lockContract, lockOrder, noUnseenMoney } from '@/lib/data/payments'
 import { formatDay } from '@/lib/dates'
@@ -92,7 +94,7 @@ function refresh() {
 }
 
 /** Заказ, который уже записан этой формой, — для ответа и для повтора. */
-async function savedOrder(requestKey: string) {
+async function savedOrder(requestKey: string, user: SessionUser) {
   const rows = await getDb()
     .select({
       number: orders.number,
@@ -102,7 +104,7 @@ async function savedOrder(requestKey: string) {
     .from(orders)
     .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
     .leftJoin(bookings, eq(bookings.orderItemId, orderItems.id))
-    .where(eq(orders.requestKey, requestKey))
+    .where(and(eq(orders.requestKey, requestKey), visibleOrders(user)))
     .groupBy(orders.id, orderItems.id)
   if (!rows.length) return null
   const amount = rows.reduce((sum, r) => sum + Number(r.amount), 0)
@@ -129,7 +131,7 @@ export async function createOrder(
   }
 
   const repeated = async (): Promise<FormState | null> => {
-    const saved = await savedOrder(requestKey)
+    const saved = await savedOrder(requestKey, user)
     if (!saved) return null
     refresh()
     return {
@@ -146,7 +148,7 @@ export async function createOrder(
   if (failure) return (await repeated()) ?? failure
 
   refresh()
-  const saved = await savedOrder(requestKey)
+  const saved = await savedOrder(requestKey, user)
   return {
     ok: true,
     message: saved ? `${saved.title} оформлен: ${saved.about}` : undefined,
@@ -222,7 +224,7 @@ async function placeOrder(
   const paymentDue = dueField(text(fd, 'paymentDue', 10))
   if (paymentDue === false) errors.paymentDue = 'Неверная дата'
 
-  const checked = await checkPositions(fd, values, errors)
+  const checked = await checkPositions(user, fd, values, errors)
   if ('state' in checked) return checked.state
   const { items, placements, reason, overReason } = checked
 
@@ -256,6 +258,7 @@ async function placeOrder(
  * `errors` — уже найденные ошибки полей заказа.
  */
 async function checkPositions(
+  user: SessionUser,
   fd: FormData,
   values: OrderValues,
   errors: Errors,
@@ -287,6 +290,7 @@ async function checkPositions(
         advertiserId: null,
         contractId: null,
       },
+      user,
     ),
     orderCatalog(),
   ])
@@ -637,6 +641,8 @@ export async function addOrderItem(
   if (!isUuid(orderId) || !isUuid(itemId)) {
     return { error: 'Форма устарела — закройте её и откройте заново' }
   }
+  const foreign = await notYourClient('order', orderId, user)
+  if (foreign) return foreign
 
   const repeated = async (): Promise<FormState | null> => {
     const saved = await savedItem(orderId, itemId)
@@ -689,6 +695,7 @@ async function placeItem(
   if (!values) return { error: ORDER_GONE }
 
   const checked = await checkPositions(
+    user,
     fd,
     values,
     {},
@@ -738,8 +745,10 @@ export async function removeOrderItem(
   itemId: string,
   seen: Seen,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   if (!isUuid(itemId)) return { error: 'Позиция не найдена' }
+  const foreign = await notYourClient('order', orderId, user)
+  if (foreign) return foreign
   return removeItems(orderId, itemId, seen)
 }
 
@@ -748,7 +757,9 @@ export async function cancelOrder(
   orderId: string,
   seen: Seen,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
+  const foreign = await notYourClient('order', orderId, user)
+  if (foreign) return foreign
   return removeItems(orderId, null, seen)
 }
 
@@ -941,7 +952,9 @@ export async function setPaymentDue(
   orderId: string,
   value: string,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
+  const foreign = await notYourClient('order', orderId, user)
+  if (foreign) return foreign
   const paymentDue = dueField(value)
   if (paymentDue === false) return { error: 'Неверная дата' }
   const updated = isUuid(orderId)
@@ -968,6 +981,8 @@ export async function setServiceDone(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   if (!isUuid(id)) return { error: 'Услуга не найдена' }
+  const foreign = await notYourClient('service', id, user)
+  if (foreign) return foreign
   const db = getDb()
   const updated = await db
     .update(orderServices)

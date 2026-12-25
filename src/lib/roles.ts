@@ -30,7 +30,7 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
   manager: {
     label: 'Менеджер',
     about:
-      'Суммы, договоры и заказы — только своих клиентов. Кто за кого отвечает, решает администратор.',
+      'Видит суммы и меняет брони, заказы и договоры только своих клиентов. Кто за кого отвечает, решает администратор.',
   },
   viewer: { label: 'Наблюдатель', about: 'Видит всё, но ничего не меняет.' },
   advertiser: {
@@ -63,41 +63,54 @@ export const isOwner = (role: Role) =>
 export const PERMISSIONS: {
   label: string
   roles: readonly Role[]
+  /** Только своё: менеджер — своих клиентов, рекламодатель — себя. */
   own?: readonly Role[]
 }[] = [
   { label: 'Смотреть календарь и заказы', roles: STAFF, own: ['advertiser'] },
-  { label: 'Бронировать слоты', roles: EDITORS, own: ['advertiser'] },
-  { label: 'Оформлять заказы из нескольких позиций', roles: EDITORS },
-  {
-    label: 'Менять позиции и срок оплаты заказа, отменять его',
-    roles: EDITORS,
-  },
-  { label: 'Отмечать выполнение услуг', roles: EDITORS },
-  {
-    label: 'Менять и снимать брони',
-    roles: EDITORS,
-    own: ['advertiser'],
-  },
-  {
-    label: 'Загружать материалы брони',
-    roles: EDITORS,
-    own: ['advertiser'],
-  },
-  { label: 'Согласовывать материалы', roles: EDITORS },
-  { label: 'Менять статусы броней', roles: EDITORS },
-  { label: 'Вносить и удалять выплаты', roles: EDITORS },
   {
     label: 'Видеть суммы, договоры и заказы',
     roles: SEES_ALL,
     own: ['manager', 'advertiser'],
   },
-  { label: 'Создавать и отзывать отчёты клиенту', roles: EDITORS },
+  {
+    label: 'Бронировать слоты, менять и снимать брони',
+    roles: OWNERS,
+    own: ['manager', 'advertiser'],
+  },
+  {
+    label: 'Загружать материалы брони',
+    roles: OWNERS,
+    own: ['manager', 'advertiser'],
+  },
+  { label: 'Согласовывать материалы', roles: OWNERS, own: ['manager'] },
+  { label: 'Менять статусы броней', roles: OWNERS, own: ['manager'] },
+  {
+    label: 'Оформлять заказы, менять позиции и срок оплаты, отменять',
+    roles: OWNERS,
+    own: ['manager'],
+  },
+  { label: 'Отмечать выполнение услуг', roles: OWNERS, own: ['manager'] },
+  { label: 'Вносить и удалять выплаты', roles: OWNERS, own: ['manager'] },
+  {
+    label: 'Создавать и отзывать отчёты клиенту',
+    roles: OWNERS,
+    own: ['manager'],
+  },
   { label: 'Смотреть стыковку публикаций', roles: STAFF, own: ['advertiser'] },
-  { label: 'Вносить факт публикации', roles: EDITORS },
-  { label: 'Смотреть бренды, договоры и справочник', roles: STAFF },
-  { label: 'Добавлять и менять бренды и договоры', roles: EDITORS },
+  { label: 'Вносить факт публикации', roles: OWNERS, own: ['manager'] },
+  { label: 'Смотреть бренды и справочник', roles: STAFF },
+  { label: 'Добавлять клиентов', roles: EDITORS },
+  {
+    label: 'Менять клиентов, их договоры и связи с брендами',
+    roles: OWNERS,
+    own: ['manager'],
+  },
+  {
+    label: 'Выдавать доступ рекламодателям',
+    roles: OWNERS,
+    own: ['manager'],
+  },
   { label: 'Назначать клиенту ответственного менеджера', roles: OWNERS },
-  { label: 'Выдавать доступ рекламодателям', roles: EDITORS },
   { label: 'Менять форматы, пакеты и цены в справочнике', roles: EDITORS },
   { label: 'Менять правила каналов и закрывать даты', roles: EDITORS },
   { label: 'Добавлять сотрудников и менять роли', roles: OWNERS },

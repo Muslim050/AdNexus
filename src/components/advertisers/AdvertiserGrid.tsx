@@ -52,11 +52,11 @@ export function AdvertiserGrid({
               <Manager advertiser={a} />
             </CardItem>
             <CardItem label="Доступ в кабинет" wide>
-              <Access advertiser={a} canEdit={canEdit} />
+              <Access advertiser={a} canEdit={canEdit && a.own} />
             </CardItem>
           </dl>
 
-          {canEdit && (
+          {canEdit && a.own && (
             <div className="flex justify-end border-t border-line px-3 py-2">
               <Edit advertiser={a} managers={managers} />
             </div>

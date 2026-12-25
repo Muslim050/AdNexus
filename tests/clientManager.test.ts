@@ -5,6 +5,7 @@ import { getDb } from '@/db'
 import { advertisers, users } from '@/db/schema'
 import { createAdvertiser, updateAdvertiser } from '@/app/actions/advertisers'
 import { listAdvertisers } from '@/lib/data/advertisers'
+import { NOT_YOUR_CLIENT } from '@/lib/visibility'
 import {
   as,
   brand,
@@ -98,15 +99,18 @@ describe('правка', () => {
   })
 
   it('менеджер чужого клиента себе не берёт и своего не отдаёт', async () => {
-    const client = await brand('brand', null)
-    succeeded(await update(admin, client, { managerId: other.id }))
+    const client = await brand('brand', other.id)
+    const free = await brand('brand', null)
     for (const sent of [manager.id, 'none']) {
-      succeeded(await update(manager, client, { managerId: sent }))
+      for (const foreign of [client, free]) {
+        const { error } = await changesNothing(() =>
+          update(manager, foreign, { managerId: sent }),
+        )
+        assert.equal(error, NOT_YOUR_CLIENT)
+      }
+      succeeded(await update(other, client, { managerId: sent }))
       assert.equal(await managerOf(client.id), other.id)
     }
-    const free = await brand('brand', null)
-    succeeded(await update(manager, free, { managerId: manager.id }))
-    assert.equal(await managerOf(free.id), null)
   })
 
   it('форма без поля ответственного не трогает', async () => {

@@ -20,6 +20,7 @@ import {
   type ReportData,
 } from '@/lib/clientReport'
 import { reportSource } from '@/lib/data/clientReports'
+import { notYourClient } from '@/lib/data/ownership'
 import { lockContract } from '@/lib/data/payments'
 import {
   isForeignKeyViolation,
@@ -126,6 +127,10 @@ export async function createReport(
   if (Object.keys(errors).length) return { errors }
 
   if (!isUuid(orderId || contractId)) return { error: TARGET_GONE }
+  const foreign = await (orderId
+    ? notYourClient('order', orderId, user)
+    : notYourClient('contract', contractId, user))
+  if (foreign) return foreign
   const asked: Asked = {
     requestKey,
     scope: `${orderId ? `order:${orderId}` : `contract:${contractId}`}:${from}:${to}`,
@@ -242,6 +247,8 @@ export async function createReport(
 /** Закрыть ссылку насовсем: вернуть нельзя, можно создать новую версию. */
 export async function revokeReport(id: string): Promise<FormState> {
   const user = await requireRole(EDITORS)
+  const foreign = await notYourClient('report', id, user)
+  if (foreign) return foreign
   const revoked = isUuid(id)
     ? await getDb()
         .update(clientReports)

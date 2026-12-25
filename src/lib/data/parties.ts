@@ -3,7 +3,8 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
 import { contractFits } from '@/lib/agencies'
-import { EDITORS } from '@/lib/roles'
+import { EDITORS, isStaffRole, ownsClient, type SessionUser } from '@/lib/roles'
+import { NOT_YOUR_CLIENT } from '@/lib/visibility'
 import { todayTashkent } from '@/lib/week'
 
 /** Может вести брони и клиентов: включён и вправе их менять. */
@@ -25,19 +26,24 @@ export async function leadsBookings(id: string) {
 /**
  * Менеджер, договор и рекламодатель брони или заказа: договор — этого бренда
  * или агентства, которое его сегодня ведёт, менеджер ведёт брони, никто не
- * отключён. При правке (`current`) прежних менеджера, бренд и договор заново
- * не проверяем: их могли отключить, а агентство — перестать вести бренд.
+ * отключён. Менеджеру — только договоры его клиентов. При правке (`current`)
+ * прежних менеджера, бренд и договор заново не проверяем: их могли отключить, а
+ * агентство — перестать вести бренд.
  */
 export async function checkParties(
   next: { managerId: string | null; advertiserId: string; contractId: string },
-  current?: {
-    managerId: string | null
-    advertiserId: string | null
-    contractId: string | null
-  } | null,
-  /** Рекламодатель: договоры агентств ему недоступны и не называются. */
-  ownContractOnly = false,
+  current:
+    | {
+        managerId: string | null
+        advertiserId: string | null
+        contractId: string | null
+      }
+    | null
+    | undefined,
+  user: SessionUser,
 ) {
+  // Договоры агентств рекламодателю недоступны и не называются.
+  const ownContractOnly = !isStaffRole(user.role)
   const db = getDb()
   const [managerOk, [found], [brand], links] = await Promise.all([
     next.managerId && next.managerId !== current?.managerId
@@ -53,6 +59,7 @@ export async function checkParties(
         advertiserId: contracts.advertiserId,
         clientKind: advertisers.kind,
         clientStatus: advertisers.status,
+        clientManagerId: advertisers.managerId,
       })
       .from(contracts)
       .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
@@ -87,7 +94,10 @@ export async function checkParties(
       : kept || contractFits(next.advertiserId, found, links, todayTashkent()))
       ? found
       : undefined
-  if (!contract) {
+  if (found && !ownContractOnly && !ownsClient(user, found.clientManagerId)) {
+    // Цена считается со скидкой договора — по чужому её не узнать.
+    errors.contractId = NOT_YOUR_CLIENT
+  } else if (!contract) {
     errors.contractId =
       found?.clientKind === 'agency' && !ownContractOnly
         ? 'Агентство этого договора сейчас не ведёт этот бренд'

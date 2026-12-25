@@ -71,7 +71,7 @@ export function AdvertiserDetails({
           <p className="mr-auto text-xs text-ink-muted tnum">
             Добавлен: {formatMoment(a.createdAt)}
           </p>
-          {onEdit && (
+          {onEdit && a.own && (
             <Button size="sm" onClick={() => onEdit(a.id)}>
               <Pencil size={15} />
               Изменить
@@ -101,7 +101,7 @@ export function AdvertiserDetails({
           client={a}
           brands={brands}
           today={today}
-          canEdit={!!onEdit}
+          canEdit={!!onEdit && a.own}
         />
 
         <Block title="Реквизиты" plain>

@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, users } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { notYourClient } from '@/lib/data/ownership'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { hashPassword } from '@/lib/password'
 import { LOGIN_TAKEN, readUser } from '@/lib/userForm'
@@ -12,14 +13,17 @@ import { EDITORS } from '@/lib/roles'
 
 /**
  * Учётная запись рекламодателя: вход в кабинет, его брони и договоры.
- * Создают admin и manager; пароль хранится как scrypt с солью.
+ * Создают admin и manager — своим клиентам; пароль хранится как scrypt с солью.
  */
 export async function createAdvertiserUser(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   const advertiserId = text(fd, 'advertiserId', 36)
+  // Чужим входом менеджер увидел бы чужие суммы.
+  const foreign = await notYourClient('client', advertiserId, user)
+  if (foreign) return foreign
   const read = readUser(fd, true)
   if (!read.ok) return { errors: read.errors }
 
@@ -56,8 +60,10 @@ export async function updateAdvertiserUser(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   const id = text(fd, 'id', 36)
+  const foreign = await notYourClient('account', id, user)
+  if (foreign) return foreign
   const read = readUser(fd, false)
   if (!read.ok) return { errors: read.errors }
 

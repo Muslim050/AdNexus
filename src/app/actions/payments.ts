@@ -15,6 +15,8 @@ import {
 import { requireRole } from '@/lib/auth'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking } from '@/lib/data/materials'
+import { ownContract } from '@/lib/data/clientScope'
+import { notYourClient } from '@/lib/data/ownership'
 import {
   allocate,
   charges,
@@ -83,11 +85,19 @@ function readPayment(fd: FormData) {
 type PaymentValues = NonNullable<ReturnType<typeof readPayment>['values']>
 
 /** Поступление, которое уже записала эта форма: двойной клик, потерянный ответ. */
-async function repeated(requestKey: string): Promise<FormState | null> {
+async function repeated(
+  requestKey: string,
+  user: SessionUser,
+): Promise<FormState | null> {
   const [saved] = await getDb()
     .select({ amount: payments.amount })
     .from(payments)
-    .where(eq(payments.requestKey, requestKey))
+    .where(
+      and(
+        eq(payments.requestKey, requestKey),
+        ownContract(payments.contractId, user),
+      ),
+    )
   if (!saved) return null
   return {
     ok: true,
@@ -111,12 +121,13 @@ function recorded(amount: string, rows: { amount: string }[]): FormState {
 
 /** Проверяет форму и записывает поступление один раз на её ключ. */
 async function record(
+  user: SessionUser,
   fd: FormData,
   write: (values: PaymentValues) => Promise<FormState>,
 ): Promise<FormState> {
   const { values, state } = readPayment(fd)
   if (!values) return state
-  const before = await repeated(values.requestKey)
+  const before = await repeated(values.requestKey, user)
   if (before) {
     refresh()
     return before
@@ -129,7 +140,9 @@ async function record(
     result = { error: 'Не удалось внести оплату. Попробуйте ещё раз' }
   }
   refresh()
-  return result.ok ? result : ((await repeated(values.requestKey)) ?? result)
+  return result.ok
+    ? result
+    : ((await repeated(values.requestKey, user)) ?? result)
 }
 
 const insertPayment = (
@@ -151,7 +164,9 @@ export async function addContractPayment(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const contractId = text(fd, 'contractId', 36)
-  return record(fd, async (values) => {
+  const foreign = await notYourClient('contract', contractId, user)
+  if (foreign) return foreign
+  return record(user, fd, async (values) => {
     const { rowCount } = isUuid(contractId)
       ? await insertPayment(
           crypto.randomUUID(),
@@ -187,7 +202,9 @@ export async function addBookingPayment(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const bookingId = text(fd, 'bookingId', 36)
-  return record(fd, async (values) => {
+  const foreign = await notYourClient('booking', bookingId, user)
+  if (foreign) return foreign
+  return record(user, fd, async (values) => {
     const { contractId, error } = await bookingContract(bookingId)
     if (!contractId) return { error }
     const id = crypto.randomUUID()
@@ -262,7 +279,9 @@ export async function addOrderPayment(
   const user = await requireRole(EDITORS)
   const orderId = text(fd, 'orderId', 36)
   const itemId = text(fd, 'itemId', 36)
-  return record(fd, async (values) => {
+  const foreign = await notYourClient('order', orderId, user)
+  if (foreign) return foreign
+  return record(user, fd, async (values) => {
     const contractId = await orderContract(orderId)
     if (!contractId || (itemId && !isUuid(itemId))) {
       return { error: ORDER_GONE }
@@ -310,6 +329,8 @@ const credited = (rows: { amount: string }[]): FormState => {
  */
 export async function creditOrder(orderId: string): Promise<FormState> {
   const user = await requireRole(EDITORS)
+  const foreign = await notYourClient('order', orderId, user)
+  if (foreign) return foreign
   const contractId = await orderContract(orderId)
   if (!contractId) return { error: ORDER_GONE }
   const [, , , , { rows }] = await getDb().batch([
@@ -326,6 +347,8 @@ export async function creditOrder(orderId: string): Promise<FormState> {
 /** То же — в одну публикацию. */
 export async function creditBooking(bookingId: string): Promise<FormState> {
   const user = await requireRole(EDITORS)
+  const foreign = await notYourClient('booking', bookingId, user)
+  if (foreign) return foreign
   const { contractId, error } = await bookingContract(bookingId)
   if (!contractId) return { error }
   const [, , { rows }] = await getDb().batch([
@@ -342,8 +365,10 @@ export async function creditBooking(bookingId: string): Promise<FormState> {
 
 /** Вернуть зачёт в аванс: деньги остаются на договоре. */
 export async function returnToAdvance(id: string): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   if (!isUuid(id)) return { error: 'Зачёт уже возвращён' }
+  const foreign = await notYourClient('allocation', id, user)
+  if (foreign) return foreign
   const db = getDb()
   const [, removed] = await db.batch([
     lockContract(
@@ -372,8 +397,10 @@ export async function deletePayment(
   id: string,
   seen: string[] = [],
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   if (!isUuid(id)) return { error: PAYMENT_GONE }
+  const foreign = await notYourClient('payment', id, user)
+  if (foreign) return foreign
   const db = getDb()
   const [, removed, left] = await db.batch([
     lockContract(

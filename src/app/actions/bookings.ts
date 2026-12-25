@@ -36,6 +36,7 @@ import {
 import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
+import { notYourClient } from '@/lib/data/ownership'
 import { checkParties } from '@/lib/data/parties'
 import { lockContract, noUnseenMoney, paidSql } from '@/lib/data/payments'
 import {
@@ -218,7 +219,7 @@ async function readBooking(
       .where(eq(placementFormats.id, values.formatId))
       .limit(1),
     formatPrices(values.formatId),
-    checkParties(values, current, isAdvertiser),
+    checkParties(values, current, user),
   ])
   const refusal = formatRefusal(format, current?.formatId)
   if (!format || refusal) {
@@ -782,13 +783,15 @@ export async function updateBooking(
   }
 }
 
-/** Смена статуса брони. Только admin. */
+/** Смена статуса брони: admin — любой, менеджер — своих клиентов. */
 export async function setBookingStatus(
   id: string,
   status: string,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   if (!isBookingStatus(status)) return { error: 'Неизвестный статус' }
+  const foreign = await notYourClient('booking', id, user)
+  if (foreign) return foreign
   const db = getDb()
   const updated = await db
     .update(bookings)
@@ -812,7 +815,7 @@ export async function setBookingStatus(
 }
 
 /**
- * Снять бронь: admin — любую, рекламодатель — свою, пока «Отправлен» и без
+ * Снять бронь: admin — любую, менеджер — своих клиентов, рекламодатель — свою, пока «Отправлен» и без
  * оплаты. Деньги возвращаются в аванс договора: `seen` — зачёты, которые видел
  * сотрудник. Стали другими — не снимаем и просим подтвердить заново.
  */

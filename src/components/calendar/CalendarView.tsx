@@ -171,11 +171,11 @@ export function CalendarView({
   const canCreate =
     canBook &&
     formats.some((f) => f.isActive && isSingleSlot(f)) &&
-    // Рекламодателю без договора бронировать не по чему.
-    (role !== 'advertiser' || contracts.length > 0)
+    // Без договора бронировать не по чему.
+    contracts.length > 0
   const createHint =
-    role === 'advertiser' && contracts.length === 0
-      ? 'Для брони нужен договор — обратитесь к менеджеру'
+    contracts.length === 0
+      ? `Для брони нужен договор${role === 'advertiser' ? ' — обратитесь к менеджеру' : ''}`
       : 'Сначала добавьте формат в «Справочнике»'
   const book = (date: string, time: string, formatId = '') =>
     setCreate((c) => ({

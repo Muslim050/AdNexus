@@ -8,6 +8,7 @@ import { advertisers } from '@/db/schema'
 import { NO_MANAGER, isAdvertiserStatus, isBrandColor } from '@/lib/advertisers'
 import { requireRole } from '@/lib/auth'
 import { parseAttachedFile } from '@/lib/files'
+import { notYourClient } from '@/lib/data/ownership'
 import { leadsBookings } from '@/lib/data/parties'
 import { isEmail, text, type FormState } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
@@ -103,6 +104,8 @@ export async function updateAdvertiser(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const id = text(fd, 'id', 36)
+  const foreign = await notYourClient('client', id, user)
+  if (foreign) return foreign
   const read = readAdvertiser(fd)
   if (!read.ok) return { errors: read.errors }
 

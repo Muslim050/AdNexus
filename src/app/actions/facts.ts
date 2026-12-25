@@ -10,6 +10,7 @@ import {
   placementFormats,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
 import { isInReport } from '@/lib/data/clientReports'
 import { BOOKING_GONE } from '@/lib/bookings'
@@ -79,6 +80,8 @@ export async function saveFact(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const bookingId = text(fd, 'bookingId', 36)
+  const foreign = await notYourClient('booking', bookingId, user)
+  if (foreign) return foreign
   const outcome = text(fd, 'outcome', 20)
   const date = dateField(fd, 'date')
   const time = text(fd, 'time', 5)
@@ -185,7 +188,9 @@ export async function saveFact(
 
 /** Убрать ошибочный факт: публикация снова ждёт стыковки. */
 export async function deleteFact(bookingId: string): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
+  const foreign = await notYourClient('booking', bookingId, user)
+  if (foreign) return foreign
   const removed = await getDb()
     .delete(bookingFacts)
     .where(eq(bookingFacts.bookingId, bookingId))
