@@ -25,8 +25,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser()
   // ended: cookie ещё жива, а доступа уже нет — proxy её уберёт, иначе вход
-  // и кабинет перекидывали бы друг на друга без конца.
-  if (!user) redirect('/login?ended=1')
+  // и кабинет перекидывали бы друг на друга без конца. Без cookie метка не
+  // нужна: «Назад» после нового входа стёр бы уже новую сессию.
+  if (!user) redirect((await getSession()) ? '/login?ended=1' : '/login')
   return user
 }
 

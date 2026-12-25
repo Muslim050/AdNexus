@@ -8,8 +8,20 @@ import { SESSION_COOKIE, decodeSession } from '@/lib/token'
  * активность пользователя страницы проверяют сами, с базой (lib/auth).
  */
 export function proxy(request: NextRequest) {
-  const session = decodeSession(request.cookies.get(SESSION_COOKIE)?.value)
   const { pathname } = request.nextUrl
+
+  // Серверное действие ждёт ответ действия: вместо него редирект отсюда
+  // выглядел бы в форме сбоем сервера. Доступ каждое действие проверяет само
+  // (requireRole) и само отправляет на вход. На /api действий нет.
+  if (
+    request.method === 'POST' &&
+    request.headers.has('next-action') &&
+    !pathname.startsWith('/api/')
+  ) {
+    return NextResponse.next()
+  }
+
+  const session = decodeSession(request.cookies.get(SESSION_COOKIE)?.value)
   const onLogin = pathname === '/login'
 
   if (!session && !onLogin) {
