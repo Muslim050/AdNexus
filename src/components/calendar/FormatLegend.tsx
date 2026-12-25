@@ -161,8 +161,9 @@ function Check({
   return (
     <label
       title={title ?? children}
+      // relative держит скрытый input внутри: иначе он растягивает страницу.
       className={cn(
-        'flex cursor-pointer items-center gap-2.5 px-1 py-1.5 text-[13px] text-ink-soft hover:bg-ink/4',
+        'relative flex cursor-pointer items-center gap-2.5 px-1 py-1.5 text-[13px] text-ink-soft hover:bg-ink/4',
         className,
       )}
     >

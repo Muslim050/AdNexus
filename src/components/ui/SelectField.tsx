@@ -267,7 +267,7 @@ function OptionText({ option: o }: { option: SelectOption }) {
       )}
       <span className="min-w-0">
         {/* Длинное название переносим: форматы различаются его концом. */}
-        <span className="line-clamp-2 whitespace-normal break-words">
+        <span className="line-clamp-3 whitespace-normal break-words">
           {o.label}
         </span>
         {o.hint && (
