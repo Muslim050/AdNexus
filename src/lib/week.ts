@@ -152,3 +152,21 @@ export function monthGrid(year: number, month: number): string[][] {
     Array.from({ length: 7 }, (_, d) => addDays(start, w * 7 + d)),
   )
 }
+
+/** Недели, в которые попадает месяц дня `iso`: от четырёх до шести. */
+export const monthWeeks = (iso: string): string[][] =>
+  monthGrid(yearOf(iso), monthIndex(iso)).filter((week) =>
+    week.some((day) => day.slice(0, 7) === iso.slice(0, 7)),
+  )
+
+/** Тот же день через `months` месяцев: 31 января → 28 февраля. */
+export function addMonths(iso: string, months: number): string {
+  const at = yearOf(iso) * 12 + monthIndex(iso) + months
+  const [year, month] = [Math.floor(at / 12), at % 12]
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return toIso(new Date(Date.UTC(year, month, Math.min(dayOfMonth(iso), last))))
+}
+
+/** «Ноябрь 2026». */
+export const monthTitle = (iso: string) =>
+  `${MONTHS[monthIndex(iso)]} ${yearOf(iso)}`

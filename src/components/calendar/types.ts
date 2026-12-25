@@ -87,7 +87,8 @@ export interface BookingEvent {
   createdAt: string
 }
 
-export type CalendarView = 'week' | 'day'
+export const CALENDAR_VIEWS = ['month', 'week', 'day'] as const
+export type CalendarView = (typeof CALENDAR_VIEWS)[number]
 
 /**
  * Чья публикация — подпись слота после времени: «Artel · Зимняя кампания».

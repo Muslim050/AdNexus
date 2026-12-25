@@ -20,7 +20,16 @@ import { isBooker, type Role } from '@/lib/roles'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { useStoredFlag } from '@/lib/useStoredFlag'
-import { addDays, humanDate, longDay, weekDays, weekTitle } from '@/lib/week'
+import {
+  addDays,
+  addMonths,
+  humanDate,
+  longDay,
+  monthTitle,
+  monthWeeks,
+  weekDays,
+  weekTitle,
+} from '@/lib/week'
 import {
   BookingFields,
   type AdvertiserChoice,
@@ -31,15 +40,51 @@ import {
 import { FormatLegend, StatusLegend } from './FormatLegend'
 import { GroupedDays } from './GroupedDays'
 import { MiniMonth } from './MiniMonth'
+import { MonthGrid } from './MonthGrid'
 import { SlotDetails } from './SlotDetails'
 import { TimeGrid } from './TimeGrid'
-import type { CalendarSlot, CalendarView as View, ListPeriod } from './types'
+import {
+  CALENDAR_VIEWS,
+  type CalendarSlot,
+  type CalendarView as View,
+  type ListPeriod,
+} from './types'
 import { useCalendarHref } from './useCalendarHref'
 import { UpcomingPanel } from './UpcomingPanel'
 
+/** Подписи режима: кнопка, стрелки и сдвиг на соседний период. */
+const VIEW: Record<
+  View,
+  {
+    label: string
+    prev: string
+    next: string
+    shift: (day: string, by: 1 | -1) => string
+  }
+> = {
+  month: {
+    label: 'Месяц',
+    prev: 'Предыдущий месяц',
+    next: 'Следующий месяц',
+    shift: addMonths,
+  },
+  week: {
+    label: 'Неделя',
+    prev: 'Предыдущая неделя',
+    next: 'Следующая неделя',
+    shift: (day, by) => addDays(day, by * 7),
+  },
+  day: {
+    label: 'День',
+    prev: 'Предыдущий день',
+    next: 'Следующий день',
+    shift: addDays,
+  },
+}
+
 interface Props {
   view: View
-  /** Выбранный день: в режиме «Неделя» — любой день недели. */
+  /** Выбранный день: в «Неделе» и «Месяце» — любой их день. */
   anchor: string
   weekStart: string
   today: string
@@ -81,8 +126,20 @@ export function CalendarView({
   // Брендов у агентства несколько — ему их подписываем.
   const ownBrand = role === 'advertiser' && !user?.isAgency
   const formRole = role === 'advertiser' ? 'advertiser' : 'staff'
-  const days = view === 'day' ? [anchor] : weekDays(weekStart)
-  const step = view === 'day' ? 1 : 7
+  // У месяца — его собственные дни, без хвостов соседних в сетке.
+  const days = {
+    day: () => [anchor],
+    week: () => weekDays(weekStart),
+    month: () =>
+      monthWeeks(anchor)
+        .flat()
+        .filter((day) => day.slice(0, 7) === anchor.slice(0, 7)),
+  }[view]()
+  const title = {
+    day: humanDate(anchor),
+    week: weekTitle(weekStart),
+    month: monthTitle(anchor),
+  }[view]
   const calendarHref = useCalendarHref()
   const [hidden, setHidden] = useState<string[]>([])
   const [create, setCreate] = useState({
@@ -181,26 +238,22 @@ export function CalendarView({
           </Link>
           <div className="flex">
             <Link
-              href={calendarHref(view, addDays(anchor, -step))}
-              aria-label={
-                view === 'day' ? 'Предыдущий день' : 'Предыдущая неделя'
-              }
+              href={calendarHref(view, VIEW[view].shift(anchor, -1))}
+              aria-label={VIEW[view].prev}
               className="flex h-9 w-9 items-center justify-center text-ink-soft hover:bg-ink/6 hover:text-ink focus-ring"
             >
               <ChevronLeft size={18} />
             </Link>
             <Link
-              href={calendarHref(view, addDays(anchor, step))}
-              aria-label={
-                view === 'day' ? 'Следующий день' : 'Следующая неделя'
-              }
+              href={calendarHref(view, VIEW[view].shift(anchor, 1))}
+              aria-label={VIEW[view].next}
               className="flex h-9 w-9 items-center justify-center text-ink-soft hover:bg-ink/6 hover:text-ink focus-ring"
             >
               <ChevronRight size={18} />
             </Link>
           </div>
           <h2 className="min-w-0 font-display text-[16px] font-bold text-ink sm:text-xl">
-            {view === 'day' ? humanDate(anchor) : weekTitle(weekStart)}
+            {title}
           </h2>
 
           {/* На телефоне — второй строкой во всю ширину: режим, группы, бронь. */}
@@ -208,48 +261,50 @@ export function CalendarView({
             <span className="eyebrow hidden text-ink-muted 2xl:block">
               {visible.length} {plural(visible.length)}
             </span>
-            <label
-              title="Слоты дня — по форматам, без шкалы времени"
-              className="flex h-9 cursor-pointer items-center gap-2 text-[13px] sm:px-1.5 font-semibold text-ink-soft transition-colors hover:text-ink"
-            >
-              <input
-                type="checkbox"
-                checked={grouped}
-                onChange={(e) => setGrouped(e.target.checked)}
-                className="peer sr-only"
-              />
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'flex h-[18px] w-[18px] shrink-0 items-center justify-center border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-1',
-                  grouped
-                    ? 'border-indigo-500 bg-indigo-500 text-white'
-                    : 'border-ink/30',
-                )}
+            {view !== 'month' && (
+              <label
+                title="Слоты дня — по форматам, без шкалы времени"
+                className="flex h-9 cursor-pointer items-center gap-2 text-[13px] sm:px-1.5 font-semibold text-ink-soft transition-colors hover:text-ink"
               >
-                {grouped && <Check size={13} strokeWidth={3} />}
-              </span>
-              Группировать
-            </label>
-            {/* Режим: неделя или день. */}
+                <input
+                  type="checkbox"
+                  checked={grouped}
+                  onChange={(e) => setGrouped(e.target.checked)}
+                  className="peer sr-only"
+                />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'flex h-[18px] w-[18px] shrink-0 items-center justify-center border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-1',
+                    grouped
+                      ? 'border-indigo-500 bg-indigo-500 text-white'
+                      : 'border-ink/30',
+                  )}
+                >
+                  {grouped && <Check size={13} strokeWidth={3} />}
+                </span>
+                Группировать
+              </label>
+            )}
+            {/* Режим: месяц, неделя или день. */}
             <div
               className="flex border border-ink/20"
               role="group"
               aria-label="Режим"
             >
-              {(['week', 'day'] as const).map((v) => (
+              {CALENDAR_VIEWS.map((v) => (
                 <Link
                   key={v}
                   href={calendarHref(v, anchor)}
                   aria-current={view === v ? 'page' : undefined}
                   className={cn(
-                    'flex h-9 items-center px-3.5 text-[13px] font-semibold transition-colors focus-ring',
+                    'flex h-9 items-center px-2.5 text-[13px] sm:px-3.5 font-semibold transition-colors focus-ring',
                     view === v
                       ? 'bg-forest text-white'
                       : 'text-ink-soft hover:bg-ink/6 hover:text-ink',
                   )}
                 >
-                  {v === 'week' ? 'Неделя' : 'День'}
+                  {VIEW[v].label}
                 </Link>
               ))}
             </div>
@@ -278,7 +333,15 @@ export function CalendarView({
           </div>
         </div>
 
-        {grouped ? (
+        {view === 'month' ? (
+          <MonthGrid
+            anchor={anchor}
+            today={today}
+            slots={visible}
+            ownBrand={ownBrand}
+            onOpen={(s) => setOpenedId(s.id)}
+          />
+        ) : grouped ? (
           <GroupedDays
             days={days}
             today={today}
