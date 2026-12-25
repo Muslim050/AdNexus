@@ -85,16 +85,23 @@ export const solidSum = (value: number | string) =>
 export const isEmail = (value: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 
-/**
- * Нарушение уникальности в Postgres — код 23505, в том числе внутри обёртки
- * Drizzle. С именем индекса — только его.
- */
-export function isUniqueViolation(err: unknown, index?: string): boolean {
+/** Ошибка Postgres с этим кодом, в том числе внутри обёртки Drizzle. */
+function pgError(err: unknown, wanted: string) {
   let e: unknown = err
   for (let i = 0; i < 3 && e; i++) {
-    const { code, constraint } = e as { code?: string; constraint?: string }
-    if (code === '23505') return !index || constraint === index
-    e = (e as { cause?: unknown }).cause
+    const found = e as { code?: string; constraint?: string; cause?: unknown }
+    if (found.code === wanted) return found
+    e = found.cause
   }
-  return false
+  return null
 }
+
+/** Нарушение уникальности — код 23505. С именем индекса — только его. */
+export function isUniqueViolation(err: unknown, index?: string): boolean {
+  const found = pgError(err, '23505')
+  return !!found && (!index || found.constraint === index)
+}
+
+/** Строки, на которую ссылается запись, уже нет — код 23503. */
+export const isForeignKeyViolation = (err: unknown): boolean =>
+  !!pgError(err, '23503')

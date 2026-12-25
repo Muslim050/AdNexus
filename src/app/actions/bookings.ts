@@ -19,13 +19,18 @@ import { dropFile } from '@/lib/blob'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
-import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
+import {
+  BOOKING_GONE,
+  isBookingStatus,
+  type BookingStatus,
+} from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
   formatSum,
+  isForeignKeyViolation,
   isUniqueViolation,
   numberField,
   text,
@@ -350,14 +355,15 @@ async function editableBooking(id: string, user: SessionUser) {
     .from(bookings)
     .where(eq(bookings.id, id))
     .limit(1)
-  if (!row) return { error: 'Бронь не найдена — возможно, её уже сняли' }
+  if (!row) return { error: BOOKING_GONE }
   if (user.role === 'advertiser') {
     if (!user.advertiserId || row.advertiserId !== user.advertiserId) {
       return { error: 'Нет доступа к этой брони' }
     }
     if (row.status !== 'sent' || row.orderItemId) {
       return {
-        error: 'Бронь уже принята в работу — изменить её может только менеджер',
+        error:
+          'Бронь уже принята в работу — изменить или отменить её может только менеджер',
       }
     }
   }
@@ -613,7 +619,7 @@ export async function setBookingStatus(
       .select({ id: bookings.id })
       .from(bookings)
       .where(eq(bookings.id, id))
-    return { error: kept ? NOT_A_REQUEST : 'Бронь не найдена' }
+    return { error: kept ? NOT_A_REQUEST : BOOKING_GONE }
   }
   refresh()
   return { ok: true }
@@ -664,10 +670,14 @@ export async function deleteBooking(id: string): Promise<FormState> {
   ])
   if (!removed.length) {
     refresh()
+    // Почему не сняли — по данным на сейчас: пока ждали, бронь могли снять
+    // или принять в работу.
+    const left = await editableBooking(id, user)
+    if ('error' in left) return { error: left.error }
     return {
       error:
         user.role === 'advertiser'
-          ? 'Заявку уже приняли в работу — отменить её может только менеджер'
+          ? 'По заявке уже есть оплата или факт публикации — обратитесь к менеджеру'
           : 'По брони есть поступления или факт публикации — сначала удалите их',
     }
   }
@@ -709,18 +719,24 @@ export async function addBookingPayment(
     .from(bookings)
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  if (!booking) return { error: 'Бронь не найдена' }
+  if (!booking) return { error: BOOKING_GONE }
 
-  await getDb()
-    .insert(bookingPayments)
-    .values({
-      bookingId,
-      amount: amount.toFixed(2),
-      // Дата и время — по Ташкенту.
-      paidAt: new Date(`${date}T${time}:00+05:00`),
-      comment,
-      createdBy: user.name,
-    })
+  try {
+    await getDb()
+      .insert(bookingPayments)
+      .values({
+        bookingId,
+        amount: amount.toFixed(2),
+        // Дата и время — по Ташкенту.
+        paidAt: new Date(`${date}T${time}:00+05:00`),
+        comment,
+        createdBy: user.name,
+      })
+  } catch (err) {
+    // Бронь сняли после проверки выше: поступление не записано.
+    if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
+    throw err
+  }
   refresh()
   return {
     ok: true,

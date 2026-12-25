@@ -10,6 +10,7 @@ import {
   bookings,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
@@ -71,7 +72,7 @@ export async function uploadMaterial(
       .orderBy(desc(bookingMaterials.version))
       .limit(1),
   ])
-  if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
+  if (!booking) return { error: BOOKING_GONE }
   // Повтор той же отправки после обрыва связи: версия уже есть, даже если
   // время выхода с тех пор наступило.
   const own =

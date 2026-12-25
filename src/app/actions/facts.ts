@@ -11,10 +11,17 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking } from '@/lib/data/materials'
 import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
 import { parseAttachedFile } from '@/lib/files'
-import { dateField, numberField, text, type FormState } from '@/lib/forms'
+import {
+  dateField,
+  isForeignKeyViolation,
+  numberField,
+  text,
+  type FormState,
+} from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
 import { EDITORS } from '@/lib/roles'
 
@@ -90,7 +97,7 @@ export async function saveFact(
     .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
+  if (!booking) return { error: BOOKING_GONE }
 
   const now = Date.now()
   const publishedAt = published ? new Date(`${date}T${time}:00+05:00`) : null
@@ -117,17 +124,25 @@ export async function saveFact(
       sql<boolean>`coalesce((select m.status = 'approved' from ${bookingMaterials} m where m.booking_id = ${bookingId} order by m.version desc limit 1), false)`,
     createdBy: user.name,
   }
-  const [, [saved]] = await db.batch([
-    lockBooking(bookingId),
-    db
-      .insert(bookingFacts)
-      .values({ bookingId, ...values })
-      .onConflictDoUpdate({
-        target: bookingFacts.bookingId,
-        set: { ...values, updatedAt: new Date() },
-      })
-      .returning({ materialApproved: bookingFacts.materialApproved }),
-  ])
+  let saved: { materialApproved: boolean | null }
+  try {
+    const [, rows] = await db.batch([
+      lockBooking(bookingId),
+      db
+        .insert(bookingFacts)
+        .values({ bookingId, ...values })
+        .onConflictDoUpdate({
+          target: bookingFacts.bookingId,
+          set: { ...values, updatedAt: new Date() },
+        })
+        .returning({ materialApproved: bookingFacts.materialApproved }),
+    ])
+    saved = rows[0]
+  } catch (err) {
+    // Бронь сняли после проверки выше: факт не записан.
+    if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
+    throw err
+  }
 
   const old = booking.fact?.screenshot
   if (old && old.pathname !== values.screenshot?.pathname) await dropFile(old)

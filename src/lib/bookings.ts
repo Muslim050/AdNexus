@@ -23,3 +23,6 @@ export const BOOKING_STATUS: Record<
 
 export const isBookingStatus = (v: unknown): v is BookingStatus =>
   BOOKING_STATUSES.includes(v as BookingStatus)
+
+/** Ответ действий, когда брони уже нет. */
+export const BOOKING_GONE = 'Бронь не найдена — возможно, её уже сняли'

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { newPriceField } from './forms'
+import {
+  isForeignKeyViolation,
+  isUniqueViolation,
+  newPriceField,
+} from './forms'
 
 const read = (price: string, validFrom: string) => {
   const fd = new FormData()
@@ -39,5 +43,34 @@ describe('newPriceField', () => {
 
   it('неверная дата — ошибка даты', () => {
     assert.deepEqual(read('100', '01.01.2027').errors, ['validFrom'])
+  })
+})
+
+describe('ошибки Postgres', () => {
+  const unique = { code: '23505', constraint: 'bookings_slot_unique' }
+  const missing = { code: '23503', constraint: 'booking_payments_booking_fk' }
+  const wrapped = (cause: unknown) => new Error('Failed query', { cause })
+
+  it('код находим и в самой ошибке, и внутри обёртки Drizzle', () => {
+    assert.equal(isForeignKeyViolation(missing), true)
+    assert.equal(isForeignKeyViolation(wrapped(missing)), true)
+    assert.equal(isUniqueViolation(wrapped(unique)), true)
+  })
+
+  it('один код не принимаем за другой', () => {
+    assert.equal(isForeignKeyViolation(wrapped(unique)), false)
+    assert.equal(isUniqueViolation(wrapped(missing)), false)
+  })
+
+  it('с именем индекса — только он', () => {
+    assert.equal(isUniqueViolation(unique, 'bookings_slot_unique'), true)
+    assert.equal(isUniqueViolation(unique, 'другой'), false)
+  })
+
+  it('обрыв сети и пустая ошибка — не отказ базы', () => {
+    for (const err of [new Error('fetch failed'), null, undefined]) {
+      assert.equal(isForeignKeyViolation(err), false)
+      assert.equal(isUniqueViolation(err), false)
+    }
   })
 })
