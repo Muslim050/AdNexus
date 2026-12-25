@@ -15,11 +15,18 @@ const row = (over: Partial<ContractRow>): ContractRow => ({
   requests: 0,
   paid: 0,
   left: 0,
+  advance: 0,
   ...over,
 })
 
 it('итоги складываются до тийина, пустой список — нули', () => {
-  assert.deepEqual(addTotals([]), { total: 0, requests: 0, paid: 0, left: 0 })
+  assert.deepEqual(addTotals([]), {
+    total: 0,
+    requests: 0,
+    paid: 0,
+    left: 0,
+    advance: 0,
+  })
   const s = addTotals([row({ total: 0.1 }), row({ total: 0.2, left: 0.2 })])
   assert.deepEqual([s.total, s.left], [0.3, 0.2])
 })

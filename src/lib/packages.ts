@@ -3,6 +3,12 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 /** Похоже на id из базы: с другим значением запрос упал бы. */
 export const isUuid = (value: string) => UUID.test(value)
 
+/** Только id из того, что прислал браузер, без повторов. */
+export const uuids = (value: unknown) =>
+  Array.isArray(value)
+    ? [...new Set(value.filter((v) => typeof v === 'string' && isUuid(v)))]
+    : []
+
 /** Строка состава пакета. */
 export interface PackageItem {
   formatId: string

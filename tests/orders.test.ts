@@ -69,16 +69,16 @@ async function threeItems() {
 const remove = (
   orderId: string,
   itemId: string,
-  seen: { items: string[]; done: string[] },
+  seen: Parameters<typeof cancelOrder>[1],
 ) => as(manager, () => removeOrderItem(orderId, itemId, seen))
-const cancel = (orderId: string, seen: { items: string[]; done: string[] }) =>
+const cancel = (orderId: string, seen: Parameters<typeof cancelOrder>[1]) =>
   as(manager, () => cancelOrder(orderId, seen))
 const add = (fd: FormData) => as(manager, () => addOrderItem({}, fd))
 const create = (fd: FormData) => as(manager, () => createOrder({}, fd))
 const markDone = (id: string, done = true) =>
   as(manager, () => setServiceDone(id, done))
 
-const HAS_MONEY = /Есть поступления или факт выхода/
+const HAS_MONEY = /Есть факт выхода|Оплата изменилась/
 const CHANGED = /Состав заказа изменился/
 const DONE = /Уже выполнены услуги/
 

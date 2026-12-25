@@ -56,7 +56,7 @@ setupStand(async () => {
       addOrderPayment({}, payment({ orderId: plan.id }, '600000')),
     ),
   )
-  // Переплата брони долг заказа не гасит.
+  // Лишнее по брони долг заказа не гасит: лежит авансом.
   succeeded(
     await as(manager, () =>
       addBookingPayment({}, payment({ bookingId: over.id }, '450000')),
@@ -68,24 +68,26 @@ const rowsFor = (who: typeof manager) => as(who, financeRows)
 const MINE = {
   total: 1_400_000,
   requests: 300_000,
-  paid: 1_050_000,
+  paid: 1_000_000,
   left: 400_000,
+  advance: 50_000,
 }
 
 describe('financeRows', () => {
   it('рекламодатель видит только свой бренд, брони без договора отдельно', async () => {
     const rows = await rowsFor(mine.user)
     assert.deepEqual(
-      rows.map(({ number, total, requests, paid, left }) => ({
+      rows.map(({ number, total, requests, paid, left, advance }) => ({
         number,
         total,
         requests,
         paid,
         left,
+        advance,
       })),
       [
         { number: mine.contract.number, ...MINE },
-        { number: null, total: 7, requests: 0, paid: 0, left: 7 },
+        { number: null, total: 7, requests: 0, paid: 0, left: 7, advance: 0 },
       ],
     )
     assert.ok(rows.every((r) => r.advertiserId === mine.id))

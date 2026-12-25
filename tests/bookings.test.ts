@@ -169,7 +169,7 @@ describe('одиночная бронь', () => {
       const booking = await single(client, (await format()).id)
       await write(booking.id)
       const { error } = await changesNothing(() => remove(booking.id))
-      assert.match(error ?? '', /есть поступления или факт/)
+      assert.match(error ?? '', /есть факт публикации|Оплата брони изменилась/)
     })
   }
 
@@ -183,7 +183,7 @@ describe('одиночная бронь', () => {
         (tx) => write(tx, booking.id),
         () => remove(booking.id),
       )
-      assert.match(error ?? '', /есть поступления или факт/)
+      assert.match(error ?? '', /есть факт публикации|Оплата брони изменилась/)
       assert.ok(await bookingRow(booking.id))
     })
   }

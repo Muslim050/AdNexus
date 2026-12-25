@@ -56,6 +56,7 @@ describe('maskForeign', () => {
     status: 'sent',
     amount: '777',
     paid: '777',
+    advance: '777',
     planImpressions: 777,
     file: { name: secret },
     fact: { comment: secret },

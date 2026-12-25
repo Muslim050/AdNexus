@@ -11,6 +11,7 @@ import {
   placementFormats,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { uuids } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
 
 /*
@@ -110,6 +111,31 @@ export const allocate = (input: {
     returning amount`)
 
 /**
+ * У строк `where` (условие на `a`) нет зачётов, которых сотрудник не видел.
+ * Увиденных стало меньше — не беда: эти деньги уже вернули в аванс.
+ */
+export const noUnseenMoney = (where: SQL, seen: unknown) =>
+  sql`not exists (
+    select 1 from payment_allocations a
+    where (${where}) and a.id::text not in (
+      select jsonb_array_elements_text(${JSON.stringify(uuids(seen))}::jsonb)
+    ))`
+
+/** Аванс — незачтённые деньги договора. Договоров без поступлений в ответе нет. */
+export async function advancesOf(contractIds?: string[]) {
+  if (contractIds && !contractIds.length) return new Map<string, string>()
+  const rows = await getDb()
+    .select({
+      contractId: payments.contractId,
+      advance: sql<string>`sum(payments.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = payments.id), 0))`,
+    })
+    .from(payments)
+    .where(contractIds ? inArray(payments.contractId, contractIds) : undefined)
+    .groupBy(payments.contractId)
+  return new Map(rows.map((r) => [r.contractId, r.advance]))
+}
+
+/**
  * Поступления и куда они ушли. Рекламодателю — только по договорам его бренда.
  */
 export async function listPayments(where: SQL | undefined) {
@@ -144,6 +170,7 @@ export async function listPayments(where: SQL | undefined) {
       paymentId: paymentAllocations.paymentId,
       amount: paymentAllocations.amount,
       bookingId: paymentAllocations.bookingId,
+      itemId: paymentAllocations.orderItemId,
       name: sql<string>`coalesce(${placementFormats.name}, ${orderItems.name})`,
       date: bookings.date,
       orderId: orders.id,

@@ -3,8 +3,10 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Plus } from 'lucide-react'
-import { addBookingPayment } from '@/app/actions/payments'
+import { addBookingPayment, creditBooking } from '@/app/actions/payments'
+import { MoneyAction } from '@/components/payments/MoneyAction'
 import { PaymentForm } from '@/components/payments/PaymentForm'
+import { ReturnButton } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Button } from '@/components/ui/Button'
 import { Progress } from '@/components/ui/Progress'
@@ -26,6 +28,7 @@ export function PaymentsBlock({
   const amount = Number(slot.amount)
   const paid = Number(slot.paid)
   const left = amount - paid
+  const advance = Number(slot.advance)
   const pct = amount > 0 ? Math.round((paid / amount) * 100) : 0
   const [adding, setAdding] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -67,6 +70,21 @@ export function PaymentsBlock({
           <span>Поступлений: {slot.payments.length}</span>
         </p>
       </div>
+
+      {advance > 0 && left > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-info bg-info/8 px-3 py-2 text-sm text-ink-soft">
+          <span>Аванс договора: {formatSum(advance)}</span>
+          {canEdit && (
+            <MoneyAction
+              action={() => creditBooking(slot.id)}
+              failed="Не удалось зачесть аванс. Попробуйте ещё раз."
+              onDone={() => heading.current?.focus()}
+            >
+              Зачесть {formatSum(Math.min(advance, left))}
+            </MoneyAction>
+          )}
+        </div>
+      )}
 
       <div>
         <div className="mb-2 flex items-center justify-between">
@@ -113,8 +131,27 @@ export function PaymentsBlock({
                 payment={p}
                 canDelete={canEdit}
                 onDeleted={() => heading.current?.focus()}
-                elsewhere={Number(p.total) - Number(p.amount)}
-              />
+                warning={
+                  Number(p.total) > Number(p.amount)
+                    ? `Удалится всё поступление ${formatSum(p.total)}, а не только эта часть`
+                    : `Поступление ${formatSum(p.total)} удалится совсем`
+                }
+              >
+                <span className="flex flex-wrap gap-x-2 text-xs text-ink-muted">
+                  {Number(p.total) > Number(p.amount) && (
+                    <span className="py-1">
+                      Часть поступления {formatSum(p.total)}
+                    </span>
+                  )}
+                  {canEdit && (
+                    <ReturnButton
+                      id={p.id}
+                      name={formatSum(p.amount)}
+                      onDone={() => heading.current?.focus()}
+                    />
+                  )}
+                </span>
+              </PaymentRow>
             ))}
           </ol>
         )}

@@ -12,6 +12,8 @@ export interface CalendarSlot {
   /** Сумма публикации и оплачено — decimal-строки. */
   amount: string
   paid: string
+  /** Аванс договора: сколько из него можно зачесть. */
+  advance: string
   payments: BookingPayment[]
   /** Версии материала, новые сверху. */
   materials: MaterialVersion[]

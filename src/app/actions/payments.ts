@@ -1,13 +1,15 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { asc, eq, inArray, sql } from 'drizzle-orm'
+import { asc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   PAYMENT_REQUEST_INDEX,
   bookings,
+  contracts,
   orderItems,
   orders,
+  paymentAllocations,
   payments,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
@@ -23,7 +25,8 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
-import { EDITORS } from '@/lib/roles'
+import { sumMoney } from '@/lib/orderPlan'
+import { EDITORS, type SessionUser } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -79,89 +82,170 @@ async function repeated(requestKey: string): Promise<FormState | null> {
     .from(payments)
     .where(eq(payments.requestKey, requestKey))
   if (!saved) return null
-  refresh()
   return {
     ok: true,
     message: `Поступление ${formatSum(saved.amount)} уже внесено прошлой отправкой. Правки, внесённые после неё, не вошли`,
   }
 }
 
-/** Записывает поступление; `write` вернёт null, если всё записано. */
+/** Что внесено и куда ушло. */
+function recorded(amount: string, rows: { amount: string }[]): FormState {
+  const credited = sumMoney(rows.map((r) => Number(r.amount)))
+  const rest = sumMoney([Number(amount), -credited])
+  return {
+    ok: true,
+    message: !credited
+      ? `Поступление ${formatSum(amount)} внесено в аванс договора`
+      : rest > 0
+        ? `Поступление ${formatSum(amount)} внесено: ${formatSum(credited)} зачтено, ${formatSum(rest)} — в аванс договора`
+        : `Поступление ${formatSum(amount)} внесено`,
+  }
+}
+
+/** Проверяет форму и записывает поступление один раз на её ключ. */
 async function record(
   fd: FormData,
-  write: (values: PaymentValues) => Promise<FormState | null>,
+  write: (values: PaymentValues) => Promise<FormState>,
 ): Promise<FormState> {
   const { values, state } = readPayment(fd)
   if (!values) return state
   const before = await repeated(values.requestKey)
-  if (before) return before
-  let refused: FormState | null
+  if (before) {
+    refresh()
+    return before
+  }
+  let result: FormState
   try {
-    refused = await write(values)
+    result = await write(values)
   } catch (err) {
     if (!isUniqueViolation(err, PAYMENT_REQUEST_INDEX)) throw err
-    refused = { error: 'Не удалось внести оплату. Попробуйте ещё раз' }
+    result = { error: 'Не удалось внести оплату. Попробуйте ещё раз' }
   }
-  if (refused) return (await repeated(values.requestKey)) ?? refused
   refresh()
-  return {
-    ok: true,
-    message: `Поступление ${formatSum(values.amount)} внесено`,
-  }
+  return result.ok ? result : ((await repeated(values.requestKey)) ?? result)
 }
 
-/** Поступление по публикации. */
+const insertPayment = (
+  id: string,
+  { requestKey, amount, paidAt, comment }: PaymentValues,
+  user: SessionUser,
+  /** Откуда взять договор: строки нет — не пишем ничего. */
+  source: SQL,
+) =>
+  getDb().execute(sql`
+    insert into payments (id, contract_id, amount, paid_at, comment, request_key, created_by)
+    select ${id}::uuid, s.contract_id, ${amount}::numeric, ${paidAt.toISOString()}::timestamptz, ${comment}, ${requestKey}::uuid, ${user.name}
+    from (${source}) s`)
+
+/** Поступление по договору: целиком в аванс. */
+export async function addContractPayment(
+  _prev: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const user = await requireRole(EDITORS)
+  const contractId = text(fd, 'contractId', 36)
+  return record(fd, async (values) => {
+    const { rowCount } = isUuid(contractId)
+      ? await insertPayment(
+          crypto.randomUUID(),
+          values,
+          user,
+          sql`select c.id as contract_id from ${contracts} c where c.id = ${contractId}::uuid`,
+        )
+      : { rowCount: 0 }
+    return rowCount
+      ? recorded(values.amount, [])
+      : { error: 'Договор не найден' }
+  })
+}
+
+/** Договор публикации; `error` — платить некуда. */
+async function bookingContract(bookingId: string) {
+  const [booking] = isUuid(bookingId)
+    ? await getDb()
+        .select({ contractId: bookings.contractId })
+        .from(bookings)
+        .where(eq(bookings.id, bookingId))
+    : []
+  if (!booking) return { error: BOOKING_GONE }
+  return booking.contractId
+    ? { contractId: booking.contractId }
+    : { error: 'Сначала укажите договор брони: оплата идёт по договору' }
+}
+
+/** Поступление по публикации; лишнее — в аванс. */
 export async function addBookingPayment(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const bookingId = text(fd, 'bookingId', 36)
-  return record(fd, async ({ requestKey, amount, paidAt, comment }) => {
-    const db = getDb()
-    const [booking] = isUuid(bookingId)
-      ? await db
-          .select({ contractId: bookings.contractId })
-          .from(bookings)
-          .where(eq(bookings.id, bookingId))
-      : []
-    if (!booking) return { error: BOOKING_GONE }
-    const { contractId } = booking
-    if (!contractId) {
-      return { error: 'Сначала укажите договор брони: оплата идёт по договору' }
-    }
+  return record(fd, async (values) => {
+    const { contractId, error } = await bookingContract(bookingId)
+    if (!contractId) return { error }
     const id = crypto.randomUUID()
-    const [, , { rowCount }] = await db.batch([
+    const [, , { rowCount }, { rows }] = await getDb().batch([
       lockContract(contractId),
       lockBooking(bookingId),
       // Бронь сняли или перевели на другой договор — не пишем ничего.
-      db.execute(sql`
-        insert into payments (id, contract_id, amount, paid_at, comment, request_key, created_by)
-        select ${id}::uuid, b.contract_id, ${amount}::numeric, ${paidAt.toISOString()}::timestamptz, ${comment}, ${requestKey}::uuid, ${user.name}
-        from bookings b
-        where b.id = ${bookingId}::uuid and b.contract_id = ${contractId}::uuid`),
-      db.execute(sql`
-        insert into payment_allocations (payment_id, booking_id, amount, created_by)
-        select p.id, ${bookingId}::uuid, p.amount, p.created_by
-        from payments p where p.id = ${id}::uuid`),
+      insertPayment(
+        id,
+        values,
+        user,
+        sql`select b.contract_id from ${bookings} b where b.id = ${bookingId}::uuid and b.contract_id = ${contractId}::uuid`,
+      ),
+      allocate({
+        contractId,
+        paymentId: id,
+        target: sql`c.booking_id = ${bookingId}::uuid`,
+        createdBy: user.name,
+      }),
     ])
-    if (rowCount) return null
-    refresh()
-    const [left] = await db
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(eq(bookings.id, bookingId))
+    if (rowCount) return recorded(values.amount, rows)
+    const now = await bookingContract(bookingId)
     return {
-      error: left
-        ? 'Договор брони сменили, пока форма была открыта. Проверьте бронь и внесите ещё раз'
-        : BOOKING_GONE,
+      error:
+        now.error ??
+        'Договор брони сменили, пока форма была открыта. Проверьте бронь и внесите ещё раз',
     }
   })
 }
 
+/** Договор заказа не меняется: читать его до блокировки можно. */
+async function orderContract(orderId: string) {
+  const [order] = isUuid(orderId)
+    ? await getDb()
+        .select({ contractId: orders.contractId })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+    : []
+  return order?.contractId
+}
+
+/** Держит договор, заказ, его публикации и позиции — в этом порядке. */
+const lockOrderMoney = (contractId: string, orderId: string) => {
+  const db = getDb()
+  const items = () =>
+    db
+      .select({ id: orderItems.id })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+  return [
+    lockContract(contractId),
+    lockOrder(orderId),
+    db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(inArray(bookings.orderItemId, items()))
+      .orderBy(asc(bookings.id))
+      .for('update'),
+    items().orderBy(asc(orderItems.id)).for('update'),
+  ] as const
+}
+
 /**
  * Поступление по заказу целиком или, с `itemId`, по его позиции без публикаций.
- * Деньги идут с ранних публикаций и услуг.
+ * Деньги идут с ранних публикаций и услуг, лишнее — в аванс.
  */
 export async function addOrderPayment(
   _prev: FormState,
@@ -170,70 +254,102 @@ export async function addOrderPayment(
   const user = await requireRole(EDITORS)
   const orderId = text(fd, 'orderId', 36)
   const itemId = text(fd, 'itemId', 36)
-  return record(fd, async ({ requestKey, amount, paidAt, comment }) => {
-    const db = getDb()
-    if (!isUuid(orderId) || (itemId && !isUuid(itemId))) {
+  return record(fd, async (values) => {
+    const contractId = await orderContract(orderId)
+    if (!contractId || (itemId && !isUuid(itemId))) {
       return { error: ORDER_GONE }
     }
-    // Договор заказа не меняется: читать его до блокировки можно.
-    const [order] = await db
-      .select({ contractId: orders.contractId })
-      .from(orders)
-      .where(eq(orders.id, orderId))
-    if (!order) return { error: ORDER_GONE }
-
     const id = crypto.randomUUID()
     const target = itemId
       ? sql`c.order_id = ${orderId}::uuid and c.order_item_id = ${itemId}::uuid`
       : sql`c.order_id = ${orderId}::uuid`
-    const left = sql`(select coalesce(sum(c.due), 0) from ${charges} c where ${target})`
-    const items = () =>
-      db
-        .select({ id: orderItems.id })
-        .from(orderItems)
-        .where(eq(orderItems.orderId, orderId))
-    const [, , , , { rowCount }] = await db.batch([
-      lockContract(order.contractId),
-      lockOrder(orderId),
-      db
-        .select({ id: bookings.id })
-        .from(bookings)
-        .where(inArray(bookings.orderItemId, items()))
-        .orderBy(asc(bookings.id))
-        .for('update'),
-      items().orderBy(asc(orderItems.id)).for('update'),
-      db.execute(sql`
-        insert into payments (id, contract_id, amount, paid_at, comment, request_key, created_by)
-        select ${id}::uuid, o.contract_id, ${amount}::numeric, ${paidAt.toISOString()}::timestamptz, ${comment}, ${requestKey}::uuid, ${user.name}
-        from orders o
-        where o.id = ${orderId}::uuid and ${amount}::numeric <= ${left}`),
-      allocate({
-        contractId: order.contractId,
-        paymentId: id,
-        target,
-        createdBy: user.name,
-      }),
+    const [, , , , { rowCount }, { rows }] = await getDb().batch([
+      ...lockOrderMoney(contractId, orderId),
+      insertPayment(
+        id,
+        values,
+        user,
+        sql`select o.contract_id from ${orders} o where o.id = ${orderId}::uuid and exists (select 1 from ${charges} c where ${target})`,
+      ),
+      allocate({ contractId, paymentId: id, target, createdBy: user.name }),
     ])
-    if (rowCount) return null
-    refresh()
-    const { rows } = await db.execute<{ due: string }>(
-      sql`select sum(c.due) as due from ${charges} c where ${target}`,
-    )
-    if (!rows[0]?.due) {
-      return {
-        error: itemId
+    if (rowCount) return recorded(values.amount, rows)
+    return {
+      error:
+        itemId && (await orderContract(orderId))
           ? 'Позиция не найдена — возможно, её уже сняли'
           : ORDER_GONE,
-      }
-    }
-    return {
-      errors: {
-        amount: Number(rows[0].due)
-          ? `Больше остатка: осталось ${formatSum(rows[0].due)}`
-          : 'Уже оплачено полностью',
-      },
     }
   })
+}
+
+/* ---------------------------------- аванс --------------------------------- */
+
+const credited = (rows: { amount: string }[]): FormState => {
+  refresh()
+  const amount = sumMoney(rows.map((r) => Number(r.amount)))
+  return amount
+    ? { ok: true, message: `Из аванса зачтено ${formatSum(amount)}` }
+    : { error: 'Зачитывать нечего: аванс уже потрачен или долга нет' }
+}
+
+/**
+ * Зачесть аванс договора в заказ. Берётся меньшее из аванса и остатка, поэтому
+ * повторное нажатие лишнего не спишет.
+ */
+export async function creditOrder(orderId: string): Promise<FormState> {
+  const user = await requireRole(EDITORS)
+  const contractId = await orderContract(orderId)
+  if (!contractId) return { error: ORDER_GONE }
+  const [, , , , { rows }] = await getDb().batch([
+    ...lockOrderMoney(contractId, orderId),
+    allocate({
+      contractId,
+      target: sql`c.order_id = ${orderId}::uuid`,
+      createdBy: user.name,
+    }),
+  ])
+  return credited(rows)
+}
+
+/** То же — в одну публикацию. */
+export async function creditBooking(bookingId: string): Promise<FormState> {
+  const user = await requireRole(EDITORS)
+  const { contractId, error } = await bookingContract(bookingId)
+  if (!contractId) return { error }
+  const [, , { rows }] = await getDb().batch([
+    lockContract(contractId),
+    lockBooking(bookingId),
+    allocate({
+      contractId,
+      target: sql`c.booking_id = ${bookingId}::uuid`,
+      createdBy: user.name,
+    }),
+  ])
+  return credited(rows)
+}
+
+/** Вернуть зачёт в аванс: деньги остаются на договоре. */
+export async function returnToAdvance(id: string): Promise<FormState> {
+  await requireRole(EDITORS)
+  if (!isUuid(id)) return { error: 'Зачёт уже возвращён' }
+  const db = getDb()
+  const [, removed] = await db.batch([
+    lockContract(
+      sql`(select p.contract_id from ${payments} p join ${paymentAllocations} a on a.payment_id = p.id where a.id = ${id}::uuid)`,
+    ),
+    db
+      .delete(paymentAllocations)
+      .where(eq(paymentAllocations.id, id))
+      .returning({ amount: paymentAllocations.amount }),
+  ])
+  refresh()
+  return removed.length
+    ? {
+        ok: true,
+        message: `${formatSum(removed[0].amount)} — снова в авансе договора`,
+      }
+    : { error: 'Зачёт уже возвращён в аванс или удалён' }
 }
 
 /** Удалить ошибочное поступление вместе со всеми его зачётами. */

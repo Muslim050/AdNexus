@@ -1,13 +1,20 @@
 'use client'
 
 import { useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import Link from 'next/link'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Wallet } from 'lucide-react'
+import { addContractPayment } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { shortDay } from '@/components/orders/shortDay'
-import { PaymentParts } from '@/components/payments/PaymentParts'
+import { PaymentForm } from '@/components/payments/PaymentForm'
+import {
+  PaymentParts,
+  deletionWarning,
+} from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
+import { Button } from '@/components/ui/Button'
 import type { ContractFinance } from '@/lib/data/finance'
 import { formatDay } from '@/lib/dates'
 import { isEditor, type Role } from '@/lib/roles'
@@ -27,7 +34,13 @@ export function ContractFinanceView({
 }) {
   const canEdit = isEditor(role)
   const [openedId, setOpenedId] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const close = () => {
+    flushSync(() => setAdding(false))
+    addButton.current?.focus()
+  }
 
   return (
     <>
@@ -96,6 +109,7 @@ export function ContractFinanceView({
                           0,
                           Number(slot.amount) - Number(slot.paid),
                         ),
+                        advance: 0,
                       }}
                     />
                   </button>
@@ -106,13 +120,35 @@ export function ContractFinanceView({
         </Section>
 
         <section className="space-y-3">
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="font-display text-lg font-bold text-ink outline-none"
-          >
-            Поступления: {f.payments.length}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="font-display text-lg font-bold text-ink outline-none"
+            >
+              Поступления: {f.payments.length}
+            </h2>
+            {canEdit && !adding && (
+              <Button
+                ref={addButton}
+                size="sm"
+                variant="secondary"
+                onClick={() => setAdding(true)}
+              >
+                <Wallet size={15} />
+                Внести оплату
+              </Button>
+            )}
+          </div>
+          {canEdit && adding && (
+            <PaymentForm
+              action={addContractPayment}
+              target={{ contractId: f.id }}
+              title="Оплата по договору"
+              note="Ляжет авансом: зачесть его можно в карточке заказа или брони."
+              onDone={close}
+            />
+          )}
           {f.payments.length === 0 ? (
             <Empty>Поступлений пока нет</Empty>
           ) : (
@@ -126,8 +162,13 @@ export function ContractFinanceView({
                   payment={p}
                   canDelete={canEdit}
                   onDeleted={() => heading.current?.focus()}
+                  warning={deletionWarning(p)}
                 >
-                  <PaymentParts parts={p.parts} />
+                  <PaymentParts
+                    payment={p}
+                    canEdit={canEdit}
+                    onReturned={() => heading.current?.focus()}
+                  />
                 </PaymentRow>
               ))}
             </ol>

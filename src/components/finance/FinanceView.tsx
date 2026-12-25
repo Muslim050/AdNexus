@@ -56,7 +56,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
                   </span>
                 </h2>
                 {client.contracts.length > 1 && (
-                  <MoneyCells totals={client.totals} strong />
+                  <MoneyCells totals={client.totals} strong withAdvance />
                 )}
               </div>
               <ul className="divide-y divide-line">
@@ -87,7 +87,7 @@ function Contract({ row }: { row: ContractRow }) {
             Оплату не внести, пока в брони не указан договор
           </span>
         </span>
-        <MoneyCells totals={row} />
+        <MoneyCells totals={row} withAdvance />
       </div>
     )
   }
@@ -109,7 +109,7 @@ function Contract({ row }: { row: ContractRow }) {
             .join(' · ')}
         </span>
       </span>
-      <MoneyCells totals={row} />
+      <MoneyCells totals={row} withAdvance />
     </Link>
   )
 }

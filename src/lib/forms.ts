@@ -78,6 +78,10 @@ export function formatSum(value: number | string | null | undefined) {
   return `${n.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сум`
 }
 
+/** Хвост ответа: сколько вернулось в аванс. Ничего — пусто. */
+export const returnedNote = (amount: string | number) =>
+  Number(amount) ? `, ${formatSum(amount)} — в авансе договора` : ''
+
 /** Сумма, которую нельзя разорвать переносом перед «сум». */
 export const solidSum = (value: number | string) =>
   formatSum(value).replaceAll(' ', '\u00a0')

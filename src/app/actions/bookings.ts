@@ -19,7 +19,7 @@ import { dropFile } from '@/lib/blob'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
-import { lockContract, paidSql } from '@/lib/data/payments'
+import { lockContract, paidSql, noUnseenMoney } from '@/lib/data/payments'
 import {
   BOOKING_GONE,
   isBookingStatus,
@@ -31,6 +31,7 @@ import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
   formatSum,
+  returnedNote,
   isUniqueViolation,
   numberField,
   text,
@@ -353,6 +354,7 @@ async function editableBooking(id: string, user: SessionUser) {
       file: bookings.file,
       status: bookings.status,
       advertiserId: bookings.advertiserId,
+      hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
     })
     .from(bookings)
     .where(eq(bookings.id, id))
@@ -488,7 +490,7 @@ async function paidRefusal(
   if (!row || paid === 0) return null
   const errors: Record<string, string> = {}
   if (row.contractId !== values.contractId) {
-    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется`
+    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется, пока её не вернули в аванс`
   }
   if (
     !keepAmount &&
@@ -679,8 +681,15 @@ export async function setBookingStatus(
   return { ok: true }
 }
 
-/** Снять бронь: admin — любую, рекламодатель — свою, пока «Отправлен». */
-export async function deleteBooking(id: string): Promise<FormState> {
+/**
+ * Снять бронь: admin — любую, рекламодатель — свою, пока «Отправлен» и без
+ * оплаты. Деньги возвращаются в аванс договора: `seen` — зачёты, которые видел
+ * сотрудник. Стали другими — не снимаем и просим подтвердить заново.
+ */
+export async function deleteBooking(
+  id: string,
+  seen: string[] = [],
+): Promise<FormState> {
   const user = await requireRole(BOOKERS)
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
@@ -695,17 +704,22 @@ export async function deleteBooking(id: string): Promise<FormState> {
     .select({ file: bookingMaterials.file })
     .from(bookingMaterials)
     .where(eq(bookingMaterials.bookingId, id))
-  // Бронь с поступлениями или фактом не снимаем: вместе с ней пропала бы
-  // история выплат и стыковка.
+  // Бронь с фактом не снимаем: вместе с ней пропала бы стыковка.
   // Сначала запираем строку: выплата или факт, которые пишут прямо сейчас,
   // лягут раньше и попадут в условия удаления — или позже и уже не найдут
   // брони.
   const db = getDb()
-  const [, , removed] = await db.batch([
+  const [, , [returned], removed] = await db.batch([
     lockContract(
       sql`(select b.contract_id from ${bookings} b where b.id = ${id}::uuid)`,
     ),
     lockBooking(id),
+    db
+      .select({
+        amount: sql<string>`coalesce(sum(${paymentAllocations.amount}), 0)`,
+      })
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.bookingId, id)),
     db
       .delete(bookings)
       .where(
@@ -719,7 +733,10 @@ export async function deleteBooking(id: string): Promise<FormState> {
                 eq(bookings.advertiserId, user.advertiserId ?? ''),
               )
             : undefined,
-          sql`not exists (select 1 from ${paymentAllocations} a where a.booking_id = ${bookings.id})`,
+          noUnseenMoney(
+            sql`a.booking_id = ${bookings.id}`,
+            user.role === 'advertiser' ? [] : seen,
+          ),
           sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
         ),
       )
@@ -735,7 +752,9 @@ export async function deleteBooking(id: string): Promise<FormState> {
       error:
         user.role === 'advertiser'
           ? 'По заявке уже есть оплата или факт публикации — обратитесь к менеджеру'
-          : 'По брони есть поступления или факт публикации — сначала удалите их',
+          : left.row.hasFact
+            ? 'По брони есть факт публикации — сначала удалите его'
+            : 'Оплата брони изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз',
     }
   }
   const files = new Map(
@@ -747,6 +766,8 @@ export async function deleteBooking(id: string): Promise<FormState> {
   refresh()
   return {
     ok: true,
-    message: user.role === 'advertiser' ? 'Заявка отменена' : 'Бронь снята',
+    message:
+      (user.role === 'advertiser' ? 'Заявка отменена' : 'Бронь снята') +
+      returnedNote(returned.amount),
   }
 }

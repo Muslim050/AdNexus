@@ -23,7 +23,6 @@ import {
   orderItems,
   orderServices,
   orders,
-  paymentAllocations,
   placementFormats,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
@@ -32,11 +31,17 @@ import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { checkParties } from '@/lib/data/parties'
-import { lockContract, lockOrder } from '@/lib/data/payments'
+import { lockContract, lockOrder, noUnseenMoney } from '@/lib/data/payments'
 import { formatDay } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
-import { formatSum, isUniqueViolation, text, type FormState } from '@/lib/forms'
+import {
+  formatSum,
+  isUniqueViolation,
+  returnedNote,
+  text,
+  type FormState,
+} from '@/lib/forms'
 import {
   amountErrors,
   fileErrors,
@@ -52,7 +57,7 @@ import {
   type Quote,
   type Target,
 } from '@/lib/orders'
-import { isUuid } from '@/lib/packages'
+import { isUuid, uuids } from '@/lib/packages'
 import { EDITORS, type SessionUser } from '@/lib/roles'
 
 type Errors = Record<string, string>
@@ -611,21 +616,18 @@ async function placeItem(
   }
 }
 
-/** Что видел сотрудник, когда подтверждал: id позиций и выполненных услуг. */
+/** Что видел сотрудник, когда подтверждал: id позиций, выполненных услуг и зачётов. */
 interface Seen {
   items: string[]
   done: string[]
+  paid: string[]
 }
-
-const uuids = (value: unknown) =>
-  Array.isArray(value)
-    ? [...new Set(value.filter((v) => typeof v === 'string' && isUuid(v)))]
-    : []
 
 /**
  * Снять позицию вместе с её публикациями и услугами. Последнюю — вместе с
- * заказом. Состав заказа уже не тот, что в `seen`, или выполнили ещё одну
- * услугу — ничего не снимаем и просим подтвердить заново.
+ * заказом. Оплата возвращается в аванс договора. Состав заказа или его оплата уже
+ * не те, что в `seen`, или выполнили ещё одну услугу — ничего не снимаем и просим
+ * подтвердить заново.
  */
 export async function removeOrderItem(
   orderId: string,
@@ -653,7 +655,11 @@ async function removeItems(
   raw: Seen,
 ): Promise<FormState> {
   if (!isUuid(orderId)) return { error: ORDER_GONE }
-  const seen: Seen = { items: uuids(raw?.items), done: uuids(raw?.done) }
+  const seen: Seen = {
+    items: uuids(raw?.items),
+    done: uuids(raw?.done),
+    paid: uuids(raw?.paid),
+  }
   const db = getDb()
   const scope = db
     .select({ id: orderItems.id })
@@ -681,73 +687,78 @@ async function removeItems(
     })
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId))
-  const unpaid = sql`not exists (select 1 from ${paymentAllocations} a left join ${bookings} b on b.id = a.booking_id where a.order_item_id in (${scope}) or b.order_item_id in (${scope}))`
+  const theirMoney = sql`a.order_item_id in (${scope}) or a.booking_id in (select b.id from ${bookings} b where b.order_item_id in (${scope}))`
   const asSeen = and(notExists(unseenDone), sql`(${sameItems})`)
 
   // Сначала запираем строки: выплата, факт, материал и отметка услуги, которые
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
   // не найдут брони. Условие общее на все позиции: снимаем всё или ничего.
-  const [, , , , , materials, removed, items, [cancelled]] = await db.batch([
-    lockContract(
-      sql`(select o.contract_id from ${orders} o where o.id = ${orderId}::uuid)`,
-    ),
-    lockOrder(orderId),
-    db
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(theirs)
-      .orderBy(asc(bookings.id))
-      .for('update'),
-    db
-      .select({ id: orderItems.id })
-      .from(orderItems)
-      .where(inArray(orderItems.id, scope))
-      .orderBy(asc(orderItems.id))
-      .for('update'),
-    db
-      .select({ id: orderServices.id })
-      .from(orderServices)
-      .where(inArray(orderServices.orderItemId, scope))
-      .orderBy(asc(orderServices.id))
-      .for('update'),
-    db
-      .select({ file: bookingMaterials.file })
-      .from(bookingMaterials)
-      .innerJoin(bookings, eq(bookings.id, bookingMaterials.bookingId))
-      .where(theirs),
-    db
-      .delete(bookings)
-      .where(
-        and(
-          theirs,
-          unpaid,
-          sql`not exists (select 1 from ${bookingFacts} f join ${bookings} b on b.id = f.booking_id where b.order_item_id in (${scope}))`,
-          asSeen,
-        ),
-      )
-      .returning({ file: bookings.file }),
-    // Публикации остались — остаются и позиции. Услуги уходят вместе с ними.
-    db
-      .delete(orderItems)
-      .where(
-        and(
-          inArray(orderItems.id, scope),
-          sql`not exists (select 1 from ${bookings} b where b.order_item_id in (${scope}))`,
-          unpaid,
-          asSeen,
-        ),
-      )
-      .returning({ name: orderItems.name }),
-    db
-      .delete(orders)
-      .where(
-        and(
-          eq(orders.id, orderId),
-          sql`not exists (select 1 from ${orderItems} i where i.order_id = ${orderId}::uuid)`,
-        ),
-      )
-      .returning({ number: orders.number }),
-  ])
+  const [, , , , , materials, [returned], removed, items, [cancelled]] =
+    await db.batch([
+      lockContract(
+        sql`(select o.contract_id from ${orders} o where o.id = ${orderId}::uuid)`,
+      ),
+      lockOrder(orderId),
+      db
+        .select({ id: bookings.id })
+        .from(bookings)
+        .where(theirs)
+        .orderBy(asc(bookings.id))
+        .for('update'),
+      db
+        .select({ id: orderItems.id })
+        .from(orderItems)
+        .where(inArray(orderItems.id, scope))
+        .orderBy(asc(orderItems.id))
+        .for('update'),
+      db
+        .select({ id: orderServices.id })
+        .from(orderServices)
+        .where(inArray(orderServices.orderItemId, scope))
+        .orderBy(asc(orderServices.id))
+        .for('update'),
+      db
+        .select({ file: bookingMaterials.file })
+        .from(bookingMaterials)
+        .innerJoin(bookings, eq(bookings.id, bookingMaterials.bookingId))
+        .where(theirs),
+      db
+        .select({ amount: sql<string>`coalesce(sum(a.amount), 0)` })
+        .from(sql`payment_allocations a`)
+        .where(theirMoney),
+      db
+        .delete(bookings)
+        .where(
+          and(
+            theirs,
+            noUnseenMoney(theirMoney, seen.paid),
+            sql`not exists (select 1 from ${bookingFacts} f join ${bookings} b on b.id = f.booking_id where b.order_item_id in (${scope}))`,
+            asSeen,
+          ),
+        )
+        .returning({ file: bookings.file }),
+      // Публикации остались — остаются и позиции. Услуги уходят вместе с ними.
+      db
+        .delete(orderItems)
+        .where(
+          and(
+            inArray(orderItems.id, scope),
+            sql`not exists (select 1 from ${bookings} b where b.order_item_id in (${scope}))`,
+            noUnseenMoney(theirMoney, seen.paid),
+            asSeen,
+          ),
+        )
+        .returning({ name: orderItems.name }),
+      db
+        .delete(orders)
+        .where(
+          and(
+            eq(orders.id, orderId),
+            sql`not exists (select 1 from ${orderItems} i where i.order_id = ${orderId}::uuid)`,
+          ),
+        )
+        .returning({ number: orders.number }),
+    ])
   if (!items.length) {
     refresh()
     return { error: await removalRefusal(orderId, itemId, seen) }
@@ -762,9 +773,10 @@ async function removeItems(
   refresh()
   return {
     ok: true,
-    message: cancelled
-      ? `Заказ № ${cancelled.number} отменён`
-      : `Позиция «${items[0].name}» снята`,
+    message:
+      (cancelled
+        ? `Заказ № ${cancelled.number} отменён`
+        : `Позиция «${items[0].name}» снята`) + returnedNote(returned.amount),
   }
 }
 
@@ -775,7 +787,7 @@ async function removalRefusal(
   seen: Seen,
 ): Promise<string> {
   const db = getDb()
-  const [items, done] = await Promise.all([
+  const [items, done, facts] = await Promise.all([
     db
       .select({ id: orderItems.id })
       .from(orderItems)
@@ -791,6 +803,17 @@ async function removalRefusal(
           isNotNull(orderServices.doneAt),
         ),
       ),
+    db
+      .select({ id: bookingFacts.bookingId })
+      .from(bookingFacts)
+      .innerJoin(bookings, eq(bookings.id, bookingFacts.bookingId))
+      .innerJoin(orderItems, eq(orderItems.id, bookings.orderItemId))
+      .where(
+        and(
+          eq(orderItems.orderId, orderId),
+          itemId ? eq(orderItems.id, itemId) : undefined,
+        ),
+      ),
   ])
   if (itemId ? !items.some((i) => i.id === itemId) : !items.length) {
     return itemId ? 'Позиция не найдена — возможно, её уже сняли' : ORDER_GONE
@@ -801,9 +824,12 @@ async function removalRefusal(
   ) {
     return 'Состав заказа изменился, пока окно было открыто. Проверьте, что удалится, и подтвердите ещё раз'
   }
-  return done.some((s) => !seen.done.includes(s.id))
-    ? `Уже выполнены услуги: ${done.map((s) => `«${s.name}»`).join(', ')}. Проверьте заказ и подтвердите ещё раз`
-    : 'Есть поступления или факт выхода — сначала удалите их'
+  if (done.some((s) => !seen.done.includes(s.id))) {
+    return `Уже выполнены услуги: ${done.map((s) => `«${s.name}»`).join(', ')}. Проверьте заказ и подтвердите ещё раз`
+  }
+  return facts.length
+    ? 'Есть факт выхода — сначала удалите его'
+    : 'Оплата изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз'
 }
 
 /** Отметить услугу выполненной или снять отметку. */

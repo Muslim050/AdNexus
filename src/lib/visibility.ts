@@ -21,6 +21,7 @@ const HIDDEN = {
   masked: true,
   amount: '0',
   paid: '0',
+  advance: '0',
   status: 'active',
   campaignName: '',
   comment: '',

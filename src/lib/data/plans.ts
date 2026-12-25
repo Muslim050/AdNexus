@@ -29,7 +29,7 @@ import { isUuid } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
-import { itemPaidSql, listPayments, paidSql } from './payments'
+import { advancesOf, itemPaidSql, listPayments, paidSql } from './payments'
 
 export const PLANS_PAGE_SIZE = 20
 
@@ -220,7 +220,7 @@ export async function orderPlan(id: string) {
   const [order] = await ordersQuery(and(eq(orders.id, id), scope))
   if (!order) return null
 
-  const [items, services, slots, payments] = await Promise.all([
+  const [items, services, slots, payments, advances] = await Promise.all([
     itemsOf([id]),
     servicesOf([id]),
     bookingsQuery(eq(orders.id, id))
@@ -229,12 +229,15 @@ export async function orderPlan(id: string) {
     listPayments(
       sql`exists (select 1 from payment_allocations a left join bookings b on b.id = a.booking_id join order_items i on i.id = coalesce(a.order_item_id, b.order_item_id) where a.payment_id = ${paymentsTable.id} and i.order_id = ${id}::uuid)`,
     ),
+    advancesOf([order.contractId]),
   ])
   return {
     ...order,
     createdAt: order.createdAt.toISOString(),
     /** Поступления, часть которых ушла на этот заказ. */
     payments,
+    /** Незачтённые деньги договора. */
+    advance: Number(advances.get(order.contractId) ?? 0),
     items: items.map((item) => ({
       ...item,
       slots: slots.filter((s) => s.orderItemId === item.id),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { after, before, beforeEach } from 'node:test'
-import { eq } from 'drizzle-orm'
+import { eq, or } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/neon-http/migrator'
 import { getDb } from '@/db'
 import {
@@ -485,6 +485,18 @@ export async function orderRows(orderId: string) {
     .innerJoin(orderItems, eq(orderItems.id, orderServices.orderItemId))
     .where(eq(orderItems.orderId, orderId))
     .orderBy(orderItems.position, orderServices.position)
+  const money = await db
+    .select({ id: paymentAllocations.id })
+    .from(paymentAllocations)
+    .leftJoin(bookings, eq(bookings.id, paymentAllocations.bookingId))
+    .innerJoin(
+      orderItems,
+      or(
+        eq(orderItems.id, paymentAllocations.orderItemId),
+        eq(orderItems.id, bookings.orderItemId),
+      ),
+    )
+    .where(eq(orderItems.orderId, orderId))
   return {
     id: orderId,
     order,
@@ -495,6 +507,7 @@ export async function orderRows(orderId: string) {
     seen: {
       items: items.map((i) => i.id),
       done: services.filter((s) => s.row.doneAt).map((s) => s.row.id),
+      paid: money.map((m) => m.id),
     },
   }
 }

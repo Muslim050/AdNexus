@@ -11,9 +11,11 @@ export interface Totals {
   paid: number
   /** Осталось по каждой строке: переплата одной не гасит долг другой. */
   left: number
+  /** Поступило, но ещё не зачтено. Долг не уменьшает. */
+  advance: number
 }
 
-const KEYS = ['total', 'requests', 'paid', 'left'] as const
+const KEYS = ['total', 'requests', 'paid', 'left', 'advance'] as const
 
 export const addTotals = (rows: Totals[]) =>
   Object.fromEntries(

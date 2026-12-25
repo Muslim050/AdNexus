@@ -4,7 +4,6 @@ import { useState, useTransition, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { deletePayment } from '@/app/actions/payments'
 import { useToast } from '@/components/ui/Toast'
-import { cn } from '@/lib/cn'
 import { formatSum } from '@/lib/forms'
 import { safeAction } from '@/lib/safeAction'
 
@@ -23,7 +22,7 @@ export function PaymentRow({
   paymentId,
   amount,
   payment,
-  elsewhere = 0,
+  warning,
   canDelete,
   onDeleted,
   children,
@@ -32,8 +31,8 @@ export function PaymentRow({
   paymentId: string
   amount: string
   payment: { paidAt: string; createdBy: string; comment: string }
-  /** Сколько из этого же поступления ушло на другое. */
-  elsewhere?: number
+  /** Перед удалением: что ещё пропадёт. */
+  warning: string
   canDelete: boolean
   /** Строка исчезает — фокус переводит список. */
   onDeleted: () => void
@@ -68,17 +67,9 @@ export function PaymentRow({
           {payment.comment && ` · ${payment.comment}`}
         </p>
         {children}
-        {elsewhere > 0 && (
-          <p
-            role={confirm ? 'alert' : undefined}
-            className={cn(
-              'text-xs',
-              confirm ? 'text-danger' : 'text-ink-muted',
-            )}
-          >
-            {confirm
-              ? `Удалится всё поступление: ещё ${formatSum(elsewhere)} уйдёт из других мест`
-              : `Часть поступления: ещё ${formatSum(elsewhere)} — в других местах`}
+        {confirm && (
+          <p role="alert" className="mt-1 text-xs text-danger">
+            {warning}
           </p>
         )}
       </div>

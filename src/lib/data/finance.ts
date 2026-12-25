@@ -7,7 +7,7 @@ import { addTotals, type ContractRow } from '@/lib/finance'
 import { isUuid } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
 import { bookingsQuery, withDetails } from './bookings'
-import { charges, listPayments } from './payments'
+import { advancesOf, charges, listPayments } from './payments'
 
 /** Чей бренд видно: сотруднику — все (null), рекламодателю — только его. */
 async function visibleBrand() {
@@ -24,11 +24,12 @@ const money = sql`
   coalesce(sum(c.due), 0) as left`
 
 type MoneyRow = Record<'total' | 'requests' | 'paid' | 'left', string>
-const totalsOf = (row: MoneyRow | undefined) => ({
+const totalsOf = (row: MoneyRow | undefined, advance = 0) => ({
   total: Number(row?.total ?? 0),
   requests: Number(row?.requests ?? 0),
   paid: Number(row?.paid ?? 0),
   left: Number(row?.left ?? 0),
+  advance,
 })
 
 /**
@@ -39,7 +40,7 @@ const totalsOf = (row: MoneyRow | undefined) => ({
 export async function financeRows(): Promise<ContractRow[]> {
   const brand = await visibleBrand()
   const db = getDb()
-  const [listed, { rows: sums }, received] = await Promise.all([
+  const [listed, { rows: sums }, advances] = await Promise.all([
     db
       .select({
         contractId: contracts.id,
@@ -63,18 +64,18 @@ export async function financeRows(): Promise<ContractRow[]> {
       from ${charges} c
       ${brand ? sql`where c.advertiser_id = ${brand}::uuid` : sql``}
       group by c.contract_id, c.advertiser_id`),
-    db.selectDistinct({ contractId: payments.contractId }).from(payments),
+    advancesOf(),
   ])
-  const withMoney = new Set(received.map((r) => r.contractId))
 
   const rows: ContractRow[] = listed.flatMap(({ status, ...contract }) => {
     const totals = totalsOf(
       sums.find((s) => s.contract_id === contract.contractId),
+      Number(advances.get(contract.contractId) ?? 0),
     )
     const shown =
       status === 'active' ||
       totals.total > 0 ||
-      withMoney.has(contract.contractId)
+      advances.has(contract.contractId)
     return shown ? [{ ...contract, ...totals }] : []
   })
 
@@ -133,7 +134,7 @@ export async function contractFinance(id: string) {
     )
   if (!contract) return null
 
-  const [{ rows }, slots, received] = await Promise.all([
+  const [{ rows }, slots, received, advances] = await Promise.all([
     db.execute<
       MoneyRow & {
         order_id: string | null
@@ -152,10 +153,14 @@ export async function contractFinance(id: string) {
       .orderBy(asc(bookings.date), asc(bookings.time), asc(bookings.id))
       .then(withDetails),
     listPayments(eq(payments.contractId, id)),
+    advancesOf([id]),
   ])
   return {
     ...contract,
-    totals: addTotals(rows.map(totalsOf)),
+    totals: {
+      ...addTotals(rows.map((r) => totalsOf(r))),
+      advance: Number(advances.get(id) ?? 0),
+    },
     orders: rows.flatMap((r) =>
       r.order_id
         ? [

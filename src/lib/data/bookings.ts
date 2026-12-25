@@ -27,6 +27,7 @@ import {
   payments,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { advancesOf } from './payments'
 import { EDITORS, ROLES, STAFF } from '@/lib/roles'
 import { maskForeign, visibleEvents } from '@/lib/visibility'
 
@@ -141,9 +142,12 @@ async function loadDetails(ids: string[]) {
 export async function withDetails<T extends BookingRow>(rows: T[]) {
   const user = await requireRole(ROLES)
   const internal = user.role !== 'advertiser'
-  const { payments, materials, events } = await loadDetails(
-    rows.map((r) => r.id),
-  )
+  const [{ payments, materials, events }, advances] = await Promise.all([
+    loadDetails(rows.map((r) => r.id)),
+    advancesOf([
+      ...new Set(rows.flatMap((r) => (r.contractId ? [r.contractId] : []))),
+    ]),
+  ])
   return rows.map((r) => {
     const own = payments
       .filter((p) => p.bookingId === r.id)
@@ -161,6 +165,8 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
       ...r,
       payments: own,
       paid: paid.toFixed(2),
+      /** Незачтённые деньги договора. */
+      advance: advances.get(r.contractId ?? '') ?? '0',
       materials: materials
         .filter((m) => m.bookingId === r.id)
         .map((m) => ({

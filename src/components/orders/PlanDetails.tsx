@@ -20,7 +20,7 @@ import {
   removeOrderItem,
   setServiceDone,
 } from '@/app/actions/orders'
-import { addOrderPayment } from '@/app/actions/payments'
+import { addOrderPayment, creditOrder } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
 import {
   BookingFields,
@@ -32,8 +32,12 @@ import {
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
+import { MoneyAction } from '@/components/payments/MoneyAction'
 import { PaymentForm } from '@/components/payments/PaymentForm'
-import { PaymentParts } from '@/components/payments/PaymentParts'
+import {
+  PaymentParts,
+  deletionWarning,
+} from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -46,6 +50,7 @@ import type { OrderPlan, PlanItem } from '@/lib/data/plans'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { VERDICT, checkFact } from '@/lib/facts'
 import { formatPercent, formatSum } from '@/lib/forms'
+import { sumMoney } from '@/lib/orderPlan'
 import type { OrderCatalog } from '@/lib/orders'
 import { unitCount } from '@/lib/packages'
 import type { Role } from '@/lib/roles'
@@ -278,10 +283,8 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
   )
 }
 
-/** С позицией пропали бы выплаты и стыковка — такие не снимают. */
-const isBlocked = ({ slots, paid }: PlanItem) =>
-  Number(paid) > 0 ||
-  slots.some((slot) => slot.payments.length > 0 || slot.fact)
+/** С позицией пропала бы стыковка — такие не снимают. */
+const isBlocked = ({ slots }: PlanItem) => slots.some((slot) => slot.fact)
 
 /** Поступления заказа: деньги идут с ранних публикаций и услуг. */
 function OrderPayments({
@@ -327,6 +330,20 @@ function OrderPayments({
           </Button>
         )}
       </div>
+      {plan.advance > 0 && summary.left > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-info bg-info/8 px-3 py-2 text-sm text-ink-soft">
+          <span>Аванс договора: {formatSum(plan.advance)}</span>
+          {canEdit && (
+            <MoneyAction
+              action={() => creditOrder(plan.id)}
+              failed="Не удалось зачесть аванс. Попробуйте ещё раз."
+              onDone={() => heading.current?.focus()}
+            >
+              Зачесть {formatSum(Math.min(plan.advance, summary.left))}
+            </MoneyAction>
+          )}
+        </div>
+      )}
       {canEdit && paying && (
         <PaymentForm
           key={paying.item?.id ?? 'order'}
@@ -358,8 +375,13 @@ function OrderPayments({
               payment={p}
               canDelete={canEdit}
               onDeleted={() => heading.current?.focus()}
+              warning={deletionWarning(p)}
             >
-              <PaymentParts parts={p.parts} />
+              <PaymentParts
+                payment={p}
+                canEdit={canEdit}
+                onReturned={() => heading.current?.focus()}
+              />
             </PaymentRow>
           ))}
         </ol>
@@ -429,7 +451,7 @@ function Position({
         {canManage &&
           (isBlocked(item) ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
-              Есть поступления или факт — снять позицию нельзя
+              Есть факт выхода — снять позицию нельзя
             </p>
           ) : (
             <Button
@@ -609,6 +631,11 @@ function RemoveDialog({
   const publications = items.reduce((n, i) => n + i.slots.length, 0)
   const services = items.flatMap((i) => i.services)
   const done = services.filter((s) => s.doneAt)
+  const ids = new Set(items.flatMap((i) => [i.id, ...i.slots.map((s) => s.id)]))
+  const money = plan.payments
+    .flatMap((p) => p.parts)
+    .filter((p) => ids.has(p.bookingId ?? p.itemId ?? ''))
+  const returned = sumMoney(money.map((p) => Number(p.amount)))
 
   const close = () => {
     if (pending) return
@@ -620,6 +647,7 @@ function RemoveDialog({
     const seen = {
       items: plan.items.map((i) => i.id),
       done: done.map((s) => s.id),
+      paid: money.map((p) => p.id),
     }
     start(async () => {
       const result = await safeAction(
@@ -674,6 +702,11 @@ function RemoveDialog({
           Удалятся публикации: {publications}, услуги: {services.length}, а с
           ними и загруженные материалы. Слоты освободятся. Вернуть нельзя.
         </p>
+        {returned > 0 && (
+          <p className="border-l-2 border-info bg-info/8 px-3 py-2 text-ink">
+            В аванс договора вернётся {formatSum(returned)}.
+          </p>
+        )}
         {done.length > 0 && (
           <p className="border-l-2 border-warning bg-warning/8 px-3 py-2 text-warning">
             Уже выполнено: {done.map((s) => s.name).join(', ')}. Отметки тоже

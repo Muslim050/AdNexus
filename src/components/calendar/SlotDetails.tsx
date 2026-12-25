@@ -19,7 +19,7 @@ import {
 } from '@/lib/bookings'
 import { cn } from '@/lib/cn'
 import { formatPeriod } from '@/lib/dates'
-import { formatPercent } from '@/lib/forms'
+import { formatPercent, formatSum } from '@/lib/forms'
 import { textOn } from '@/lib/palette'
 import { isEditor, type Role } from '@/lib/roles'
 import { safeAction } from '@/lib/safeAction'
@@ -90,7 +90,11 @@ export function SlotDetails({
     if (!slot) return
     startTransition(async () => {
       const result = await safeAction(
-        deleteBooking(slot.id),
+        deleteBooking(
+          slot.id,
+          // Ровно те деньги, что показаны рядом с кнопкой.
+          slot.payments.map((p) => p.id),
+        ),
         `Не удалось ${removeLabel.toLowerCase()}. Попробуйте ещё раз.`,
       )
       if (result.ok) {
@@ -136,7 +140,9 @@ export function SlotDetails({
         slot ? (
           <>
             <p className="mr-auto text-xs text-ink-muted max-sm:w-full">
-              Забронировал: {slot.createdBy}
+              {confirming && Number(slot.paid) > 0
+                ? `В аванс договора вернётся ${formatSum(slot.paid)}`
+                : `Забронировал: ${slot.createdBy}`}
             </p>
             {canChange &&
               (confirming ? (
@@ -165,8 +171,9 @@ export function SlotDetails({
                     <span className="text-xs leading-snug text-ink-muted max-sm:mr-auto max-sm:max-w-[170px] sm:max-w-[210px] sm:text-right">
                       Снимают вместе с позицией в карточке заказа
                     </span>
-                  ) : slot.payments.length > 0 || slot.fact ? (
-                    // С бронью пропали бы выплаты и стыковка — снять не даём.
+                  ) : slot.fact || (!canManage && slot.payments.length > 0) ? (
+                    // С бронью пропала бы стыковка — снять не даём. Оплаченную
+                    // заявку отменяет менеджер: деньги вернутся в аванс.
                     <span className="text-xs leading-snug text-ink-muted max-sm:mr-auto max-sm:max-w-[170px] sm:max-w-[210px] sm:text-right">
                       {slot.fact
                         ? 'Внесён факт — снять бронь нельзя'

@@ -36,12 +36,14 @@ export function PaymentForm({
   action: send,
   target,
   title = 'Новое поступление',
+  note = 'Больше остатка — лишнее уйдёт в аванс договора.',
   onDone,
 }: {
   action: (prev: FormState, fd: FormData) => Promise<FormState>
   /** За что платят — уходит скрытыми полями. */
   target: Record<string, string>
   title?: string
+  note?: string
   onDone: () => void
 }) {
   const [requestKey] = useState(newRequestKey)
@@ -81,6 +83,7 @@ export function PaymentForm({
         <Wallet size={16} className="text-indigo-600" />
         {title}
       </p>
+      <p className="text-xs text-ink-muted">{note}</p>
       <input type="hidden" name="requestKey" value={requestKey} />
       {Object.entries(target).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
