@@ -16,6 +16,25 @@ export const isFormatKind = (value: unknown): value is FormatKind =>
 export const isSingleSlot = (f: { kind: FormatKind; slotsPerUnit: number }) =>
   f.kind === 'slot' && f.slotsPerUnit === 1
 
+/**
+ * Почему форматом нельзя занять слот; null — можно. Бронь, которая уже на нём
+ * стоит (`currentId`), править разрешаем.
+ */
+export function formatRefusal(
+  format:
+    | { id: string; kind: FormatKind; slotsPerUnit: number; isActive: boolean }
+    | undefined,
+  currentId?: string,
+): string | null {
+  if (!format) return 'Формат не найден'
+  if (format.id === currentId) return null
+  if (!format.isActive) return 'Формат не найден'
+  if (isSingleSlot(format)) return null
+  return format.kind === 'service'
+    ? 'Это услуга без времени выхода — слот для неё не бронируют'
+    : `В этой позиции выходов: ${format.slotsPerUnit} — одним слотом её не забронировать`
+}
+
 /** Название внутри группы канала — без повтора самого канала. */
 export const nameInChannel = (f: { name: string; channel: string | null }) =>
   f.channel && f.name.startsWith(`${f.channel} — `)

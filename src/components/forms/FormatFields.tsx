@@ -39,7 +39,7 @@ export interface FormatLists {
   takenColors: string[]
   categories: string[]
   channels: string[]
-  /** Сегодня по Ташкенту — с него по умолчанию действует новая цена. */
+  /** Сегодня по Ташкенту — для «Сейчас: …» у цены. */
   today: string
 }
 
@@ -250,7 +250,7 @@ export function FormatFields({
           hint="По дате публикации. Прежние цены останутся в истории."
           error={errors?.validFrom}
         >
-          <DatePicker name="validFrom" defaultValue={today} />
+          <DatePicker name="validFrom" clearable />
         </Field>
       </div>
       {!!initial?.prices.length && <PriceHistory prices={initial.prices} />}

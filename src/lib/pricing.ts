@@ -52,22 +52,46 @@ interface AmountBasis {
 }
 
 /**
- * Пересчитывать ли сумму заявки, которую правит рекламодатель. Сумму могла
- * вписать площадка, поэтому меняем её, только если сменилось то, из чего она
- * складывается: формат, договор или цена на новую дату. Нет цены на новую
- * дату — оставляем прежнюю сумму, а не обнуляем.
+ * Сумма заявки рекламодателя: что покажет форма и что запишет сервер. Сумму
+ * могла вписать площадка, поэтому при правке меняем её, только если сменилось
+ * то, из чего она складывается: формат, договор или цена на новую дату. Нет
+ * цены на новую дату — прежнюю сумму не обнуляем. `amount: null` — цена не
+ * задана, сумму назначит менеджер.
  */
-export function amountChanges(
+export function requestAmount(
   format: PricedFormat,
-  before: AmountBasis,
-  after: AmountBasis,
+  discount: string | number | null | undefined,
+  next: AmountBasis,
+  saved?: AmountBasis & { amount: string },
+): { keep: boolean; amount: number | null } {
+  const suggestion = suggestedAmount(format, discount, next.date)
+  if (!saved || amountChanges(format, saved, next)) {
+    return { keep: false, amount: suggestion }
+  }
+  // В базе «не задана» — тоже 0; настоящий 0 даёт только скидка 100%.
+  const kept = Number(saved.amount) || (suggestion === 0 ? 0 : null)
+  return { keep: true, amount: kept }
+}
+
+function amountChanges(
+  format: PricedFormat,
+  saved: AmountBasis & { amount: string },
+  next: AmountBasis,
 ): boolean {
   if (
-    before.formatId !== after.formatId ||
-    before.contractId !== after.contractId
+    saved.formatId !== next.formatId ||
+    saved.contractId !== next.contractId
   ) {
     return true
   }
-  const next = basePrice(format, after.date)
-  return next !== null && next !== basePrice(format, before.date)
+  const price = basePrice(format, next.date)
+  if (price === null || saved.date === next.date) return false
+  // Нулевая сумма — цены на прежнюю дату ещё не было: переносить её нельзя.
+  return price !== basePrice(format, saved.date) || !Number(saved.amount)
+}
+
+/** Та же цена с той же датой уже действует — повтор отправки формы. */
+export const isRepeatedPrice = (prices: PriceRow[], next: PriceRow) => {
+  const last = prices.filter((p) => p.validFrom === next.validFrom).at(-1)
+  return !!last && Number(last.price) === Number(next.price)
 }

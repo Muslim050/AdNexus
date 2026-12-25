@@ -19,7 +19,7 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
-import { formatPrices } from '@/lib/data/formats'
+import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { materialOwner } from '@/lib/data/materials'
 import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
@@ -27,13 +27,14 @@ import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
+  formatSum,
   isUniqueViolation,
   numberField,
   text,
   type FormState,
 } from '@/lib/forms'
-import { isSingleSlot } from '@/lib/formats'
-import { amountChanges, suggestedAmount } from '@/lib/pricing'
+import { formatRefusal } from '@/lib/formats'
+import { requestAmount } from '@/lib/pricing'
 import { BOOKERS, EDITORS, isEditor, type SessionUser } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -68,6 +69,7 @@ async function readBooking(
     managerId: string | null
     date: string
     time: string
+    amount: string
     file: AttachedFile | null
   },
 ): Promise<
@@ -79,6 +81,8 @@ async function readBooking(
       reason: string
       /** Рекламодатель правит заявку: оставить ли сумму, что в брони. */
       keepAmount: boolean
+      /** Сумма заявки словами — в ответ рекламодателю. */
+      amountNote: string
     }
   | { ok: false; state: FormState }
 > {
@@ -155,6 +159,7 @@ async function readBooking(
   const [[format], prices, managerOk, [contract], [brand]] = await Promise.all([
     db
       .select({
+        id: placementFormats.id,
         name: placementFormats.name,
         channel: placementFormats.channel,
         kind: placementFormats.kind,
@@ -207,21 +212,11 @@ async function readBooking(
       .where(eq(advertisers.id, values.advertiserId))
       .limit(1),
   ])
-  // Отключённый формат нельзя выбрать заново, но бронь на нём можно править.
-  if (!format || (!format.isActive && values.formatId !== current?.formatId)) {
-    return { ok: false, state: { errors: { formatId: 'Формат не найден' } } }
-  }
-  if (!isSingleSlot(format) && values.formatId !== current?.formatId) {
+  const refusal = formatRefusal(format, current?.formatId)
+  if (!format || refusal) {
     return {
       ok: false,
-      state: {
-        errors: {
-          formatId:
-            format.kind === 'service'
-              ? 'Это услуга без времени выхода — слот для неё не бронируют'
-              : `В этой позиции выходов: ${format.slotsPerUnit} — одним слотом её не забронировать`,
-        },
-      },
+      state: { errors: { formatId: refusal ?? 'Формат не найден' } },
     }
   }
   if (!managerOk) {
@@ -318,20 +313,24 @@ async function readBooking(
   }
   // Сумму вводит admin; заявке рекламодателя считаем её сами: цена на дату
   // публикации − скидка. Нет цены — 0, сумму назначит площадка.
-  const priced = { ...format, prices }
-  const amount = isAdvertiser
-    ? (suggestedAmount(priced, contract.discount, date) ?? 0)
-    : typedAmount
+  const request = requestAmount(
+    { ...format, prices },
+    contract.discount,
+    { ...values, date },
+    current,
+  )
+  const amount = isAdvertiser ? (request.amount ?? 0) : typedAmount
   return {
     ok: true,
     values: { ...values, date, amount: amount.toFixed(2) },
     format,
     rule,
     reason,
-    keepAmount:
-      isAdvertiser &&
-      !!current &&
-      !amountChanges(priced, current, { ...values, date }),
+    keepAmount: isAdvertiser && request.keep,
+    amountNote:
+      request.amount === null
+        ? 'сумму назначит менеджер'
+        : formatSum(request.amount),
   }
 }
 
@@ -408,7 +407,7 @@ export async function createBooking(
   const user = await requireRole(BOOKERS)
   const read = await readBooking(fd, user)
   if (!read.ok) return read.state
-  const { values, format, rule, reason } = read
+  const { values, format, rule, reason, amountNote } = read
 
   const requested = text(fd, 'status', 20)
   const status: BookingStatus =
@@ -418,7 +417,7 @@ export async function createBooking(
     ok: true,
     message:
       user.role === 'advertiser'
-        ? `Заявка отправлена: ${formatDay(values.date)} ${values.time}, ${format.name}`
+        ? `Заявка отправлена: ${formatDay(values.date)} ${values.time}, ${format.name}, ${amountNote}`
         : `Слот забронирован: ${formatDay(values.date)} ${values.time}, ${format.name}`,
   }
   const owner = values.file && (await materialOwner(values.file))
@@ -440,6 +439,7 @@ export async function createBooking(
   try {
     // Одной транзакцией: бронь без версии материала или причины не появится.
     await db.batch([
+      lockFormat(values.formatId, 'share'),
       db.insert(bookings).values({
         ...values,
         id,
@@ -495,7 +495,7 @@ export async function updateBooking(
 
   const read = await readBooking(fd, user, existing)
   if (!read.ok) return read.state
-  const { values, format, rule, reason, keepAmount } = read
+  const { values, format, rule, reason, keepAmount, amountNote } = read
 
   const requested = text(fd, 'status', 20)
   const status =
@@ -513,7 +513,8 @@ export async function updateBooking(
   const db = getDb()
   try {
     // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
-    const [updated] = await db.batch([
+    const [, updated] = await db.batch([
+      lockFormat(values.formatId, 'share'),
       db
         .update(bookings)
         // Менеджера, статус и сумму, которые задала площадка, рекламодатель
@@ -603,7 +604,9 @@ export async function updateBooking(
   refresh()
   return {
     ok: true,
-    message: `Бронь сохранена: ${formatDay(values.date)} ${values.time}, ${format.name}`,
+    message:
+      `Бронь сохранена: ${formatDay(values.date)} ${values.time}, ${format.name}` +
+      (user.role === 'advertiser' ? `, ${amountNote}` : ''),
   }
 }
 

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { groupByChannel, isSingleSlot, nameInChannel } from './formats'
+import {
+  formatRefusal,
+  groupByChannel,
+  isSingleSlot,
+  nameInChannel,
+} from './formats'
 
 describe('isSingleSlot', () => {
   it('одна публикация — да, серия и услуга — нет', () => {
@@ -53,5 +58,33 @@ describe('nameInChannel', () => {
       nameInChannel({ name: 'Статья UZ', channel: null }),
       'Статья UZ',
     )
+  })
+})
+
+describe('formatRefusal', () => {
+  const f = (over = {}) => ({
+    id: 'f',
+    kind: 'slot' as const,
+    slotsPerUnit: 1,
+    isActive: true,
+    ...over,
+  })
+
+  it('обычную публикацию бронируем', () => {
+    assert.equal(formatRefusal(f()), null)
+    assert.equal(formatRefusal(f(), 'другой'), null)
+  })
+
+  it('услуга, серия, отключённый и неизвестный — отказ', () => {
+    assert.match(formatRefusal(f({ kind: 'service' })) ?? '', /услуга/)
+    assert.match(formatRefusal(f({ slotsPerUnit: 10 })) ?? '', /выходов: 10/)
+    assert.equal(formatRefusal(f({ isActive: false })), 'Формат не найден')
+    assert.equal(formatRefusal(undefined), 'Формат не найден')
+  })
+
+  it('бронь, которая уже на таком формате, править можно', () => {
+    assert.equal(formatRefusal(f({ slotsPerUnit: 10 }), 'f'), null)
+    assert.equal(formatRefusal(f({ isActive: false }), 'f'), null)
+    assert.notEqual(formatRefusal(f({ slotsPerUnit: 10 }), 'другой'), null)
   })
 })

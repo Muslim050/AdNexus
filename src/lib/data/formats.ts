@@ -8,6 +8,18 @@ import { ROLES, STAFF } from '@/lib/roles'
 
 export type PlacementFormat = typeof placementFormats.$inferSelect
 
+/**
+ * Первый запрос батча: держит строку формата до конца транзакции, как
+ * `lockBooking`. Бронь берёт `share` — брони друг друга не ждут, а смена
+ * канала (`update`) и бронь идут по очереди.
+ */
+export const lockFormat = (id: string, strength: 'share' | 'update') =>
+  getDb()
+    .select({ id: placementFormats.id })
+    .from(placementFormats)
+    .where(eq(placementFormats.id, id))
+    .for(strength)
+
 /** Цены одного формата в порядке внесения — его ждёт `priceOn`. */
 export async function formatPrices(formatId: string) {
   await requireRole(ROLES)

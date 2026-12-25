@@ -6,7 +6,7 @@ import { del } from '@vercel/blob'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { formatPrices } from '@/lib/data/formats'
+import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
 import { parseAttachedFiles } from '@/lib/files'
 import { isFormatKind } from '@/lib/formats'
@@ -18,6 +18,7 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { isPaletteColor } from '@/lib/palette'
+import { isRepeatedPrice } from '@/lib/pricing'
 import { EDITORS } from '@/lib/roles'
 
 /** Целое от 1; пустое поле — 1. */
@@ -205,14 +206,14 @@ export async function updateFormat(
     eq(placementFormats.kind, values.kind),
     eq(placementFormats.slotsPerUnit, values.slotsPerUnit),
   )
-  // Повтор отправки после обрыва связи: последняя цена с этой даты та же.
+  // Повтор отправки после обрыва связи вторую строку не добавляет.
   const { newPrice } = read
-  const known = priced.filter((p) => p.validFrom === newPrice?.validFrom).at(-1)
-  const addPrice = newPrice && known?.price !== newPrice.price
+  const addPrice = newPrice && !isRepeatedPrice(priced, newPrice)
 
   try {
     // Условие — в самом запросе: бронь могла появиться, пока форма открыта.
-    const [updated] = await db.batch([
+    const [, updated] = await db.batch([
+      lockFormat(id, 'update'),
       db
         .update(placementFormats)
         .set({ ...values, isActive: fd.get('isActive') === 'on' })

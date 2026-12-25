@@ -19,8 +19,8 @@ import type { AttachedFile } from '@/lib/files'
 import { isSingleSlot, type FormatKind } from '@/lib/formats'
 import { formatPercent, formatSum, type FormState } from '@/lib/forms'
 import {
-  amountChanges,
   basePrice,
+  requestAmount,
   suggestedAmount,
   type PriceRow,
 } from '@/lib/pricing'
@@ -164,17 +164,14 @@ export function BookingFields({
       ? ''
       : String(suggestion)
   // Заявке рекламодателя сумму ставит сервер — показываем, какой она станет.
-  const keepsAmount =
-    !!initial &&
-    !!format &&
-    !amountChanges(
-      format,
-      { formatId: initial.formatId, contractId: initial.contractId, date },
-      { formatId, contractId, date: when.date },
-    )
-  const requestAmount = keepsAmount
-    ? Number(initial?.amount) || null
-    : suggestion
+  const request = format
+    ? requestAmount(
+        format,
+        contract?.discount,
+        { formatId, contractId, date: when.date },
+        initial && { ...initial, date },
+      ).amount
+    : null
   // Перенесли на дату с другой ценой: сумму сотрудник меняет сам.
   const repriced =
     !!initial &&
@@ -436,15 +433,13 @@ export function BookingFields({
           <span>
             <span className="eyebrow block text-ink-muted">Сумма</span>
             <span className="text-xs text-ink-muted">
-              {requestAmount === null
+              {request === null
                 ? 'Сумму назначит менеджер'
                 : 'Цена на дату публикации за вычетом скидки по договору'}
             </span>
           </span>
           <span className="shrink-0 font-display text-lg font-bold text-ink tnum">
-            {requestAmount === null
-              ? 'Цена не задана'
-              : formatSum(requestAmount)}
+            {request === null ? 'Цена не задана' : formatSum(request)}
           </span>
         </div>
       ) : (
@@ -460,7 +455,7 @@ export function BookingFields({
             !format
               ? 'Цена формата на дату публикации минус скидка по договору — подставится автоматически.'
               : base === null
-                ? `Цена на ${formatDay(when.date)} не задана — впишите сумму.`
+                ? `Цена на ${formatDay(when.date)} не задана — ${Number(shownAmount) ? 'сумма останется такой' : 'впишите сумму'}.`
                 : `Цена на ${formatDay(when.date)}: ${formatSum(base)}${
                     Number(contract?.discount)
                       ? ` − ${formatPercent(contract?.discount)} = ${formatSum(suggestion)}`
@@ -485,7 +480,11 @@ export function BookingFields({
               (amount === '' || Number(amount) !== suggestion) && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    // Кнопка сейчас исчезнет — фокус уводим в поле суммы.
+                    e.currentTarget.parentElement
+                      ?.querySelector('input')
+                      ?.focus()
                     setAmountTouched(false)
                     setAmount('')
                   }}

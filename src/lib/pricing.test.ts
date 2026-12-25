@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { amountChanges, basePrice, priceOn, suggestedAmount } from './pricing'
+import {
+  basePrice,
+  isRepeatedPrice,
+  priceOn,
+  requestAmount,
+  suggestedAmount,
+} from './pricing'
 
 const p = (validFrom: string, price: string) => ({ validFrom, price })
 const format = (
@@ -83,30 +89,88 @@ describe('suggestedAmount', () => {
   })
 })
 
-describe('amountChanges', () => {
-  const was = { formatId: 'f', contractId: 'c', date: '2026-12-31' }
+describe('requestAmount', () => {
+  const dec = {
+    formatId: 'f',
+    contractId: 'c',
+    date: '2026-12-31',
+    amount: '0.00',
+  }
+  const jan = { ...dec, date: '2027-01-05', amount: '9000000.00' }
+  const at = (date: string) => ({ formatId: 'f', contractId: 'c', date })
 
-  it('перенос на дату с другой ценой пересчитывает', () => {
-    assert.equal(amountChanges(post, was, { ...was, date: '2027-01-01' }), true)
+  it('новая заявка — цена на дату минус скидка', () => {
+    assert.deepEqual(requestAmount(post, '10', at('2027-01-05')), {
+      keep: false,
+      amount: 9_900_000,
+    })
+    assert.deepEqual(requestAmount(post, '10', at('2026-12-31')), {
+      keep: false,
+      amount: null,
+    })
   })
 
-  it('перенос в пределах одной цены оставляет сумму', () => {
-    const jan = { ...was, date: '2027-01-05' }
-    assert.equal(
-      amountChanges(post, jan, { ...jan, date: '2027-02-05' }),
-      false,
-    )
-    assert.equal(amountChanges(post, jan, jan), false)
+  it('слот, взятый в декабре за 0, в январе получает цену', () => {
+    assert.deepEqual(requestAmount(post, '10', at('2027-01-01'), dec), {
+      keep: false,
+      amount: 9_900_000,
+    })
+  })
+
+  it('перенос в пределах одной цены оставляет сумму площадки', () => {
+    for (const date of ['2027-01-05', '2027-02-05']) {
+      assert.deepEqual(requestAmount(post, '10', at(date), jan), {
+        keep: true,
+        amount: 9_000_000,
+      })
+    }
   })
 
   it('на новую дату цены нет — сумму не обнуляем', () => {
-    const jan = { ...was, date: '2027-01-05' }
-    assert.equal(amountChanges(post, jan, was), false)
+    assert.deepEqual(requestAmount(post, '10', at('2026-12-31'), jan), {
+      keep: true,
+      amount: 9_000_000,
+    })
   })
 
   it('другой формат или договор пересчитывают всегда', () => {
-    assert.equal(amountChanges(post, was, { ...was, formatId: 'x' }), true)
-    assert.equal(amountChanges(post, was, { ...was, contractId: 'x' }), true)
-    assert.equal(amountChanges(post, { ...was, contractId: null }, was), true)
+    const next = { ...at('2027-01-05'), formatId: 'x' }
+    assert.equal(requestAmount(post, '10', next, jan).amount, 9_900_000)
+    const was = { ...jan, contractId: null }
+    assert.equal(requestAmount(post, '10', at(jan.date), was).keep, false)
+  })
+
+  it('цену внесли после заявки: перенос берёт её, правка без переноса — нет', () => {
+    const early = { ...jan, amount: '0.00' }
+    assert.deepEqual(requestAmount(post, '10', at('2027-01-06'), early), {
+      keep: false,
+      amount: 9_900_000,
+    })
+    assert.deepEqual(requestAmount(post, '10', at('2027-01-05'), early), {
+      keep: true,
+      amount: null,
+    })
+  })
+
+  it('скидка 100%: сохранённый 0 — это 0 сум, а не «не задана»', () => {
+    const free = { ...jan, amount: '0.00' }
+    assert.deepEqual(requestAmount(post, '100', at('2027-01-05'), free), {
+      keep: true,
+      amount: 0,
+    })
+  })
+})
+
+describe('isRepeatedPrice', () => {
+  const list = [p('2027-01-01', '100.00'), p('2027-01-01', '200.00')]
+
+  it('повтор — та же цена, что действует с этой даты', () => {
+    assert.equal(isRepeatedPrice(list, p('2027-01-01', '200')), true)
+  })
+
+  it('возврат к прежней цене или другая дата — новая строка', () => {
+    assert.equal(isRepeatedPrice(list, p('2027-01-01', '100')), false)
+    assert.equal(isRepeatedPrice(list, p('2027-02-01', '200')), false)
+    assert.equal(isRepeatedPrice([], p('2027-01-01', '200')), false)
   })
 })
