@@ -27,6 +27,7 @@ import {
   slot,
   succeeded,
   setupStand,
+  publish,
 } from './db/stand'
 
 let manager: Awaited<ReturnType<typeof person>>
@@ -238,6 +239,8 @@ describe('просрочка', () => {
     await getDb()
       .insert(bookingFacts)
       .values({ bookingId: early.id, outcome: 'missed', createdBy: 'тест' })
+    // Последней идёт только невышедшая, а не любая с фактом.
+    await publish(late.id)
     succeeded(await as(manager, () => setPaymentDue(order.id, at(-2))))
     assert.deepEqual(await debt(own), [700_000, 2, 0])
 
