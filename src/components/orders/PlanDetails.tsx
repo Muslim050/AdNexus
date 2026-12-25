@@ -121,7 +121,7 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
                 s.services > 0 && `услуги: ${s.done} из ${s.services}`,
               ]
                 .filter(Boolean)
-                .join(' · ') || 'Факт публикации внесён'
+                .join(' · ') || 'Считается по внесённому факту'
             }
             alert={s.missed > 0}
           />
@@ -499,12 +499,17 @@ function RemoveDialog({
     setError('')
     onClose()
   }
-  const remove = () =>
+  const remove = () => {
+    // Ровно то, что показано в окне: разойдётся с базой — сервер переспросит.
+    const seen = {
+      items: plan.items.map((i) => i.id),
+      done: done.map((s) => s.id),
+    }
     start(async () => {
       const result = await safeAction(
         shown?.item
-          ? removeOrderItem(plan.id, shown.item.id, done.length)
-          : cancelOrder(plan.id, done.length),
+          ? removeOrderItem(plan.id, shown.item.id, seen)
+          : cancelOrder(plan.id, seen),
         'Сервер не ответил. Обновите страницу и проверьте заказ, прежде чем повторять.',
       )
       if (!result.ok) {
@@ -517,6 +522,7 @@ function RemoveDialog({
       if (whole) router.push('/orders/plans')
       else onRemoved()
     })
+  }
 
   return (
     <Modal

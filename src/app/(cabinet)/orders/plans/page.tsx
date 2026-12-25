@@ -66,8 +66,11 @@ async function Plans({
     return (Array.isArray(v) ? v[0] : v) ?? ''
   }
   const q = one('q').trim().slice(0, 100)
-  const page = Math.max(1, Math.floor(Number(one('page'))) || 1)
-  const { rows, total } = await listPlans({ q: q || undefined, page })
+  const asked = Number(one('page'))
+  const { rows, total, page } = await listPlans({
+    q: q || undefined,
+    page: Number.isSafeInteger(asked) && asked > 0 ? asked : 1,
+  })
   return (
     <PlansView
       rows={rows}

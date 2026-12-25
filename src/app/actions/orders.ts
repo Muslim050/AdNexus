@@ -9,6 +9,8 @@ import {
   inArray,
   isNotNull,
   isNull,
+  notExists,
+  notInArray,
   sql,
 } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
@@ -223,7 +225,12 @@ async function checkPositions(
     ),
     orderCatalog(),
   ])
-  const found = resolveTargets(read.positions, catalog)
+  const found = resolveTargets(
+    read.positions,
+    catalog,
+    // В форме новой позиции одна строка, и убрать её нельзя.
+    added && 'закройте форму и откройте её снова',
+  )
   if (!found.ok || !parties.ok) {
     // Прайс изменился под открытой формой — пусть она возьмёт свежий.
     refresh()
@@ -609,38 +616,47 @@ const lockOrder = (id: string) =>
     .where(eq(orders.id, id))
     .for('update')
 
+/** Что видел сотрудник, когда подтверждал: id позиций и выполненных услуг. */
+interface Seen {
+  items: string[]
+  done: string[]
+}
+
+const uuids = (value: unknown) =>
+  Array.isArray(value) ? [...new Set(value.filter(isUuid))] : []
+
 /**
  * Снять позицию вместе с её публикациями и услугами. Последнюю — вместе с
- * заказом. `doneSeen` — сколько выполненных услуг видел сотрудник, когда
- * подтверждал: отметили ещё одну — переспросим.
+ * заказом. Состав заказа уже не тот, что в `seen`, или выполнили ещё одну
+ * услугу — ничего не снимаем и просим подтвердить заново.
  */
 export async function removeOrderItem(
   orderId: string,
   itemId: string,
-  doneSeen = 0,
+  seen: Seen,
 ): Promise<FormState> {
   await requireRole(EDITORS)
   if (!isUuid(itemId)) return { error: 'Позиция не найдена' }
-  return removeItems(orderId, itemId, doneSeen)
+  return removeItems(orderId, itemId, seen)
 }
 
 /** Отменить заказ целиком. */
 export async function cancelOrder(
   orderId: string,
-  doneSeen = 0,
+  seen: Seen,
 ): Promise<FormState> {
   await requireRole(EDITORS)
-  return removeItems(orderId, null, doneSeen)
+  return removeItems(orderId, null, seen)
 }
 
 /** itemId — одна позиция заказа, null — все. */
 async function removeItems(
   orderId: string,
   itemId: string | null,
-  doneSeen: number,
+  raw: Seen,
 ): Promise<FormState> {
   if (!isUuid(orderId)) return { error: ORDER_GONE }
-  const seen = Number.isSafeInteger(doneSeen) ? doneSeen : 0
+  const seen: Seen = { items: uuids(raw?.items), done: uuids(raw?.done) }
   const db = getDb()
   const scope = db
     .select({ id: orderItems.id })
@@ -652,16 +668,23 @@ async function removeItems(
       ),
     )
   const theirs = inArray(bookings.orderItemId, scope)
-  const doneServices = db
-    .select({ n: count() })
+  const unseenDone = db
+    .select({ id: orderServices.id })
     .from(orderServices)
     .where(
       and(
         inArray(orderServices.orderItemId, scope),
         isNotNull(orderServices.doneAt),
+        notInArray(orderServices.id, seen.done),
       ),
     )
-  const doneKnown = sql`(${doneServices}) <= ${seen}::int`
+  const sameItems = db
+    .select({
+      same: sql`count(*) = ${seen.items.length}::int and bool_and(${inArray(orderItems.id, seen.items)})`,
+    })
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId))
+  const asSeen = and(notExists(unseenDone), sql`(${sameItems})`)
 
   // Сначала запираем строки: выплата, факт, материал и отметка услуги, которые
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
@@ -692,7 +715,7 @@ async function removeItems(
           theirs,
           sql`not exists (select 1 from ${bookingPayments} p join ${bookings} b on b.id = p.booking_id where b.order_item_id in (${scope}))`,
           sql`not exists (select 1 from ${bookingFacts} f join ${bookings} b on b.id = f.booking_id where b.order_item_id in (${scope}))`,
-          doneKnown,
+          asSeen,
         ),
       )
       .returning({ file: bookings.file }),
@@ -703,7 +726,7 @@ async function removeItems(
         and(
           inArray(orderItems.id, scope),
           sql`not exists (select 1 from ${bookings} b where b.order_item_id in (${scope}))`,
-          doneKnown,
+          asSeen,
         ),
       )
       .returning({ name: orderItems.name }),
@@ -741,25 +764,36 @@ async function removeItems(
 async function removalRefusal(
   orderId: string,
   itemId: string | null,
-  doneSeen: number,
+  seen: Seen,
 ): Promise<string> {
   const db = getDb()
-  const mine = and(
-    eq(orderItems.orderId, orderId),
-    itemId ? eq(orderItems.id, itemId) : undefined,
-  )
   const [items, done] = await Promise.all([
-    db.select({ id: orderItems.id }).from(orderItems).where(mine).limit(1),
     db
-      .select({ name: orderServices.name })
+      .select({ id: orderItems.id })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId)),
+    db
+      .select({ id: orderServices.id, name: orderServices.name })
       .from(orderServices)
       .innerJoin(orderItems, eq(orderItems.id, orderServices.orderItemId))
-      .where(and(mine, isNotNull(orderServices.doneAt))),
+      .where(
+        and(
+          eq(orderItems.orderId, orderId),
+          itemId ? eq(orderItems.id, itemId) : undefined,
+          isNotNull(orderServices.doneAt),
+        ),
+      ),
   ])
-  if (!items.length) {
+  if (itemId ? !items.some((i) => i.id === itemId) : !items.length) {
     return itemId ? 'Позиция не найдена — возможно, её уже сняли' : ORDER_GONE
   }
-  return done.length > doneSeen
+  if (
+    items.length !== seen.items.length ||
+    items.some((i) => !seen.items.includes(i.id))
+  ) {
+    return 'Состав заказа изменился, пока окно было открыто. Проверьте, что удалится, и подтвердите ещё раз'
+  }
+  return done.some((s) => !seen.done.includes(s.id))
     ? `Уже выполнены услуги: ${done.map((s) => `«${s.name}»`).join(', ')}. Проверьте заказ и подтвердите ещё раз`
     : 'По публикациям есть поступления или факт выхода — сначала удалите их'
 }

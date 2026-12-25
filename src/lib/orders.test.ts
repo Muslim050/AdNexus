@@ -554,6 +554,16 @@ describe('проверки заказа на сервере', () => {
     }
   })
 
+  it('состав сменился: совет — по форме, из которой пришли', () => {
+    const wrong = [position({ slots: [] })]
+    const said = (advice?: string) => {
+      const found = resolveTargets(wrong, catalog, advice)
+      return found.ok ? '' : found.errors['positions.3.target']
+    }
+    assert.match(said(), /уберите позицию/)
+    assert.match(said('закройте форму'), /— закройте форму$/)
+  })
+
   it('ни услуга без срока, ни лишний срок не проходят', () => {
     const service = { kind: 'format' as const, id: 'banner', quantity: 300 }
     const due = { key: 1, formatId: 'banner', due: '2027-01-20' }

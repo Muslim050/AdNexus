@@ -103,8 +103,17 @@ const servicesOf = (orderIds: string[]) =>
     .where(inArray(orderItems.orderId, orderIds))
     .orderBy(asc(orderServices.position), asc(orderServices.id))
 
-/** Страница заказов, новые сверху: состав, сколько вышло и оплачено. */
-export async function listPlans({ q, page }: { q?: string; page: number }) {
+/**
+ * Страница заказов, новые сверху: состав, сколько вышло и оплачено. Страницы
+ * уже нет (старая ссылка, заказы отменили) — отдаём последнюю.
+ */
+export async function listPlans({
+  q,
+  page: asked,
+}: {
+  q?: string
+  page: number
+}) {
   const { scope } = await visibleOrders()
   const db = getDb()
   const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`
@@ -127,7 +136,7 @@ export async function listPlans({ q, page }: { q?: string; page: number }) {
     ordersQuery(where)
       .orderBy(desc(orders.number))
       .limit(PLANS_PAGE_SIZE)
-      .offset((page - 1) * PLANS_PAGE_SIZE),
+      .offset((asked - 1) * PLANS_PAGE_SIZE),
     db
       .select({ n: count() })
       .from(orders)
@@ -135,7 +144,11 @@ export async function listPlans({ q, page }: { q?: string; page: number }) {
       .innerJoin(contracts, eq(contracts.id, orders.contractId))
       .where(where),
   ])
-  if (!found.length) return { rows: [], total: total?.n ?? 0 }
+  if (!found.length) {
+    const last = Math.max(1, Math.ceil((total?.n ?? 0) / PLANS_PAGE_SIZE))
+    if (asked > last) return listPlans({ q, page: last })
+    return { rows: [], total: total?.n ?? 0, page: asked }
+  }
 
   const ids = found.map((o) => o.id)
   const [items, services, publications] = await Promise.all([
@@ -159,6 +172,7 @@ export async function listPlans({ q, page }: { q?: string; page: number }) {
   const today = todayTashkent()
   return {
     total: total?.n ?? 0,
+    page: asked,
     rows: found.map((o) => {
       const own = <T extends { orderId: string }>(list: T[]) =>
         list.filter((x) => x.orderId === o.id)

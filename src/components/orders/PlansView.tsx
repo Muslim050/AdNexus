@@ -38,10 +38,18 @@ export function PlansView({
   const pathname = usePathname()
   const [pending, start] = useTransition()
   const [q, setQ] = useState(query)
+  // Запрос в адресе сменили не отсюда («Назад», вкладка) — поле идёт за ним.
+  const [sent, setSent] = useState(query)
+  if (!pending && query !== sent) {
+    setSent(query)
+    setQ(query)
+  }
 
   const go = (next: { q: string; page?: number }) => {
     const params = new URLSearchParams()
-    if (next.q.trim()) params.set('q', next.q.trim())
+    const value = next.q.trim().slice(0, 100)
+    setSent(value)
+    if (value) params.set('q', value)
     if (next.page && next.page > 1) params.set('page', String(next.page))
     start(() => router.replace(`${pathname}?${params}`, { scroll: false }))
   }

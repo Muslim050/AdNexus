@@ -408,6 +408,8 @@ type Errors = Record<string, string>
 export function resolveTargets(
   positions: OrderPosition[],
   catalog: OrderCatalog,
+  /** Что делать, если состав пакета сменился под открытой формой. */
+  advice = 'уберите позицию и добавьте её заново',
 ) {
   const errors: Errors = {}
   const resolved = positions.flatMap((position) => {
@@ -432,7 +434,7 @@ export function resolveTargets(
       !same(position.services, servicesOf(target, quantity))
     ) {
       errors[`positions.${row}.target`] =
-        'Состав изменили, пока форма была открыта — уберите позицию и добавьте её заново'
+        `Состав изменили, пока форма была открыта — ${advice}`
       return []
     }
     return [{ position, target }]
