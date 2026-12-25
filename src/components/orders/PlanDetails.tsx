@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -93,7 +93,7 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
   const [removing, setRemoving] = useState<{ item?: PlanItem } | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   /** За что вносят оплату: за услугу, а без неё — за весь заказ. */
-  const [paying, setPaying] = useState<{ item?: PlanItem } | null>(null)
+  const [paying, setPaying] = useState<Paying | null>(null)
 
   return (
     <>
@@ -221,7 +221,9 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
                 canManage={!!editing}
                 onOpen={setOpenedId}
                 onRemove={() => setRemoving({ item })}
-                onPay={() => setPaying({ item })}
+                // Другая цель стёрла бы введённое и чужую отправку.
+                payable={!paying}
+                onPay={() => setPaying({ itemId: item.id, name: item.name })}
               />
             ))}
           </ul>
@@ -286,6 +288,12 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
 /** С позицией пропала бы стыковка — такие не снимают. */
 const isBlocked = ({ slots }: PlanItem) => slots.some((slot) => slot.fact)
 
+/** За что открыта форма оплаты: услуга или, без `itemId`, весь заказ. */
+interface Paying {
+  itemId?: string
+  name?: string
+}
+
 /** Поступления заказа: деньги идут с ранних публикаций и услуг. */
 function OrderPayments({
   plan,
@@ -295,12 +303,28 @@ function OrderPayments({
 }: {
   plan: OrderPlan
   canEdit: boolean
-  paying: { item?: PlanItem } | null
-  onPaying: (target: { item?: PlanItem } | null) => void
+  paying: Paying | null
+  onPaying: (target: Paying | null) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const { payments, summary } = plan
+  // Остаток — по свежим данным: пока форма открыта, могли оплатить ещё.
+  const item = plan.items.find((i) => i.id === paying?.itemId)
+
+  // Оплатили всё — кнопка с фокусом исчезает уже после закрытия формы.
+  const payable = summary.left > 0
+  const wasPayable = useRef(payable)
+  useEffect(() => {
+    if (
+      wasPayable.current &&
+      !payable &&
+      document.activeElement === document.body
+    ) {
+      heading.current?.focus()
+    }
+    wasPayable.current = payable
+  }, [payable])
 
   const close = () => {
     flushSync(() => onPaying(null))
@@ -318,7 +342,7 @@ function OrderPayments({
         >
           Поступления: {payments.length}
         </h2>
-        {canEdit && !paying && summary.left > 0 && (
+        {canEdit && !paying && payable && (
           <Button
             ref={addButton}
             size="sm"
@@ -346,15 +370,14 @@ function OrderPayments({
       )}
       {canEdit && paying && (
         <PaymentForm
-          key={paying.item?.id ?? 'order'}
           action={addOrderPayment}
           target={{
             orderId: plan.id,
-            ...(paying.item && { itemId: paying.item.id }),
+            ...(paying.itemId && { itemId: paying.itemId }),
           }}
           title={
-            paying.item
-              ? `Оплата за «${paying.item.name}»: осталось ${formatSum(itemLeft(paying.item))}`
+            paying.itemId
+              ? `Оплата за «${paying.name}»: осталось ${formatSum(item ? itemLeft(item) : 0)}`
               : `Оплата заказа № ${plan.number}: осталось ${formatSum(summary.left)}`
           }
           onDone={close}
@@ -400,6 +423,7 @@ function Position({
   canManage,
   onOpen,
   onRemove,
+  payable,
   onPay,
 }: {
   item: PlanItem
@@ -407,6 +431,8 @@ function Position({
   canManage: boolean
   onOpen: (id: string) => void
   onRemove: () => void
+  /** Форма оплаты ещё не открыта. */
+  payable: boolean
   onPay: () => void
 }) {
   return (
@@ -443,6 +469,7 @@ function Position({
             size="sm"
             aria-label={`Внести оплату за «${item.name}»`}
             onClick={onPay}
+            disabled={!payable}
           >
             <Wallet size={15} />
             Оплата

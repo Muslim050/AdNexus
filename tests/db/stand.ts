@@ -267,9 +267,9 @@ export const file = (): AttachedFile => ({
   addedAt: '2026-01-01T00:00:00.000Z',
 })
 
-export async function pay(bookingId: string) {
+export async function pay(bookingId: string, amount?: string) {
   const { contractId } = await bookingRow(bookingId)
-  await credit(contractId!, { bookingId })
+  await credit(contractId!, { bookingId }, amount)
 }
 
 /** То же, но за позицию без публикаций. */
@@ -279,12 +279,13 @@ export const payItem = (plan: { order: { contractId: string } }, id: string) =>
 async function credit(
   contractId: string,
   target: { bookingId: string } | { orderItemId: string },
+  amount = '100',
 ) {
   const [payment] = await getDb()
     .insert(payments)
     .values({
       contractId,
-      amount: '100',
+      amount,
       paidAt: new Date(),
       requestKey: crypto.randomUUID(),
       createdBy: 'касса',
@@ -295,7 +296,7 @@ async function credit(
     .values({
       ...target,
       paymentId: payment.id,
-      amount: '100',
+      amount,
       createdBy: 'касса',
     })
 }

@@ -19,7 +19,7 @@ import { dropFile } from '@/lib/blob'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
-import { lockContract, paidSql, noUnseenMoney } from '@/lib/data/payments'
+import { lockContract, noUnseenMoney, paidSql } from '@/lib/data/payments'
 import {
   BOOKING_GONE,
   isBookingStatus,
@@ -496,7 +496,10 @@ async function paidRefusal(
     !keepAmount &&
     Number(values.amount) < Math.min(Number(row.amount), paid)
   ) {
-    errors.amount = `Уже оплачено ${formatSum(paid)} — сумма не может быть меньше`
+    errors.amount =
+      paid > Number(row.amount)
+        ? `Бронь переплачена: сумма не может быть меньше нынешней, ${formatSum(row.amount)}`
+        : `Уже оплачено ${formatSum(paid)} — сумма не может быть меньше`
   }
   return Object.keys(errors).length ? errors : null
 }

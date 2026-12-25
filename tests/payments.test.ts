@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
+import { eq } from 'drizzle-orm'
+import { getDb } from '@/db'
+import { contracts, payments } from '@/db/schema'
 import { deleteBooking, updateBooking } from '@/app/actions/bookings'
 import { cancelOrder, removeOrderItem } from '@/app/actions/orders'
 import {
@@ -14,6 +17,7 @@ import {
 import { listedBookings } from '@/lib/data/bookings'
 import { contractFinance, financeRows } from '@/lib/data/finance'
 import { listOrders } from '@/lib/data/orders'
+import { listPayments } from '@/lib/data/payments'
 import { listPlans, orderPlan } from '@/lib/data/plans'
 import {
   as,
@@ -27,7 +31,9 @@ import {
   orderRows,
   format,
   formData,
+  pay,
   payIn,
+  payItem,
   person,
   placed,
   publish,
@@ -495,7 +501,31 @@ describe('правка оплаченной брони', () => {
       (tx) => payIn(tx, booking.id),
       () => update(booking, { amount: '10' }),
     )
-    assert.match(errors?.amount ?? '', /Уже оплачено 100 сум/)
+    assert.match(errors?.amount ?? '', /меньше нынешней, 50 сум/)
+  })
+
+  it('старая переплата: ниже нынешней суммы нельзя, прочее правится', async () => {
+    const booking = await booked()
+    await pay(booking.id, '600000')
+    const { errors } = await changesNothing(() =>
+      update(booking, { amount: '499999' }),
+    )
+    assert.match(errors?.amount ?? '', /меньше нынешней, 500\s000 сум/)
+    succeeded(await update(booking, { comment: 'новый' }))
+    assert.equal((await bookingRow(booking.id)).comment, 'новый')
+  })
+
+  it('рекламодатель у оплаченной заявки договор не меняет', async () => {
+    const booking = await booked({ status: 'sent' })
+    succeeded(await add(booking.id))
+    const [second] = await getDb()
+      .insert(contracts)
+      .values({ advertiserId: client.id, number: 'второй' })
+      .returning()
+    const { error } = await changesNothing(() =>
+      update(booking, { contractId: second.id }, client.user),
+    )
+    assert.match(error ?? '', /уже есть оплата — изменить её может менеджер/)
   })
 
   it('бронь без договора оплату не принимает', async () => {
@@ -692,6 +722,30 @@ describe('аванс', () => {
       as(own.user, () => deleteBooking(booking.id, seen)),
     )
     assert.match(error ?? '', /уже есть оплата/)
+  })
+
+  it('снятая оплаченная услуга возвращает деньги, заказ остаётся', async () => {
+    const own = await brand()
+    const plan = await ordered(own)
+    const itemId = plan.items[1].id
+    await payItem(plan, itemId)
+    const { seen } = await orderRows(plan.id)
+    const { message } = succeeded(
+      await as(manager, () => removeOrderItem(plan.id, itemId, seen)),
+    )
+    assert.match(message ?? '', /снята, 100 сум — в авансе/)
+    assert.equal(await advance(own), 100)
+    assert.equal((await orderRows(plan.id)).items.length, 1)
+  })
+
+  it('чужой бренд поступлений не видит', async () => {
+    const own = await brand()
+    await deposit(own, '100')
+    const seenBy = (who: typeof manager) =>
+      as(who, () => listPayments(eq(payments.contractId, own.contract.id)))
+    assert.equal((await seenBy(own.user)).length, 1)
+    assert.deepEqual(await seenBy(client.user), [])
+    assert.deepEqual(await seenBy(await person('advertiser')), [])
   })
 
   it('viewer и рекламодатель аванс не трогают', async () => {
