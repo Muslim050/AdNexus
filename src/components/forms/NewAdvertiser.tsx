@@ -240,6 +240,8 @@ function AdvertiserFields({
           error={errors?.managerId}
         >
           <SelectField
+            // После сохранения прежнее значение меняется — поле создаём заново.
+            key={initial?.manager?.id ?? NO_MANAGER}
             name="managerId"
             defaultValue={initial?.manager?.id ?? NO_MANAGER}
             invalid={!!errors?.managerId}
