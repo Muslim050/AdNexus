@@ -2,11 +2,37 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { advertisers, agencyBrands } from '@/db/schema'
+import {
+  advertisers,
+  agencyBrands,
+  bookingFacts,
+  bookings,
+  contracts,
+  orders,
+  paymentAllocations,
+  payments,
+} from '@/db/schema'
 import { createAdvertiser, updateAdvertiser } from '@/app/actions/advertisers'
 import { closeLink, linkBrand } from '@/app/actions/agencies'
-import { createBooking, updateBooking } from '@/app/actions/bookings'
+import {
+  createBooking,
+  deleteBooking,
+  updateBooking,
+} from '@/app/actions/bookings'
+import { uploadMaterial } from '@/app/actions/materials'
 import { addOrderItem, createOrder } from '@/app/actions/orders'
+import { GET } from '@/app/api/files/route'
+import { POST } from '@/app/api/files/upload/route'
+import {
+  bookingsBetween,
+  feedBookings,
+  listedBookings,
+} from '@/lib/data/bookings'
+import { contractOptions } from '@/lib/data/contracts'
+import { contractFinance, financeRows } from '@/lib/data/finance'
+import { listOrders } from '@/lib/data/orders'
+import { listPayments } from '@/lib/data/payments'
+import { listPlans, orderPlan } from '@/lib/data/plans'
 import { addDays, todayTashkent } from '@/lib/week'
 import {
   agency,
@@ -16,11 +42,14 @@ import {
   brand,
   changesNothing,
   day,
+  during,
+  file,
   forbidden,
   format,
   formData,
   itemForm,
   orderForm,
+  payIn,
   person,
   placed,
   setupStand,
@@ -70,6 +99,8 @@ const order = async (buyer: { id: string; contract: { id: string } }) => {
   return () => as(manager, () => createOrder({}, fd))
 }
 
+const VIA_AGENCY = /через агентство/
+const READS_ONLY = /только смотрит/
 const NOT_LED = /сейчас не ведёт этот бренд/
 
 describe('заказ через агентство', () => {
@@ -176,19 +207,19 @@ describe('рекламодатель и договор агентства', () =
     const { client, buyer } = await linked()
     const sent = await single(buyer, (await format()).id, { status: 'sent' })
     const fd = bookingForm(sent, { comment: 'Моё' })
-    const { errors } = await changesNothing(() =>
+    const { error } = await changesNothing(() =>
       as(client.user, () => updateBooking({}, fd)),
     )
-    assert.match(errors?.contractId ?? '', /не найден/)
+    assert.match(error ?? '', VIA_AGENCY)
   })
 
   it('агентство само не бронирует', async () => {
     const media = await agency()
     const fd = await request(media, media.contract.id)
-    const { errors } = await changesNothing(() =>
+    const { error } = await changesNothing(() =>
       as(media.user, () => createBooking({}, fd)),
     )
-    assert.ok(errors?.advertiserId)
+    assert.match(error ?? '', READS_ONLY)
   })
 })
 
@@ -284,4 +315,350 @@ it('вид клиента задают при создании, правка е�
     ),
   )
   assert.equal((await read()).kind, 'agency')
+})
+
+/* ------------------------------ кто что видит ------------------------------ */
+
+/** Публикация и заказ по одному договору; суммы и подписи — приметные. */
+async function sale(
+  buyer: { id: string; contract: { id: string } },
+  mark: string,
+  sum: number,
+) {
+  const db = getDb()
+  const scan = { ...file(), pathname: `contracts/${mark}.pdf` }
+  await db
+    .update(contracts)
+    .set({ number: `НОМЕР-${mark}`, discount: '33.33', file: scan })
+    .where(eq(contracts.id, buyer.contract.id))
+  const post = await single(buyer, (await format()).id, {
+    amount: String(sum),
+    comment: `КОММЕНТАРИЙ-${mark}`,
+    campaignName: `Кампания ${mark}`,
+    status: 'sent',
+    managerId: manager.id,
+    file: { ...file(), pathname: `bookings/${mark}.mp4` },
+  })
+  await db.insert(bookingFacts).values({
+    bookingId: post.id,
+    outcome: 'missed',
+    screenshot: { ...file(), pathname: `facts/${mark}.png` },
+    createdBy: 'стыковка',
+  })
+  const plan = await placed(buyer, manager, [slot(await format(), day(0))])
+  await db
+    .update(orders)
+    .set({ comment: `ЗАКАЗ-${mark}` })
+    .where(eq(orders.id, plan.id))
+  // Поступление больше зачёта: остаток виден как аванс договора.
+  const [payment] = await db
+    .insert(payments)
+    .values({
+      contractId: buyer.contract.id,
+      amount: String(sum + 1000),
+      paidAt: new Date(),
+      comment: `ОПЛАТА-${mark}`,
+      requestKey: crypto.randomUUID(),
+      createdBy: 'касса',
+    })
+    .returning()
+  await db.insert(paymentAllocations).values({
+    paymentId: payment.id,
+    bookingId: post.id,
+    amount: '777',
+    createdBy: 'касса',
+  })
+  return {
+    post,
+    plan,
+    contractId: buyer.contract.id,
+    slots: [post.id, plan.slots[0].id],
+    /** Условия сделки: их видит только сторона договора. */
+    terms: [
+      buyer.contract.id,
+      `НОМЕР-${mark}`,
+      `contracts/${mark}.pdf`,
+      `КОММЕНТАРИЙ-${mark}`,
+      `ЗАКАЗ-${mark}`,
+      `ОПЛАТА-${mark}`,
+      String(sum),
+      String(sum + 1000),
+      String(sum + 1000 - 777),
+      plan.id,
+      plan.items[0].id,
+    ],
+    files: {
+      contract: `contracts/${mark}.pdf`,
+      material: `bookings/${mark}.mp4`,
+      screenshot: `facts/${mark}.png`,
+    },
+  }
+}
+
+type Sale = Awaited<ReturnType<typeof sale>>
+
+/** Бренд продаётся сам и через два агентства сразу. */
+async function market() {
+  const { media: a, client: cola } = await linked()
+  const b = await agency()
+  await getDb().insert(agencyBrands).values({
+    agencyId: b.id,
+    brandId: cola.id,
+    startDate: today,
+    createdBy: 'тест',
+  })
+  const mark = crypto.randomUUID().slice(0, 8)
+  return {
+    a,
+    b,
+    cola,
+    mark,
+    own: await sale(cola, `${mark}-бренд`, 1_234_567),
+    viaA: await sale(
+      { id: cola.id, contract: a.contract },
+      `${mark}-А`,
+      7_654_321,
+    ),
+    viaB: await sale(
+      { id: cola.id, contract: b.contract },
+      `${mark}-Б`,
+      9_182_736,
+    ),
+  }
+}
+
+const ALL = { status: 'all', page: 1 } as const
+
+/** Всё, что кабинет отдаёт этому человеку, — по каждому входу отдельно. */
+const cabinet = (user: Client['user'], sales: Sale[]) =>
+  as(user, async () => ({
+    calendar: await bookingsBetween(day(0), day(0)),
+    list: await listedBookings(day(0), day(0)),
+    feed: await feedBookings(today, 20, 20),
+    orders: await listOrders(ALL),
+    plans: await listPlans({ page: 1 }),
+    cards: await Promise.all(sales.map((s) => orderPlan(s.plan.id))),
+    finance: await financeRows(),
+    contracts: await Promise.all(
+      sales.map((s) => contractFinance(s.contractId)),
+    ),
+    payments: await listPayments(undefined),
+    options: await contractOptions(),
+  }))
+
+/** Ни в одном ответе нет ни одной из этих строк. */
+function hides(seen: Awaited<ReturnType<typeof cabinet>>, secrets: string[]) {
+  for (const [where, answer] of Object.entries(seen)) {
+    const json = JSON.stringify(answer)
+    for (const secret of secrets) {
+      assert.ok(!json.includes(secret), `${where}: видно ${secret}`)
+    }
+  }
+}
+
+const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort()
+
+describe('кабинет', () => {
+  it('бренд видит публикации агентств, но не их условия', async () => {
+    const { cola, own, viaA, viaB } = await market()
+    const sales = [own, viaA, viaB]
+    const seen = await cabinet(cola.user, sales)
+    hides(seen, [...viaA.terms, ...viaB.terms])
+
+    const mine = sales.flatMap((s) => s.slots).sort()
+    assert.deepEqual(ids(seen.list.rows), mine)
+    assert.deepEqual(ids(seen.feed.rows), mine)
+    assert.deepEqual(ids(seen.orders.rows), mine)
+    const via = seen.list.rows.find((r) => r.id === viaA.post.id)
+    assert.equal(via?.moneyHidden, true)
+    assert.equal(via?.campaignName, viaA.post.campaignName)
+    assert.ok(via?.fact)
+
+    // Итоги — только по своему договору: по разнице сумм агентства не узнать.
+    assert.equal(seen.orders.stats.events, 6)
+    assert.equal(seen.orders.stats.total, 1_234_567 + 500_000)
+    assert.equal(seen.orders.stats.paid, 777)
+    assert.equal(seen.orders.stats.remaining, 1_234_567 + 500_000 - 777)
+    assert.deepEqual(ids(seen.plans.rows), [own.plan.id])
+    assert.equal(seen.plans.total, 1)
+    assert.deepEqual(seen.cards.slice(1), [null, null])
+    assert.deepEqual(seen.contracts.slice(1), [null, null])
+    // Свои условия на месте.
+    assert.equal(seen.cards[0]?.id, own.plan.id)
+    assert.equal(seen.contracts[0]?.id, own.contractId)
+    assert.equal(seen.payments.length, 1)
+  })
+
+  it('агентство видит всё по своим договорам и ничего чужого', async () => {
+    const { a, own, viaA, viaB } = await market()
+    const seen = await cabinet(a.user, [own, viaA, viaB])
+    hides(seen, [
+      ...own.terms,
+      ...viaB.terms,
+      own.post.campaignName,
+      viaB.post.campaignName,
+    ])
+    const mine = [...viaA.slots].sort()
+    assert.deepEqual(ids(seen.list.rows), mine)
+    assert.deepEqual(ids(seen.feed.rows), mine)
+    assert.deepEqual(ids(seen.orders.rows), mine)
+    assert.deepEqual(ids(seen.plans.rows), [viaA.plan.id])
+    assert.equal(seen.cards[1]?.id, viaA.plan.id)
+    assert.equal(seen.contracts[1]?.id, viaA.contractId)
+    assert.equal(seen.orders.stats.total, 7_654_321 + 500_000)
+    assert.equal(seen.payments[0].amount, '7655321.00')
+    assert.equal(seen.finance.length, 1)
+    // Чужое время в календаре занято — и только.
+    const foreign = seen.calendar.filter((r) => !mine.includes(r.id))
+    assert.ok(foreign.length >= 4)
+    assert.ok(foreign.every((r) => r.masked && !r.advertiserId))
+    const post = seen.calendar.find((r) => r.id === viaA.post.id)
+    assert.equal(post?.moneyHidden, false)
+    assert.equal(Number(post?.amount), 7_654_321)
+  })
+
+  it('поиск бренда не подтверждает договор и комментарий агентства', async () => {
+    const { cola, a, mark, viaA } = await market()
+    const find = (user: Client['user'], q: string) =>
+      as(user, async () => {
+        const list = await listOrders({ ...ALL, q })
+        const plans = await listPlans({ q, page: 1 })
+        return [list.total, list.counts.all, list.stats.events, plans.total]
+      })
+    for (const secret of [`НОМЕР-${mark}-А`, `КОММЕНТАРИЙ-${mark}-А`]) {
+      assert.deepEqual(await find(cola.user, secret), [0, 0, 0, 0], secret)
+      assert.ok((await find(a.user, secret))[0] > 0, secret)
+    }
+    assert.equal((await find(cola.user, `НОМЕР-${mark}-бренд`))[0], 2)
+    assert.equal((await find(cola.user, viaA.post.campaignName))[0], 1)
+  })
+
+  it('клиент без бренда не видит ничего', async () => {
+    const { own, viaA } = await market()
+    const nobody = await person('advertiser')
+    const seen = await cabinet(nobody, [own, viaA])
+    hides(seen, [...own.terms, ...viaA.terms, own.post.campaignName])
+    assert.deepEqual(seen.list.rows, [])
+    assert.equal(seen.orders.stats.events, 0)
+  })
+
+  it('файлы: договор — его стороне, материал — ещё и бренду', async () => {
+    const { a, b, cola, viaA } = await market()
+    const open = async (user: Client['user'], path: string) =>
+      (
+        await as(user, () =>
+          GET(new Request(`http://x/api/files?path=${encodeURI(path)}`)),
+        )
+      ).status
+    const { contract, material, screenshot } = viaA.files
+    for (const [path, agencyA, agencyB, brandUser] of [
+      [contract, 200, 403, 403],
+      [material, 200, 403, 200],
+      [screenshot, 200, 403, 200],
+    ] as const) {
+      assert.equal(await open(a.user, path), agencyA, path)
+      assert.equal(await open(b.user, path), agencyB, path)
+      assert.equal(await open(cola.user, path), brandUser, path)
+    }
+  })
+})
+
+describe('менять публикацию через агентство', () => {
+  const upload = (id: string) =>
+    formData({ bookingId: id, file: JSON.stringify(file()) })
+
+  /** Правка, перевод на свой договор, отмена и загрузка. */
+  const attempts = (
+    user: Client['user'],
+    b: typeof bookings.$inferSelect,
+    ownContract: string,
+  ) => [
+    () => as(user, () => updateBooking({}, bookingForm(b, { time: '15:00' }))),
+    () =>
+      as(user, () =>
+        updateBooking({}, bookingForm(b, { contractId: ownContract })),
+      ),
+    () => as(user, () => deleteBooking(b.id)),
+    () => as(user, () => uploadMaterial({}, upload(b.id))),
+  ]
+
+  it('бренд и агентство не могут, даже пока «Отправлен»', async () => {
+    const { media, client, buyer } = await linked()
+    const sent = await single(buyer, (await format()).id, { status: 'sent' })
+    for (const [user, why] of [
+      [client.user, VIA_AGENCY],
+      [media.user, READS_ONLY],
+    ] as const) {
+      for (const act of attempts(user, sent, client.contract.id)) {
+        const { error } = await changesNothing(act)
+        assert.match(error ?? '', why)
+      }
+    }
+  })
+
+  it('свою заявку бренд правит, дополняет и отменяет', async () => {
+    const { client } = await linked()
+    const sent = await single(client, (await format()).id, { status: 'sent' })
+    const [edit, , remove, attach] = attempts(
+      client.user,
+      sent,
+      client.contract.id,
+    )
+    succeeded(await edit())
+    succeeded(await attach())
+    succeeded(await remove())
+  })
+
+  for (const [i, name] of [
+    [0, 'правил'],
+    [2, 'отменял'],
+    [3, 'загружал'],
+  ] as const) {
+    it(`договор сменили на агентский, пока бренд ${name}`, async () => {
+      const { media, client } = await linked()
+      const sent = await single(client, (await format()).id, { status: 'sent' })
+      const state = await during(
+        async (tx) => {
+          await tx.query('update bookings set contract_id = $1 where id = $2', [
+            media.contract.id,
+            sent.id,
+          ])
+          await payIn(tx, sent.id)
+        },
+        attempts(client.user, sent, client.contract.id)[i],
+      )
+      assert.ok(!state.ok)
+      // Про оплату агентства в отказе ни слова.
+      assert.doesNotMatch(JSON.stringify(state), /оплат/i)
+      const after = await bookingRow(sent.id)
+      assert.equal(after.contractId, media.contract.id)
+      assert.equal(after.time, sent.time)
+      assert.equal(after.file, null)
+    })
+  }
+
+  it('разрешение на загрузку файла: бренду — да, агентству — нет', async () => {
+    process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_test_secret'
+    const { media, client } = await linked()
+    const ask = (user: Client['user']) =>
+      as(user, () =>
+        POST(
+          new Request('http://x/api/files/upload', {
+            method: 'POST',
+            body: JSON.stringify({
+              type: 'blob.generate-client-token',
+              payload: {
+                pathname: 'bookings/video.mp4',
+                multipart: false,
+                clientPayload: null,
+              },
+            }),
+          }),
+        ),
+      )
+    assert.equal((await ask(client.user)).status, 200)
+    const refused = await ask(media.user)
+    assert.equal(refused.status, 400)
+    assert.match((await refused.json()).error, /Нет прав/)
+  })
 })

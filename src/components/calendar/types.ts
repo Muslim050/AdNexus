@@ -22,6 +22,8 @@ export interface CalendarSlot {
   events: BookingEvent[]
   /** Чужой слот для рекламодателя: видно только, что он занят. */
   masked: boolean
+  /** Публикация бренда через агентство: суммы и договор ему не показываем. */
+  moneyHidden: boolean
   campaignName: string
   comment: string
   file: AttachedFile | null

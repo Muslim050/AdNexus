@@ -29,7 +29,8 @@ import {
 import { requireRole } from '@/lib/auth'
 import { advancesOf, partsOf } from './payments'
 import { EDITORS, ROLES, STAFF } from '@/lib/roles'
-import { maskForeign, visibleEvents } from '@/lib/visibility'
+import { forViewer, visibleEvents } from '@/lib/visibility'
+import { visibleBookings } from './clientScope'
 
 /** Поля брони для календаря, списка и карточки — один набор везде. */
 export const bookingFields = {
@@ -65,6 +66,8 @@ export const bookingFields = {
     createdBy: bookingFacts.createdBy,
     materialApproved: bookingFacts.materialApproved,
   },
+  /** Чей договор — по нему решаем, что показать. В браузер не уходит. */
+  contractClientId: contracts.advertiserId,
   contractNumber: contracts.number,
   contractDiscount: contracts.discount,
   contractStart: contracts.startDate,
@@ -138,7 +141,8 @@ async function loadDetails(ids: string[]) {
 /**
  * Брони со всем, что показывает карточка: выплаты (оплачено — их сумма),
  * версии материала и переносы. Причины и поздние брони — внутренняя кухня
- * площадки: рекламодателю отдаём только сами переносы.
+ * площадки: рекламодателю отдаём только сами переносы. Чужое и суммы агентства
+ * скрываем здесь же: другого пути брони в кабинет нет.
  */
 export async function withDetails<T extends BookingRow>(rows: T[]) {
   const user = await requireRole(ROLES)
@@ -163,7 +167,7 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
         createdBy: p.createdBy,
       }))
     const paid = own.reduce((sum, p) => sum + Number(p.amount), 0)
-    return {
+    const row = {
       ...r,
       payments: own,
       paid: paid.toFixed(2),
@@ -200,41 +204,32 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
         internal,
       ),
       masked: false,
+      moneyHidden: false,
     }
+    return forViewer(row, user)
   })
 }
 
 /**
- * Брони за период — для недели или дня календаря. Рекламодатель видит свои
- * брони полностью, а чужие — только как занятый слот формата: без бренда,
- * кампании, менеджера и файлов. Маскируем здесь, на сервере.
+ * Брони за период — для недели или дня календаря. Рекламодателю чужие приходят
+ * только как занятый слот формата: без бренда, кампании, менеджера и файлов.
  */
 export async function bookingsBetween(from: string, to: string) {
-  const user = await requireRole(ROLES)
-  const rows = await withDetails(
+  return withDetails(
     await bookingsQuery(between(bookings.date, from, to)).orderBy(
       asc(bookings.date),
       asc(bookings.time),
       asc(placementFormats.position),
     ),
   )
-
-  if (user.role !== 'advertiser') return rows
-  return rows.map((r) => maskForeign(r, user.advertiserId))
 }
 
 export type CalendarBooking = Awaited<
   ReturnType<typeof bookingsBetween>
 >[number]
 
-/** Список справа от календаря: рекламодателю — только его публикации. */
-async function listScope() {
-  const user = await requireRole(ROLES)
-  if (user.role !== 'advertiser') return undefined
-  return user.advertiserId
-    ? eq(bookings.advertiserId, user.advertiserId)
-    : sql`false`
-}
+/** Список справа от календаря: клиенту — только его публикации. */
+const listScope = async () => visibleBookings(await requireRole(ROLES))
 
 /** Публикации с `from` по `to` — день или неделя списка, целиком. */
 export async function listedBookings(from: string, to: string) {

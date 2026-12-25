@@ -13,6 +13,7 @@ import {
 import { requireRole } from '@/lib/auth'
 import { uuids } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
+import { visibleContracts } from './clientScope'
 
 /*
   Порядок блокировок везде один: договор, заказ, публикации по id, позиции.
@@ -177,7 +178,7 @@ export async function partsOf(paymentIds: string[]) {
 }
 
 /**
- * Поступления и куда они ушли. Рекламодателю — только по договорам его бренда.
+ * Поступления и куда они ушли. Клиенту — только по его договорам.
  */
 export async function listPayments(where: SQL | undefined) {
   const user = await requireRole(ROLES)
@@ -192,16 +193,7 @@ export async function listPayments(where: SQL | undefined) {
     })
     .from(payments)
     .innerJoin(contracts, eq(contracts.id, payments.contractId))
-    .where(
-      and(
-        where,
-        user.role === 'advertiser'
-          ? user.advertiserId
-            ? eq(contracts.advertiserId, user.advertiserId)
-            : sql`false`
-          : undefined,
-      ),
-    )
+    .where(and(where, visibleContracts(user)))
     .orderBy(asc(payments.paidAt), asc(payments.seq))
   if (!rows.length) return []
 

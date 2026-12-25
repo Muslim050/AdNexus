@@ -82,6 +82,12 @@ export interface SessionUser {
   login: string
   name: string
   role: Role
-  /** Бренд рекламодателя; у сотрудников — null. */
+  /** Бренд или агентство клиента; у сотрудников — null. */
   advertiserId: string | null
+  /** Клиент — агентство: видит всё по своим договорам, но ничего не меняет. */
+  isAgency: boolean
 }
+
+/** Бронирует и загружает материалы: сотрудник или сам бренд. */
+export const isBooker = (user: Pick<SessionUser, 'role' | 'isAgency'>) =>
+  isEditor(user.role) || (user.role === 'advertiser' && !user.isAgency)

@@ -53,13 +53,22 @@ describe('approvalAtRelease', () => {
 describe('uploadDenied', () => {
   const booking = {
     advertiserId: 'brand-1' as string | null,
+    contractClientId: 'brand-1' as string | null,
     date: '2027-01-05',
     time: '18:00',
     outcome: null as 'published' | 'missed' | null,
   }
   const at = (time: string) => new Date(`2027-01-05T${time}+05:00`)
-  const brand = { role: 'advertiser', advertiserId: 'brand-1' } as const
-  const staff = { role: 'manager', advertiserId: null } as const
+  const brand = {
+    role: 'advertiser',
+    advertiserId: 'brand-1',
+    isAgency: false,
+  } as const
+  const staff = {
+    role: 'manager',
+    advertiserId: null,
+    isAgency: false,
+  } as const
 
   it('рекламодатель: своя бронь до выхода, минута в минуту — уже нет', () => {
     assert.equal(uploadDenied(brand, booking, at('17:59:59')), null)
@@ -69,9 +78,30 @@ describe('uploadDenied', () => {
     )
   })
 
+  it('через агентство материал загружает только сотрудник', () => {
+    const now = at('10:00:00')
+    const via = { ...booking, contractClientId: 'agency' }
+    const agency = {
+      role: 'advertiser',
+      advertiserId: 'agency',
+      isAgency: true,
+    } as const
+    assert.match(uploadDenied(brand, via, now) ?? '', /через агентство/)
+    assert.match(uploadDenied(agency, via, now) ?? '', /только смотрит/)
+    assert.equal(uploadDenied(staff, via, now), null)
+  })
+
   it('чужая бронь и учётка без бренда — нет доступа', () => {
-    const foreign = { role: 'advertiser', advertiserId: 'brand-2' } as const
-    const none = { role: 'advertiser', advertiserId: null } as const
+    const foreign = {
+      role: 'advertiser',
+      advertiserId: 'brand-2',
+      isAgency: false,
+    } as const
+    const none = {
+      role: 'advertiser',
+      advertiserId: null,
+      isAgency: false,
+    } as const
     const now = at('10:00:00')
     assert.match(uploadDenied(foreign, booking, now) ?? '', /Нет доступа/)
     assert.match(

@@ -8,12 +8,12 @@ import {
   MAX_FILE_BYTES,
   MAX_SCREENSHOT_BYTES,
 } from '@/lib/files'
-import { isEditor } from '@/lib/roles'
+import { isBooker, isEditor } from '@/lib/roles'
 
 /**
  * Токен для загрузки файла из браузера прямо в приватный Blob — так нет
  * лимита функции в 4,5 МБ. admin грузит в папки сущностей, рекламодатель —
- * только материалы своих броней.
+ * только материалы своих броней, агентство — ничего.
  */
 export async function POST(request: Request) {
   let body: HandleUploadBody
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
         const folders: readonly string[] =
           user && isEditor(user.role)
             ? FILE_FOLDERS
-            : user?.role === 'advertiser' && user.advertiserId
+            : user && isBooker(user) && user.advertiserId
               ? ['bookings']
               : []
         if (!folders.length) throw new Error('Нет прав на загрузку файлов')

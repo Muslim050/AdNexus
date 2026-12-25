@@ -29,21 +29,10 @@ import { isUuid } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
+import { visibleOrders } from './clientScope'
 import { advancesOf, itemPaidSql, listPayments, paidSql } from './payments'
 
 export const PLANS_PAGE_SIZE = 20
-
-/** Чьи заказы видно: сотруднику — все, рекламодателю — только его бренда. */
-async function visibleOrders() {
-  const user = await requireRole(ROLES)
-  if (user.role !== 'advertiser') return { internal: true, scope: undefined }
-  return {
-    internal: false,
-    scope: user.advertiserId
-      ? eq(orders.advertiserId, user.advertiserId)
-      : sql`false`,
-  }
-}
 
 /** Заказы с клиентом и договором. Ключ формы (`request_key`) не отдаём. */
 const ordersQuery = (where: SQL | undefined) =>
@@ -118,7 +107,7 @@ export async function listPlans({
   q?: string
   page: number
 }) {
-  const { scope } = await visibleOrders()
+  const scope = visibleOrders(await requireRole(ROLES))
   const db = getDb()
   const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`
   const where = and(
@@ -217,9 +206,10 @@ export type PlanRow = Awaited<ReturnType<typeof listPlans>>['rows'][number]
  * чужой: рекламодателю разницы не показываем.
  */
 export async function orderPlan(id: string) {
-  const { internal, scope } = await visibleOrders()
+  const user = await requireRole(ROLES)
+  const internal = user.role !== 'advertiser'
   if (!isUuid(id)) return null
-  const [order] = await ordersQuery(and(eq(orders.id, id), scope))
+  const [order] = await ordersQuery(and(eq(orders.id, id), visibleOrders(user)))
   if (!order) return null
 
   const [items, services, slots, payments, advances] = await Promise.all([

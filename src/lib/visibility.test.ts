@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { CalendarSlot } from '@/components/calendar/types'
-import { maskForeign, visibleEvents } from './visibility'
+import {
+  bookingAccess,
+  forViewer,
+  visibleEvents,
+  type Viewer,
+} from './visibility'
 
 const events = [
   { id: 'm', kind: 'moved' as const, late: true, reason: 'секрет' },
@@ -20,7 +25,46 @@ describe('visibleEvents', () => {
   })
 })
 
-describe('maskForeign', () => {
+const client = (advertiserId: string | null, isAgency = false): Viewer => ({
+  role: 'advertiser',
+  advertiserId,
+  isAgency,
+})
+const staff: Viewer = { role: 'viewer', advertiserId: null, isAgency: false }
+
+describe('bookingAccess', () => {
+  const via = { advertiserId: 'cola', contractClientId: 'A' }
+  const own = { advertiserId: 'cola', contractClientId: 'cola' }
+
+  it('сотрудник видит всё', () => {
+    assert.equal(bookingAccess(via, staff), 'full')
+  })
+
+  it('бренд: свой договор — всё, договор агентства — без денег', () => {
+    assert.equal(bookingAccess(own, client('cola')), 'full')
+    assert.equal(
+      bookingAccess({ ...own, contractClientId: null }, client('cola')),
+      'full',
+    )
+    assert.equal(bookingAccess(via, client('cola')), 'noMoney')
+    assert.equal(bookingAccess(via, client('fanta')), 'none')
+  })
+
+  it('агентство: только свои договоры, даже у бренда, который ведёт', () => {
+    assert.equal(bookingAccess(via, client('A', true)), 'full')
+    assert.equal(bookingAccess(via, client('B', true)), 'none')
+    assert.equal(bookingAccess(own, client('A', true)), 'none')
+  })
+
+  it('учётка без бренда не видит ничего, даже бронь без бренда', () => {
+    const empty = { advertiserId: null, contractClientId: null }
+    assert.equal(bookingAccess(empty, client(null)), 'none')
+    assert.equal(bookingAccess(empty, client(null, true)), 'none')
+    assert.equal(bookingAccess(empty, client('A', true)), 'none')
+  })
+})
+
+describe('forViewer', () => {
   const secret = 'секрет'
   // Занятый слот: когда и какой формат. Остальное — чужие сведения.
   const slot = {
@@ -34,6 +78,7 @@ describe('maskForeign', () => {
   const row = {
     ...slot,
     advertiserId: 'brand-1' as string | null,
+    contractClientId: 'brand-1' as string | null,
     advertiserName: secret,
     advertiserLogo: { name: secret },
     advertiserColor: secret,
@@ -64,21 +109,84 @@ describe('maskForeign', () => {
     materials: [{ reviewComment: secret }],
     events: [{ reason: secret }],
     masked: false,
+    moneyHidden: false,
     // Новое поле брони не пройдёт типы, пока его не добавят сюда.
-  } satisfies Record<keyof CalendarSlot, unknown>
+  } satisfies Record<keyof CalendarSlot | 'contractClientId', unknown>
 
-  it('своя бронь не меняется', () => {
-    assert.equal(maskForeign(row, 'brand-1'), row)
+  const { contractClientId, ...whole } = row
+
+  it('своя бронь не меняется, чей договор — в браузер не уходит', () => {
+    assert.equal(contractClientId, 'brand-1')
+    assert.deepEqual(forViewer(row, client('brand-1')), whole)
+    assert.deepEqual(forViewer(row, staff), whole)
+  })
+
+  it('через агентство бренд видит публикацию без денег и договора', () => {
+    const {
+      advertiserId,
+      advertiserName,
+      campaignName,
+      status,
+      planImpressions,
+      file,
+      fact,
+      materials,
+      events,
+      createdBy,
+      managerId,
+      managerName,
+      advertiserLogo,
+      advertiserColor,
+    } = whole
+    assert.deepEqual(
+      forViewer({ ...row, contractClientId: 'agency' }, client('brand-1')),
+      {
+        ...slot,
+        advertiserId,
+        advertiserName,
+        campaignName,
+        status,
+        planImpressions,
+        file,
+        fact,
+        materials,
+        events,
+        createdBy,
+        managerId,
+        managerName,
+        advertiserLogo,
+        advertiserColor,
+        masked: false,
+        moneyHidden: true,
+        payments: [],
+        amount: '0',
+        paid: '0',
+        advance: '0',
+        comment: '',
+        contractId: null,
+        contractNumber: null,
+        contractDiscount: null,
+        contractStart: null,
+        contractEnd: null,
+        contractFile: null,
+        orderId: null,
+        orderNumber: null,
+        orderItemId: null,
+        orderItemName: null,
+        inPackage: false,
+      },
+    )
   })
 
   it('в чужой остаются только слот и формат', () => {
     for (const [r, viewer] of [
-      [row, 'brand-2'],
-      [row, null],
+      [row, client('brand-2')],
+      [row, client('brand-2', true)],
+      [row, client(null)],
       // Бронь без бренда не становится «своей» для учётки без бренда.
-      [{ ...row, advertiserId: null }, null],
+      [{ ...row, advertiserId: null }, client(null)],
     ] as const) {
-      const masked = maskForeign(r, viewer)
+      const masked = forViewer(r, viewer)
       const json = JSON.stringify(masked)
       assert.ok(!json.includes(secret) && !json.includes('777'), json)
       assert.ok(!json.includes('brand-1'))

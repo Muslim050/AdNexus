@@ -1,7 +1,7 @@
 import type { BadgeTone } from '@/components/ui/Badge'
 import { plannedAt, type FactOutcome } from './facts'
 import type { AttachedFile } from './files'
-import type { Role } from './roles'
+import { changeDenied, type Viewer } from './visibility'
 
 /** Решение по версии материала. */
 export const MATERIAL_STATUSES = ['pending', 'approved', 'returned'] as const
@@ -54,12 +54,13 @@ export const materialLocked = (
 
 /**
  * Почему материал загрузить нельзя, null — можно. Рекламодатель загружает
- * только в свою бронь и до времени выхода по плану.
+ * только в бронь по своему договору и до времени выхода по плану.
  */
 export function uploadDenied(
-  user: { role: Role; advertiserId: string | null },
+  user: Viewer,
   booking: {
     advertiserId: string | null
+    contractClientId: string | null
     date: string
     time: string
     outcome: FactOutcome | null
@@ -67,9 +68,8 @@ export function uploadDenied(
   now: Date,
 ): string | null {
   if (user.role === 'advertiser') {
-    if (!user.advertiserId || booking.advertiserId !== user.advertiserId) {
-      return 'Нет доступа к этой брони'
-    }
+    const denied = changeDenied(booking, user)
+    if (denied) return denied
     if (plannedAt(booking.date, booking.time) <= now) {
       return 'Время публикации уже наступило — обратитесь к менеджеру'
     }

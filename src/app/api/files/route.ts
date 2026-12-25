@@ -8,7 +8,9 @@ import {
   contracts,
 } from '@/db/schema'
 import { getCurrentUser } from '@/lib/auth'
+import { visibleBookings, visibleContracts } from '@/lib/data/clientScope'
 import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
+import type { SessionUser } from '@/lib/roles'
 
 /**
  * Отдаёт файл из приватного Blob вошедшему пользователю. Сотрудникам — любой,
@@ -26,12 +28,12 @@ export async function GET(request: Request) {
     return new Response('Файл не найден', { status: 404 })
   }
 
-  // Рекламодателю — только файлы своего бренда: его договоры и брони.
+  // Клиенту — только файлы его договоров и публикаций, которые он видит.
   if (
     user.role === 'advertiser' &&
     // Превью форматов и логотипы — витрина, их видит любой вошедший.
     !isShowcase(path) &&
-    !(await ownsFile(user.advertiserId, path))
+    !(await ownsFile(user, path))
   ) {
     return new Response('Нет доступа', { status: 403 })
   }
@@ -79,15 +81,15 @@ export async function GET(request: Request) {
   })
 }
 
-async function ownsFile(advertiserId: string | null, path: string) {
-  if (!advertiserId) return false
+async function ownsFile(user: SessionUser, path: string) {
+  const theirs = visibleBookings(user)
   const db = getDb()
   const [contract] = await db
     .select({ id: contracts.id })
     .from(contracts)
     .where(
       and(
-        eq(contracts.advertiserId, advertiserId),
+        visibleContracts(user),
         sql`${contracts.file}->>'pathname' = ${path}`,
       ),
     )
@@ -96,12 +98,7 @@ async function ownsFile(advertiserId: string | null, path: string) {
   const [booking] = await db
     .select({ id: bookings.id })
     .from(bookings)
-    .where(
-      and(
-        eq(bookings.advertiserId, advertiserId),
-        sql`${bookings.file}->>'pathname' = ${path}`,
-      ),
-    )
+    .where(and(theirs, sql`${bookings.file}->>'pathname' = ${path}`))
     .limit(1)
   if (booking) return true
   // Прошлые версии материала его броней.
@@ -109,24 +106,14 @@ async function ownsFile(advertiserId: string | null, path: string) {
     .select({ id: bookingMaterials.id })
     .from(bookingMaterials)
     .innerJoin(bookings, eq(bookings.id, bookingMaterials.bookingId))
-    .where(
-      and(
-        eq(bookings.advertiserId, advertiserId),
-        sql`${bookingMaterials.file}->>'pathname' = ${path}`,
-      ),
-    )
+    .where(and(theirs, sql`${bookingMaterials.file}->>'pathname' = ${path}`))
     .limit(1)
   if (material) return true
   const [fact] = await db
     .select({ id: bookingFacts.bookingId })
     .from(bookingFacts)
     .innerJoin(bookings, eq(bookings.id, bookingFacts.bookingId))
-    .where(
-      and(
-        eq(bookings.advertiserId, advertiserId),
-        sql`${bookingFacts.screenshot}->>'pathname' = ${path}`,
-      ),
-    )
+    .where(and(theirs, sql`${bookingFacts.screenshot}->>'pathname' = ${path}`))
     .limit(1)
   return Boolean(fact)
 }

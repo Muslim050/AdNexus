@@ -41,7 +41,9 @@ export function Topbar({
   }, [])
 
   const title = user?.name ?? ''
-  const subtitle = user ? `${ROLE_INFO[user.role].label} · ${user.login}` : ''
+  const subtitle = user
+    ? `${user.isAgency ? 'Агентство' : ROLE_INFO[user.role].label} · ${user.login}`
+    : ''
 
   return (
     <header className="sticky top-0 z-30 border-b border-forest-line bg-forest text-white">

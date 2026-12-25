@@ -17,7 +17,7 @@ import {
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
 import { addDays, isIsoDate, startOfWeek, todayTashkent } from '@/lib/week'
-import { isEditor } from '@/lib/roles'
+import { isBooker, isEditor } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Календарь публикаций' }
 
@@ -64,7 +64,7 @@ async function Calendar({
   const anchor = isIsoDate(d) ? d : today
   const weekStart = startOfWeek(anchor)
   const canManage = isEditor(user.role)
-  const canBook = canManage || user.role === 'advertiser'
+  const canBook = isBooker(user)
   const [from, to] =
     view === 'day' ? [anchor, anchor] : [weekStart, addDays(weekStart, 6)]
 

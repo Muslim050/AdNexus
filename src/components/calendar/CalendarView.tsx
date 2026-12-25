@@ -16,7 +16,8 @@ import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { isSingleSlot } from '@/lib/formats'
-import { isEditor, type Role } from '@/lib/roles'
+import { isBooker, type Role } from '@/lib/roles'
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { useStoredFlag } from '@/lib/useStoredFlag'
 import { addDays, humanDate, longDay, weekDays, weekTitle } from '@/lib/week'
@@ -74,8 +75,11 @@ export function CalendarView({
   role,
   currentUserId,
 }: Props) {
-  // Бронирует admin и рекламодатель; viewer только смотрит.
-  const canBook = role === 'advertiser' || isEditor(role)
+  // Бронируют сотрудник и сам бренд; viewer и агентство только смотрят.
+  const user = useSessionUser()
+  const canBook = !!user && isBooker(user)
+  // Брендов у агентства несколько — ему их подписываем.
+  const ownBrand = role === 'advertiser' && !user?.isAgency
   const formRole = role === 'advertiser' ? 'advertiser' : 'staff'
   const days = view === 'day' ? [anchor] : weekDays(weekStart)
   const step = view === 'day' ? 1 : 7
@@ -280,7 +284,7 @@ export function CalendarView({
             today={today}
             slots={visible}
             formats={formats}
-            ownBrand={role === 'advertiser'}
+            ownBrand={ownBrand}
             canCreate={canCreate}
             onBook={(date, formatId) =>
               book(date, nextHalfHour().time, formatId)
@@ -292,7 +296,7 @@ export function CalendarView({
             days={days}
             today={today}
             slots={visible}
-            ownBrand={role === 'advertiser'}
+            ownBrand={ownBrand}
             canCreate={canCreate}
             onBook={book}
             onOpen={(s) => setOpenedId(s.id)}

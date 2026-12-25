@@ -10,12 +10,14 @@ import {
   bookingFacts,
   bookingMaterials,
   bookings,
+  contracts,
   paymentAllocations,
   placementFormats,
   type BookingEventKind,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import { writableBookings } from '@/lib/data/clientScope'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
@@ -41,6 +43,7 @@ import { formatRefusal } from '@/lib/formats'
 import { termErrors } from '@/lib/orderPlan'
 import { requestAmount } from '@/lib/pricing'
 import { BOOKERS, EDITORS, isEditor, type SessionUser } from '@/lib/roles'
+import { AGENCY_READS, changeDenied } from '@/lib/visibility'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -339,7 +342,7 @@ function refresh() {
   revalidatePath('/facts')
 }
 
-/** Бронь, которую пользователь вправе менять: admin — любую, рекламодатель — свою и пока «Отправлен». */
+/** Бронь, которую пользователь вправе менять: admin — любую, рекламодатель — свою, по своему договору и пока «Отправлен». */
 async function editableBooking(id: string, user: SessionUser) {
   const [row] = await getDb()
     .select({
@@ -354,16 +357,17 @@ async function editableBooking(id: string, user: SessionUser) {
       file: bookings.file,
       status: bookings.status,
       advertiserId: bookings.advertiserId,
+      contractClientId: contracts.advertiserId,
       hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
     })
     .from(bookings)
+    .leftJoin(contracts, eq(contracts.id, bookings.contractId))
     .where(eq(bookings.id, id))
     .limit(1)
   if (!row) return { error: BOOKING_GONE }
   if (user.role === 'advertiser') {
-    if (!user.advertiserId || row.advertiserId !== user.advertiserId) {
-      return { error: 'Нет доступа к этой брони' }
-    }
+    const denied = changeDenied(row, user)
+    if (denied) return { error: denied }
     if (row.status !== 'sent' || row.orderItemId) {
       return {
         error:
@@ -383,6 +387,7 @@ export async function createBooking(
   fd: FormData,
 ): Promise<FormState> {
   const user = await requireRole(BOOKERS)
+  if (user.isAgency) return { error: AGENCY_READS }
   const read = await readBooking(fd, user)
   if (!read.ok) return read.state
   const { values, format, rule, reason, amountNote } = read
@@ -477,6 +482,7 @@ async function paidRefusal(
   id: string,
   values: BookingValues,
   keepAmount: boolean,
+  user: SessionUser,
 ) {
   const [row] = await getDb()
     .select({
@@ -485,7 +491,8 @@ async function paidRefusal(
       paid: paidSql,
     })
     .from(bookings)
-    .where(eq(bookings.id, id))
+    // Бронь уже у агентства — про его оплату бренду не говорим.
+    .where(and(eq(bookings.id, id), writableBookings(user)))
   const paid = Number(row?.paid ?? 0)
   if (!row || paid === 0) return null
   const errors: Record<string, string> = {}
@@ -564,6 +571,7 @@ export async function updateBooking(
         .where(
           and(
             eq(bookings.id, id),
+            writableBookings(user),
             // Условия проверили по этой позиции заказа — или по одиночной
             // брони.
             sql`${bookings.orderItemId} is not distinct from ${existing.orderItemId}::uuid`,
@@ -630,7 +638,7 @@ export async function updateBooking(
       refresh()
       const paid = existing.orderItemId
         ? null
-        : await paidRefusal(id, values, keepAmount)
+        : await paidRefusal(id, values, keepAmount, user)
       if (paid) {
         return user.role === 'advertiser'
           ? { error: 'По заявке уже есть оплата — изменить её может менеджер' }
@@ -730,12 +738,8 @@ export async function deleteBooking(
           eq(bookings.id, id),
           // Публикацию заказа снимают только вместе с позицией.
           isNull(bookings.orderItemId),
-          user.role === 'advertiser'
-            ? and(
-                eq(bookings.status, 'sent'),
-                eq(bookings.advertiserId, user.advertiserId ?? ''),
-              )
-            : undefined,
+          writableBookings(user),
+          user.role === 'advertiser' ? eq(bookings.status, 'sent') : undefined,
           noUnseenMoney(
             sql`a.booking_id = ${bookings.id}`,
             user.role === 'advertiser' ? [] : seen,

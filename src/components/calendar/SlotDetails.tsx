@@ -6,6 +6,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { deleteBooking, setBookingStatus } from '@/app/actions/bookings'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
 import { FactBlock } from '@/components/facts/FactBlock'
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { Button } from '@/components/ui/Button'
 import { Block, Item } from '@/components/ui/DetailBlock'
 import { FileCard } from '@/components/ui/FileDrop'
@@ -21,7 +22,7 @@ import { cn } from '@/lib/cn'
 import { formatPeriod } from '@/lib/dates'
 import { formatPercent, formatSum } from '@/lib/forms'
 import { textOn } from '@/lib/palette'
-import { isEditor, type Role } from '@/lib/roles'
+import { isBooker, isEditor, type Role } from '@/lib/roles'
 import { safeAction } from '@/lib/safeAction'
 import { useNow } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
@@ -69,15 +70,17 @@ export function SlotDetails({
       ? statusOverride.status
       : slot?.status
   const canManage = isEditor(role)
+  const user = useSessionUser()
   // Стыковка — когда время по плану прошло или факт уже внесён.
   const now = useNow()
   const started =
     !!slot && !!now && `${slot.date} ${slot.time}` <= `${now.date} ${now.time}`
   const hasFact = !!slot && (!!slot.fact || (canManage && started))
   // Рекламодатель присылает материал и в принятую бронь, но до выхода.
-  const canUpload = canManage || (role === 'advertiser' && !started)
-  const canChange =
-    !!slot && (canManage || (role === 'advertiser' && status === 'sent'))
+  // Агентство только смотрит, а бренд — ещё и публикации через агентство.
+  const booker = !!user && isBooker(user) && !!slot && !slot.moneyHidden
+  const canUpload = canManage || (booker && !started)
+  const canChange = !!slot && (canManage || (booker && status === 'sent'))
 
   const close = () => {
     setConfirmingId(null)
@@ -286,7 +289,7 @@ export function SlotDetails({
             {!canManage && (
               <>
                 <StatusSteps status={status} />
-                {status === 'sent' && slot.payments.length === 0 && (
+                {canChange && slot.payments.length === 0 && (
                   <p className="text-xs text-ink-muted">
                     Заявку можно изменить или отменить, пока менеджер её не
                     принял.
@@ -305,9 +308,11 @@ export function SlotDetails({
             />
           </Block>
 
-          <Block title="Оплата" plain>
-            <PaymentsBlock slot={slot} canEdit={canManage} />
-          </Block>
+          {!slot.moneyHidden && (
+            <Block title="Оплата" plain>
+              <PaymentsBlock slot={slot} canEdit={canManage} />
+            </Block>
+          )}
 
           {hasFact && (
             <Block title="Стыковка" plain>
@@ -348,27 +353,37 @@ export function SlotDetails({
             />
           </Block>
 
-          <Block title="Рекламодатель и договор">
+          <Block
+            title={
+              slot.moneyHidden ? 'Рекламодатель' : 'Рекламодатель и договор'
+            }
+          >
             <Item label="Рекламодатель" value={slot.advertiserName ?? '—'} />
             <Item label="Рекламная кампания" value={slot.campaignName || '—'} />
-            <Item
-              label="Договор"
-              value={slot.contractNumber ? `№ ${slot.contractNumber}` : '—'}
-              mono
-            />
-            <Item
-              label="Скидка"
-              value={
-                slot.inPackage
-                  ? 'На пакет не действует'
-                  : formatPercent(slot.contractDiscount)
-              }
-            />
-            <Item
-              label="Срок договора"
-              value={formatPeriod(slot.contractStart, slot.contractEnd)}
-              wide
-            />
+            {slot.moneyHidden ? (
+              <Item label="Размещение" value="Через агентство" wide />
+            ) : (
+              <>
+                <Item
+                  label="Договор"
+                  value={slot.contractNumber ? `№ ${slot.contractNumber}` : '—'}
+                  mono
+                />
+                <Item
+                  label="Скидка"
+                  value={
+                    slot.inPackage
+                      ? 'На пакет не действует'
+                      : formatPercent(slot.contractDiscount)
+                  }
+                />
+                <Item
+                  label="Срок договора"
+                  value={formatPeriod(slot.contractStart, slot.contractEnd)}
+                  wide
+                />
+              </>
+            )}
           </Block>
 
           {slot.contractFile && (

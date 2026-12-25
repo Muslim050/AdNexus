@@ -8,9 +8,11 @@ import {
   bookingFacts,
   bookingMaterials,
   bookings,
+  contracts,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { BOOKING_GONE } from '@/lib/bookings'
+import { writableBookings } from '@/lib/data/clientScope'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
@@ -20,6 +22,7 @@ import {
   type MaterialStatus,
 } from '@/lib/materials'
 import { BOOKERS, EDITORS } from '@/lib/roles'
+import { changeDenied } from '@/lib/visibility'
 
 function refresh() {
   revalidatePath('/today')
@@ -39,7 +42,8 @@ const FILE_TAKEN: FormState = {
 
 /**
  * Загрузить материал: каждая загрузка — новая версия, она ждёт согласования.
- * Рекламодатель загружает только в свою бронь и до выхода по плану.
+ * Рекламодатель загружает только в бронь по своему договору и до выхода по
+ * плану, агентство не загружает.
  */
 export async function uploadMaterial(
   _prev: FormState,
@@ -55,11 +59,13 @@ export async function uploadMaterial(
     db
       .select({
         advertiserId: bookings.advertiserId,
+        contractClientId: contracts.advertiserId,
         date: bookings.date,
         time: bookings.time,
         outcome: bookingFacts.outcome,
       })
       .from(bookings)
+      .leftJoin(contracts, eq(contracts.id, bookings.contractId))
       .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
       .where(eq(bookings.id, bookingId))
       .limit(1),
@@ -76,10 +82,7 @@ export async function uploadMaterial(
   if (!booking) return { error: BOOKING_GONE }
   // Повтор той же отправки после обрыва связи: версия уже есть, даже если
   // время выхода с тех пор наступило.
-  const own =
-    user.role !== 'advertiser' ||
-    (!!user.advertiserId && booking.advertiserId === user.advertiserId)
-  if (own && latest?.file.pathname === file.pathname) {
+  if (!changeDenied(booking, user) && latest?.file.pathname === file.pathname) {
     refresh()
     return { ok: true, message: `Версия ${latest.version} загружена` }
   }
@@ -100,6 +103,8 @@ export async function uploadMaterial(
         .where(
           and(
             eq(bookings.id, bookingId),
+            // Пока грузили, бронь могли перевести на договор агентства.
+            writableBookings(user),
             sql`${bookings.advertiserId} is not distinct from ${booking.advertiserId}::uuid`,
             sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id} and f.outcome = 'published')`,
           ),

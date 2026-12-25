@@ -5,6 +5,7 @@ export const deleted: string[] = []
 export const get = async (pathname: string) => ({
   statusCode: 200,
   stream: pathname,
+  headers: new Headers(),
   blob: { contentType: 'image/png', size: pathname.length },
 })
 

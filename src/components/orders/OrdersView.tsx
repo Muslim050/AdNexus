@@ -31,7 +31,8 @@ import { cn } from '@/lib/cn'
 import { isSingleSlot } from '@/lib/formats'
 import { formatSum } from '@/lib/forms'
 import type { OrderCatalog } from '@/lib/orders'
-import { isEditor, type Role } from '@/lib/roles'
+import { isBooker, isEditor, type Role } from '@/lib/roles'
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
 import type { OrdersFilter } from '@/lib/data/orders'
@@ -147,7 +148,8 @@ export function OrdersView({
   })
   const skipSearch = useRef(false)
 
-  const canBook = role === 'advertiser' || isEditor(role)
+  const user = useSessionUser()
+  const canBook = !!user && isBooker(user)
   const formRole = role === 'advertiser' ? 'advertiser' : 'staff'
   const opened = rows.find((r) => r.id === openId) ?? null
   const paying = rows.find((r) => r.id === payingId) ?? null

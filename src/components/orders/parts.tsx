@@ -25,6 +25,13 @@ export function PaymentButton({
   onPay: (id: string) => void
   className?: string
 }) {
+  if (b.moneyHidden) {
+    return (
+      <span className={cn('block text-ink-muted', className)}>
+        Через агентство
+      </span>
+    )
+  }
   const amount = Number(b.amount)
   const paid = Number(b.paid)
   const pct = amount ? Math.min(100, Math.round((paid / amount) * 100)) : 0
