@@ -47,7 +47,10 @@ export function SlotDetails({
   onEdit: (slot: CalendarSlot) => void
 }) {
   const toast = useToast()
-  const [confirming, setConfirming] = useState(false)
+  // Бронь, снятие которой подтверждают. Именно id: карточка закрывается и сама,
+  // когда бронь пропала из списка, — следующей подтверждение не достанется.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const confirming = !!slot && confirmingId === slot.id
   const [pending, startTransition] = useTransition()
   // Статус меняется прямо в карточке — держим его локально до обновления.
   const [statusOverride, setStatusOverride] = useState<{
@@ -76,7 +79,7 @@ export function SlotDetails({
     !!slot && (canManage || (role === 'advertiser' && status === 'sent'))
 
   const close = () => {
-    setConfirming(false)
+    setConfirmingId(null)
     setStatusOverride(null)
     setChanged(null)
     onClose()
@@ -140,7 +143,7 @@ export function SlotDetails({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setConfirming(false)}
+                    onClick={() => setConfirmingId(null)}
                     disabled={pending}
                   >
                     Отмена
@@ -172,7 +175,7 @@ export function SlotDetails({
                     <Button
                       variant="danger"
                       size="sm"
-                      onClick={() => setConfirming(true)}
+                      onClick={() => setConfirmingId(slot.id)}
                     >
                       <Trash2 size={15} />
                       {removeLabel}
