@@ -205,7 +205,7 @@ function Items({
                 <div className="flex items-start gap-3">
                   <Field
                     label="Единиц"
-                    hint={unit && `по ${unit}`}
+                    hint={unit && `Единица: ${unit}`}
                     error={errorOf(r.key, 'quantity')}
                     className="w-28 shrink-0"
                   >

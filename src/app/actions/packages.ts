@@ -91,7 +91,7 @@ function refresh() {
 
 const CHANGED: FormState = {
   error:
-    'Пакет изменили, пока форма была открыта. Закройте её и откройте заново — ваши правки не сохранены',
+    'Пакет изменился, пока форма была открыта: его сохранил кто-то другой или прошла ваша прошлая попытка. Закройте форму и проверьте карточку пакета',
 }
 
 const NAME_TAKEN: FormState = { errors: { name: 'Такой пакет уже есть' } }
@@ -173,7 +173,7 @@ export async function updatePackage(
   )
   if (errors) return { errors }
 
-  // Повтор отправки после обрыва связи вторую строку не добавляет.
+  // Та же цена с той же датой уже действует — вторая строка не нужна.
   const { newPrice } = read
   const addPrice = newPrice && !isRepeatedPrice(priced, newPrice)
 
