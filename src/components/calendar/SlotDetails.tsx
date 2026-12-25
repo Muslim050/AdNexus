@@ -23,6 +23,8 @@ import { textOn } from '@/lib/palette'
 import { isEditor, type Role } from '@/lib/roles'
 import { useNow } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
+import { EventsBlock } from './EventsBlock'
+import { MaterialBlock } from './MaterialBlock'
 import { PaymentsBlock } from './PaymentsBlock'
 import { StatusChip } from './StatusChip'
 import type { CalendarSlot } from './types'
@@ -63,12 +65,11 @@ export function SlotDetails({
   const canManage = isEditor(role)
   // Стыковка — когда время по плану прошло или факт уже внесён.
   const now = useNow()
-  const hasFact =
-    !!slot &&
-    (!!slot.fact ||
-      (canManage &&
-        !!now &&
-        `${slot.date} ${slot.time}` <= `${now.date} ${now.time}`))
+  const started =
+    !!slot && !!now && `${slot.date} ${slot.time}` <= `${now.date} ${now.time}`
+  const hasFact = !!slot && (!!slot.fact || (canManage && started))
+  // Рекламодатель присылает материал и в принятую бронь, но до выхода.
+  const canUpload = canManage || (role === 'advertiser' && !started)
   const canChange =
     !!slot && (canManage || (role === 'advertiser' && status === 'sent'))
 
@@ -263,6 +264,15 @@ export function SlotDetails({
             )}
           </Block>
 
+          <Block title="Материал" plain>
+            <MaterialBlock
+              key={slot.id}
+              slot={slot}
+              canReview={canManage}
+              canUpload={canUpload}
+            />
+          </Block>
+
           <Block title="Оплата" plain>
             <PaymentsBlock slot={slot} canEdit={canManage} />
           </Block>
@@ -307,14 +317,15 @@ export function SlotDetails({
             />
           </Block>
 
-          {(slot.contractFile || slot.file) && (
+          {slot.contractFile && (
             <Block title="Файлы" plain>
-              {slot.contractFile && (
-                <FileCard label="Файл договора" file={slot.contractFile} />
-              )}
-              {slot.file && (
-                <FileCard label="Материалы слота" file={slot.file} />
-              )}
+              <FileCard label="Файл договора" file={slot.contractFile} />
+            </Block>
+          )}
+
+          {slot.events.length > 0 && (
+            <Block title="Переносы и исключения" plain>
+              <EventsBlock events={slot.events} />
             </Block>
           )}
 
