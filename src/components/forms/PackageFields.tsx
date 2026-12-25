@@ -24,6 +24,8 @@ export interface PackageFormat {
 
 export interface PackageInitial {
   id: string
+  /** Версия пакета, с которой открыли форму. */
+  version: string
   name: string
   description: string
   items: { formatId: string; quantity: number; note: string }[]
@@ -51,17 +53,15 @@ export function PackageFields({
   /** Сегодня по Ташкенту — для «Сейчас: …» у цены. */
   today: string
 }) {
+  // Страница под формой обновляется, а введено всё поверх прежней версии.
+  const [version] = useState(initial?.version)
   return (
     <>
       {initial && <input type="hidden" name="id" value={initial.id} />}
+      {version && <input type="hidden" name="version" value={version} />}
 
       <Field label="Название" required error={errors?.name}>
-        <Input
-          name="name"
-          defaultValue={initial?.name}
-          maxLength={120}
-          autoFocus={!initial}
-        />
+        <Input name="name" defaultValue={initial?.name} maxLength={120} />
       </Field>
 
       <Field
@@ -116,16 +116,8 @@ function Items({
     })),
   )
   const nextKey = useRef(rows.length)
-  // Ошибки приходят по номерам строк. Строку убрали — номера сдвинулись,
-  // поэтому помним, у какой строки какой был номер, когда пришёл ответ.
-  const [sent, setSent] = useState({ errors, keys: rows.map((r) => r.key) })
-  if (sent.errors !== errors) {
-    setSent({ errors, keys: rows.map((r) => r.key) })
-  }
-  const errorOf = (key: number, field: string) => {
-    const index = sent.keys.indexOf(key)
-    return index < 0 ? undefined : errors?.[`items.${index}.${field}`]
-  }
+  const errorOf = (key: number, field: string) =>
+    errors?.[`items.${key}.${field}`]
 
   const list = useRef<HTMLUListElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -170,7 +162,8 @@ function Items({
   const unitOf = (id: string) => formats.find((f) => f.id === id)?.unit
 
   return (
-    <fieldset className="space-y-3">
+    // min-w-0: иначе длинное название позиции распирает панель вбок.
+    <fieldset className="min-w-0 space-y-3">
       <legend className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-ink-soft">
         Состав <span className="text-danger">*</span>
       </legend>
@@ -178,7 +171,8 @@ function Items({
         type="hidden"
         name="items"
         value={JSON.stringify(
-          rows.map(({ formatId, quantity, note }) => ({
+          rows.map(({ key, formatId, quantity, note }) => ({
+            row: key,
             formatId,
             quantity,
             note,
@@ -246,7 +240,11 @@ function Items({
           })}
         </ul>
       )}
-      {errors?.items && <FormError>{errors.items}</FormError>}
+      {errors?.items && (
+        <div data-invalid tabIndex={-1} className="outline-none">
+          <FormError>{errors.items}</FormError>
+        </div>
+      )}
       <Button
         ref={addButton}
         variant="secondary"

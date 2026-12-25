@@ -5,6 +5,7 @@ import {
   isRepeatedPrice,
   packageValue,
   priceOn,
+  priceOutlook,
   requestAmount,
   suggestedAmount,
 } from './pricing'
@@ -260,5 +261,38 @@ describe('packageValue', () => {
     )
     assert.equal(value.separately, 0.3)
     assert.equal(value.benefit, 0.2)
+  })
+})
+
+describe('priceOutlook', () => {
+  const list = [
+    p('2027-06-01', '300'),
+    p('2027-01-01', '100'),
+    p('2027-01-01', '200'),
+  ]
+
+  it('прайс ещё не начался — сравниваем на его первый день', () => {
+    assert.deepEqual(priceOutlook(list, '2026-12-31'), {
+      now: null,
+      next: { price: 200, validFrom: '2027-01-01' },
+      date: '2027-01-01',
+    })
+  })
+
+  it('с первого дня — на сегодня, следующая цена отдельно', () => {
+    assert.deepEqual(priceOutlook(list, '2027-01-01'), {
+      now: 200,
+      next: { price: 300, validFrom: '2027-06-01' },
+      date: '2027-01-01',
+    })
+  })
+
+  it('последняя цена и пустой прайс — следующей нет', () => {
+    assert.equal(priceOutlook(list, '2027-06-01').next, null)
+    assert.deepEqual(priceOutlook([], '2027-01-01'), {
+      now: null,
+      next: null,
+      date: '2027-01-01',
+    })
   })
 })

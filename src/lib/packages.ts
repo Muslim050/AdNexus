@@ -10,6 +10,8 @@ export interface PackageItem {
   quantity: number
   /** Чем строка отличается от такой же: «Mobile», «Desktop». */
   note: string
+  /** Ключ строки в форме: ошибка найдёт её, даже если строки сдвинулись. */
+  row: number
 }
 
 export const MAX_PACKAGE_ITEMS = 30
@@ -32,7 +34,7 @@ const asText = (value: unknown) => (typeof value === 'string' ? value : '')
 
 /**
  * Состав пакета из формы: JSON-массив строк. Ошибки — по строкам, ключами
- * `items.<номер>.<поле>`, чтобы форма показала их у нужного поля.
+ * `items.<row>.<поле>`: row присылает форма, без него — номер по порядку.
  */
 export function readPackageItems(raw: string): ReadItems {
   const rows = parseRows(raw)
@@ -48,27 +50,28 @@ export function readPackageItems(raw: string): ReadItems {
 
   const errors: Record<string, string> = {}
   const seen = new Set<string>()
-  const items = rows.map((row, i) => {
-    const r = (row ?? {}) as Record<string, unknown>
+  const items = rows.map((raw, i) => {
+    const r = (raw ?? {}) as Record<string, unknown>
+    const row = Number.isSafeInteger(r.row) ? Number(r.row) : i
     const formatId = asText(r.formatId)
     const typed = asText(r.quantity).replace(/\s/g, '')
     const quantity = /^\d+$/.test(typed) ? Number(typed) : 0
     const note = asText(r.note).trim().replace(/\s+/g, ' ').slice(0, 100)
 
     if (!isUuid(formatId)) {
-      errors[`items.${i}.formatId`] = 'Выберите позицию прайса'
+      errors[`items.${row}.formatId`] = 'Выберите позицию прайса'
     } else {
       const key = `${formatId}|${note.toLowerCase()}`
       if (seen.has(key)) {
-        errors[`items.${i}.formatId`] =
+        errors[`items.${row}.formatId`] =
           'Позиция уже есть — измените её количество или добавьте пометку'
       }
       seen.add(key)
     }
     if (quantity < 1 || quantity > MAX_QUANTITY) {
-      errors[`items.${i}.quantity`] = 'Целое число от 1 до 1 000 000'
+      errors[`items.${row}.quantity`] = 'Целое число от 1 до 1 000 000'
     }
-    return { formatId, quantity, note }
+    return { formatId, quantity, note, row }
   })
   return Object.keys(errors).length
     ? { ok: false, errors }

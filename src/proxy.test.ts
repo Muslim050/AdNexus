@@ -101,4 +101,21 @@ describe('серверные действия', () => {
       .map((a) => a.name)
     assert.deepEqual(open.sort(), PUBLIC)
   })
+
+  it('менять могут admin и manager, другие роли — только где названы', () => {
+    // Наблюдатель (STAFF, ROLES) ничего не меняет: таких действий нет.
+    const EXPECTED: Record<string, string> = {
+      createBooking: 'BOOKERS',
+      updateBooking: 'BOOKERS',
+      deleteBooking: 'BOOKERS',
+      uploadMaterial: 'BOOKERS',
+      createStaff: 'OWNERS',
+      updateStaff: 'OWNERS',
+    }
+    for (const { name, first } of actions) {
+      if (PUBLIC.includes(name)) continue
+      const role = first.match(/requireRole\((\w+)\)/)?.[1]
+      assert.equal(role, EXPECTED[name] ?? 'EDITORS', name)
+    }
+  })
 })

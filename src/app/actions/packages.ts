@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { eq, inArray, max } from 'drizzle-orm'
+import { and, eq, inArray, max, ne, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { packageItems, packages, placementFormats, prices } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
@@ -53,19 +53,45 @@ async function formatErrors(items: PackageItem[], current: string[] = []) {
     ...current,
   ])
   const errors: Record<string, string> = {}
-  items.forEach((item, i) => {
+  items.forEach((item) => {
     if (!allowed.has(item.formatId)) {
-      errors[`items.${i}.formatId`] = 'Позиция отключена или не найдена'
+      errors[`items.${item.row}.formatId`] = 'Позиция отключена или не найдена'
     }
   })
   return Object.keys(errors).length ? errors : null
 }
 
+/** «Start» рядом со «START» — тот же пакет, а индекс в базе регистр различает. */
+async function nameTaken(name: string, exceptId?: string) {
+  const [same] = await getDb()
+    .select({ id: packages.id })
+    .from(packages)
+    .where(
+      and(
+        sql`lower(${packages.name}) = lower(${name})`,
+        exceptId ? ne(packages.id, exceptId) : undefined,
+      ),
+    )
+    .limit(1)
+  return !!same
+}
+
 const itemRows = (packageId: string, items: PackageItem[]) =>
-  items.map((item, position) => ({ ...item, packageId, position }))
+  items.map(({ formatId, quantity, note }, position) => ({
+    packageId,
+    formatId,
+    quantity,
+    note,
+    position,
+  }))
 
 function refresh() {
   revalidatePath('/directory/packages')
+}
+
+const CHANGED: FormState = {
+  error:
+    'Пакет изменили, пока форма была открыта. Закройте её и откройте заново — ваши правки не сохранены',
 }
 
 const NAME_TAKEN: FormState = { errors: { name: 'Такой пакет уже есть' } }
@@ -79,10 +105,12 @@ export async function createPackage(
   if (!read.ok) return { errors: read.errors }
 
   const db = getDb()
-  const [[{ last }], errors] = await Promise.all([
+  const [[{ last }], errors, taken] = await Promise.all([
     db.select({ last: max(packages.position) }).from(packages),
     formatErrors(read.items),
+    nameTaken(read.values.name),
   ])
+  if (taken) return NAME_TAKEN
   if (errors) return { errors }
 
   const id = crypto.randomUUID()
@@ -119,11 +147,12 @@ export async function updatePackage(
   const user = await requireRole(EDITORS)
   const id = text(fd, 'id', 36)
   if (!isUuid(id)) return { error: 'Пакет не найден' }
+  if (Number.isNaN(Date.parse(text(fd, 'version', 30)))) return CHANGED
   const read = readPackage(fd)
   if (!read.ok) return { errors: read.errors }
 
   const db = getDb()
-  const [[existing], current, priced] = await Promise.all([
+  const [[existing], current, priced, taken] = await Promise.all([
     db
       .select({ id: packages.id })
       .from(packages)
@@ -134,8 +163,10 @@ export async function updatePackage(
       .from(packageItems)
       .where(eq(packageItems.packageId, id)),
     packagePrices(id),
+    nameTaken(read.values.name, id),
   ])
   if (!existing) return { error: 'Пакет не найден' }
+  if (taken) return NAME_TAKEN
   const errors = await formatErrors(
     read.items,
     current.map((i) => i.formatId),
@@ -146,23 +177,53 @@ export async function updatePackage(
   const { newPrice } = read
   const addPrice = newPrice && !isRepeatedPrice(priced, newPrice)
 
+  // Форма могла устареть: пишем, только если пакет в той же версии. Условие —
+  // в самих запросах, первый держит строку пакета до конца батча.
+  const version = text(fd, 'version', 30)
+  const updatedAt = new Date()
+  const saved = sql`exists (select 1 from ${packages} p where p.id = ${id}::uuid and p.updated_at = ${updatedAt.toISOString()}::timestamptz)`
   try {
-    await db.batch([
-      // Первой: держит строку пакета, и две правки меняют состав по очереди.
+    const [updated] = await db.batch([
       db
         .update(packages)
-        .set({ ...read.values, isActive: fd.get('isActive') === 'on' })
-        .where(eq(packages.id, id)),
-      db.delete(packageItems).where(eq(packageItems.packageId, id)),
-      db.insert(packageItems).values(itemRows(id, read.items)),
+        .set({
+          ...read.values,
+          isActive: fd.get('isActive') === 'on',
+          updatedAt,
+        })
+        .where(
+          and(
+            eq(packages.id, id),
+            // В базе микросекунды, в форме — миллисекунды.
+            sql`date_trunc('milliseconds', ${packages.updatedAt}) = ${version}::timestamptz`,
+          ),
+        )
+        .returning({ id: packages.id }),
+      db.delete(packageItems).where(and(eq(packageItems.packageId, id), saved)),
+      // Сырой SQL: условие нужно и вставке, а values() его не принимает.
+      db.execute(sql`
+        insert into ${packageItems} (package_id, format_id, quantity, note, position)
+        select ${id}::uuid, i."formatId", i.quantity, i.note, i.position
+        from jsonb_to_recordset(${JSON.stringify(itemRows(id, read.items))}::jsonb)
+          as i("formatId" uuid, quantity integer, note text, position integer)
+        where ${saved}
+      `),
       ...(addPrice
         ? [
-            db
-              .insert(prices)
-              .values({ ...newPrice, packageId: id, createdBy: user.name }),
+            db.execute(sql`
+              insert into ${prices} (package_id, price, valid_from, created_by)
+              select ${id}::uuid, ${newPrice.price}::numeric,
+                ${newPrice.validFrom}::date, ${user.name}
+              where ${saved}
+            `),
           ]
         : []),
     ])
+    if (!updated.length) {
+      // Чтобы повторное открытие взяло уже свежий пакет.
+      refresh()
+      return CHANGED
+    }
   } catch (err) {
     if (isUniqueViolation(err)) return NAME_TAKEN
     throw err

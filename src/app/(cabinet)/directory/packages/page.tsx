@@ -15,7 +15,7 @@ import { listPackages, type PackageRow } from '@/lib/data/packages'
 import { formatDay } from '@/lib/dates'
 import { solidSum } from '@/lib/forms'
 import { unitCount } from '@/lib/packages'
-import { packageValue, priceOn } from '@/lib/pricing'
+import { packageValue, priceOutlook } from '@/lib/pricing'
 import { isEditor } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { DIRECTORY_TABS } from '../tabs'
@@ -81,7 +81,7 @@ async function Packages() {
     )
   }
   return (
-    <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
       {packages.map((pkg) => (
         <article
           key={pkg.id}
@@ -94,6 +94,7 @@ async function Packages() {
                 {...shared}
                 pkg={{
                   id: pkg.id,
+                  version: pkg.updatedAt.toISOString(),
                   name: pkg.name,
                   description: pkg.description,
                   items: pkg.items.map((i) => ({
@@ -114,16 +115,9 @@ async function Packages() {
 }
 
 function PackageCard({ pkg, today }: { pkg: PackageRow; today: string }) {
-  const now = priceOn(pkg.prices, today)
-  const next = pkg.prices.find((p) => p.validFrom > today)
-  // Из цен с одной датой действует внесённая последней.
-  const nextPrice = next ? priceOn(pkg.prices, next.validFrom) : null
+  const { now, next, date } = priceOutlook(pkg.prices, today)
   const nextText =
-    next && nextPrice !== null
-      ? `с ${formatDay(next.validFrom)} — ${solidSum(nextPrice)}`
-      : undefined
-  // Прайс ещё не начал действовать — сравниваем на его первый день.
-  const date = now === null && next ? next.validFrom : today
+    next && `с ${formatDay(next.validFrom)} — ${solidSum(next.price)}`
   const { separately, missing, benefit } = packageValue(
     pkg.prices,
     pkg.items.map((i) => ({ ...i, name: i.format.name })),
@@ -157,7 +151,7 @@ function PackageCard({ pkg, today }: { pkg: PackageRow; today: string }) {
                 <span className="block break-words font-semibold leading-snug text-ink">
                   {i.format.name}
                 </span>
-                <span className="block text-xs text-ink-muted tnum">
+                <span className="block break-words text-xs text-ink-muted tnum">
                   {[
                     unitCount(i.quantity, i.format.unit),
                     i.note,
@@ -173,7 +167,7 @@ function PackageCard({ pkg, today }: { pkg: PackageRow; today: string }) {
       </div>
 
       {pkg.description && (
-        <p className="whitespace-pre-line text-sm leading-relaxed text-ink-soft">
+        <p className="whitespace-pre-line break-words text-sm leading-relaxed text-ink-soft">
           {pkg.description}
         </p>
       )}
@@ -182,7 +176,7 @@ function PackageCard({ pkg, today }: { pkg: PackageRow; today: string }) {
         <Stat
           label="Цена пакета"
           value={now !== null ? solidSum(now) : (nextText ?? 'Цена не задана')}
-          note={now !== null ? nextText : undefined}
+          note={(now !== null && nextText) || undefined}
           wide
         />
         <Stat
@@ -199,7 +193,8 @@ function PackageCard({ pkg, today }: { pkg: PackageRow; today: string }) {
       </dl>
       {missing.length > 0 && (
         <p className="-mt-2 text-xs leading-relaxed text-warning">
-          Нет своей цены: {missing.join(', ')}. В сумму по отдельности не вошли.
+          Нет цены на {formatDay(date)}: {missing.join(', ')}. В сумму по
+          отдельности не вошли.
         </p>
       )}
 

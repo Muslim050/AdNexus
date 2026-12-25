@@ -16,8 +16,8 @@ describe('readPackageItems', () => {
     assert.deepEqual(result, {
       ok: true,
       items: [
-        { formatId: A, quantity: 1000, note: 'Mobile app' },
-        { formatId: B, quantity: 1, note: '' },
+        { formatId: A, quantity: 1000, note: 'Mobile app', row: 0 },
+        { formatId: B, quantity: 1, note: '', row: 1 },
       ],
     })
   })
@@ -61,6 +61,15 @@ describe('readPackageItems', () => {
       assert.ok(!result.ok)
       assert.deepEqual(Object.keys(result.errors), ['items.1.formatId'])
     }
+  })
+
+  it('ошибка — под ключом строки из формы, а не под её номером', () => {
+    const result = read([row({ row: 4 }), row({ row: 7, quantity: '0' })])
+    assert.ok(!result.ok)
+    assert.deepEqual(Object.keys(result.errors), [
+      'items.7.formatId',
+      'items.7.quantity',
+    ])
   })
 
   it('две невыбранные строки не считаются повтором друг друга', () => {

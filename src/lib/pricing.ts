@@ -33,6 +33,22 @@ export function basePrice(format: PricedFormat, date: string): number | null {
   )
 }
 
+/**
+ * Цена для справочника: на сегодня и та, что начнёт действовать позже.
+ * `date` — на какой день сравнивать: пока прайс не начался — его первый день.
+ */
+export function priceOutlook(prices: PriceRow[], today: string) {
+  const now = priceOn(prices, today)
+  let from: string | null = null
+  for (const { validFrom } of prices) {
+    if (validFrom > today && (!from || validFrom < from)) from = validFrom
+  }
+  // Из цен с одной датой действует внесённая последней.
+  const price = from && priceOn(prices, from)
+  const next = from && price ? { price, validFrom: from } : null
+  return { now, next, date: now === null && next ? next.validFrom : today }
+}
+
 const toCents = (sum: number) => Math.round(sum * 100) / 100
 
 export interface PackageValue {

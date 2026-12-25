@@ -330,8 +330,9 @@ async function loadPackages() {
         : []
     })
     // Пакет с неполным составом хуже, чем его отсутствие.
-    if (content.length < items.length) {
-      skip(pkg.sku, 'в справочнике нет позиций из его состава')
+    const absent = items.map(([sku]) => sku).filter((s) => !formatId.has(s))
+    if (absent.length) {
+      skip(pkg.sku, `в справочнике нет позиций ${absent.join(', ')}`)
       continue
     }
     try {
