@@ -33,6 +33,46 @@ export function basePrice(format: PricedFormat, date: string): number | null {
   )
 }
 
+const toCents = (sum: number) => Math.round(sum * 100) / 100
+
+export interface PackageValue {
+  /** Цена пакета целиком; null — не задана. */
+  price: number | null
+  /** Сколько стоили бы позиции по отдельности — те, у которых цена есть. */
+  separately: number
+  /** Позиции без цены на дату: с ними `separately` — сумма неполная. */
+  missing: string[]
+  /** На сколько пакет дешевле. null — сравнивать не с чем. */
+  benefit: number | null
+}
+
+/**
+ * Пакет на дату публикации. Скидки договора здесь нет намеренно: на пакеты
+ * она не действует. Минимальное количество внутри пакета — тоже.
+ */
+export function packageValue(
+  prices: PriceRow[],
+  items: { name: string; quantity: number; format: PricedFormat }[],
+  date: string,
+): PackageValue {
+  const price = priceOn(prices, date)
+  const missing = new Set<string>()
+  let sum = 0
+  for (const { name, quantity, format } of items) {
+    const unit = basePrice(format, date)
+    if (unit === null) missing.add(name)
+    else sum += unit * quantity
+  }
+  const separately = toCents(sum)
+  const comparable = price !== null && items.length > 0 && missing.size === 0
+  return {
+    price,
+    separately,
+    missing: [...missing],
+    benefit: comparable ? toCents(separately - price) : null,
+  }
+}
+
 /** Сумма публикации по умолчанию: стоимость на дату минус скидка договора. */
 export function suggestedAmount(
   format: PricedFormat | undefined,
@@ -42,7 +82,7 @@ export function suggestedAmount(
   const base = format ? basePrice(format, date) : null
   if (base === null) return null
   const off = Math.min(Math.max(Number(discount ?? 0), 0), 100)
-  return Math.round(base * (1 - off / 100) * 100) / 100
+  return toCents(base * (1 - off / 100))
 }
 
 interface AmountBasis {

@@ -33,6 +33,7 @@ export interface FormatChoice {
   channel: string | null
   kind: FormatKind
   slotsPerUnit: number
+  packageOnly: boolean
   color: string
   isActive: boolean
   impressions: number
@@ -341,8 +342,8 @@ export function BookingFields({
           value={formatId}
           onChange={setFormatId}
           options={formats
-            // Серию одним слотом не продать. Отключённый формат остаётся в
-            // списке у брони, которая на нём стоит.
+            // Серию и формат из пакета одной бронью не продать. Отключённый
+            // остаётся в списке у брони, которая на нём стоит.
             .filter(
               (f) =>
                 (f.isActive && isSingleSlot(f)) || f.id === initial?.formatId,

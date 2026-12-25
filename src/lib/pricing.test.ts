@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   basePrice,
   isRepeatedPrice,
+  packageValue,
   priceOn,
   requestAmount,
   suggestedAmount,
@@ -172,5 +173,92 @@ describe('isRepeatedPrice', () => {
     assert.equal(isRepeatedPrice(list, p('2027-01-01', '100')), false)
     assert.equal(isRepeatedPrice(list, p('2027-02-01', '200')), false)
     assert.equal(isRepeatedPrice([], p('2027-01-01', '200')), false)
+  })
+})
+
+describe('packageValue', () => {
+  const day = '2027-01-01'
+  const pkg = [p(day, '20400000')]
+  const item = (
+    name: string,
+    price: string | null,
+    quantity = 1,
+    from = day,
+  ) => ({ name, quantity, format: format(price ? [p(from, price)] : []) })
+
+  it('цена на дату, сумма позиций с количеством и выгода', () => {
+    const items = [item('Статья', '12000000'), item('Баннер', '30000', 300)]
+    assert.deepEqual(packageValue(pkg, items, day), {
+      price: 20_400_000,
+      separately: 21_000_000,
+      missing: [],
+      benefit: 600_000,
+    })
+  })
+
+  it('граница года: 31.12 нет ни цены пакета, ни цен позиций', () => {
+    const value = packageValue(pkg, [item('Статья', '12000000')], '2026-12-31')
+    assert.deepEqual(value, {
+      price: null,
+      separately: 0,
+      missing: ['Статья'],
+      benefit: null,
+    })
+  })
+
+  it('позиция без цены: сумма неполная, выгоды нет, позиция названа', () => {
+    const value = packageValue(
+      pkg,
+      [item('Статья', '30000000'), item('Анонс', null)],
+      day,
+    )
+    assert.equal(value.separately, 30_000_000)
+    assert.deepEqual(value.missing, ['Анонс'])
+    assert.equal(value.benefit, null)
+  })
+
+  it('две строки одного формата без цены названы один раз', () => {
+    const value = packageValue(
+      pkg,
+      [item('Баннер', null, 90), item('Баннер', null, 10)],
+      day,
+    )
+    assert.deepEqual(value.missing, ['Баннер'])
+  })
+
+  it('цена позиции начинается позже — на дату её ещё нет', () => {
+    const value = packageValue(
+      pkg,
+      [item('Статья', '12000000', 1, '2027-02-01')],
+      day,
+    )
+    assert.deepEqual(value.missing, ['Статья'])
+  })
+
+  it('пакет дороже позиций — выгода отрицательная, а не скрытая', () => {
+    const value = packageValue(pkg, [item('Статья', '12000000')], day)
+    assert.equal(value.benefit, -8_400_000)
+  })
+
+  it('у пакета нет цены или состава — выгоды нет', () => {
+    const items = [item('Статья', '12000000')]
+    assert.equal(packageValue([], items, day).benefit, null)
+    assert.equal(packageValue([], items, day).separately, 12_000_000)
+    assert.equal(packageValue(pkg, [], day).benefit, null)
+  })
+
+  it('позиция без прайса считается по показам, как в брони', () => {
+    const byViews = { ...item('Пост', null), format: format([], 1000, '0.10') }
+    assert.equal(packageValue(pkg, [byViews], day).separately, 100)
+  })
+
+  it('дробные цены не дают хвоста', () => {
+    const value = packageValue(
+      [p(day, '0.10')],
+      [item('А', '0.10'), item('Б', '0.20')],
+      day,
+    )
+    assert.equal(value.separately, 0.3)
+    assert.equal(value.benefit, 0.2)
   })
 })

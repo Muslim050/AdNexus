@@ -4,25 +4,24 @@ import Link from 'next/link'
 import { BookOpen, Check } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { FormatMedia } from '@/components/directory/FormatMedia'
-import { PriceHistory } from '@/components/forms/FormatFields'
 import { EditFormat, NewFormat } from '@/components/forms/NewFormat'
+import { PriceHistory } from '@/components/forms/PriceFields'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Loader } from '@/components/ui/Loader'
+import { Stat } from '@/components/directory/Stat'
+import { SubTabs } from '@/components/ui/SubTabs'
 import { requireSection } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { listFormats } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
-import { formatSum } from '@/lib/forms'
+import { solidSum } from '@/lib/forms'
 import { basePrice } from '@/lib/pricing'
 import { isEditor } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
+import { DIRECTORY_TABS } from './tabs'
 
 export const metadata: Metadata = { title: 'Справочник' }
-
-/** Сумма, которую нельзя разорвать переносом перед «сум». */
-const solidSum = (value: number | string) =>
-  formatSum(value).replaceAll(' ', '\u00a0')
 
 const lines = (text: string) =>
   text
@@ -45,6 +44,7 @@ export default function Page({ searchParams }: PageProps<'/directory'>) {
           <CreateAction />
         </Suspense>
       </PageHeader>
+      <SubTabs tabs={DIRECTORY_TABS} />
       <Suspense fallback={<Loader />}>
         <Formats searchParams={searchParams} />
       </Suspense>
@@ -165,6 +165,9 @@ async function Formats({
                         {f.kind === 'service' && (
                           <Badge tone="info">Услуга</Badge>
                         )}
+                        {f.packageOnly && (
+                          <Badge tone="indigo">Только в пакете</Badge>
+                        )}
                         {!f.isActive && <Badge tone="muted">Отключён</Badge>}
                       </div>
                     </div>
@@ -262,6 +265,7 @@ async function Formats({
                             unit: f.unit,
                             slotsPerUnit: f.slotsPerUnit,
                             minQuantity: f.minQuantity,
+                            packageOnly: f.packageOnly,
                             prices: f.prices,
                             hasBookings: f.bookingsCount > 0,
                             color: f.color,
@@ -313,42 +317,5 @@ function CategoryLink({
       {label}
       <span className="font-mono text-[11px] tnum">{count}</span>
     </Link>
-  )
-}
-
-function Stat({
-  label,
-  value,
-  note,
-  wide,
-}: {
-  label: string
-  value: string
-  /** Строкой ниже: например, цена, которая начнёт действовать позже. */
-  note?: string
-  wide?: boolean
-}) {
-  return (
-    <div
-      className={
-        wide ? 'col-span-2 bg-paper/70 px-3 py-2.5' : 'bg-surface px-3 py-2.5'
-      }
-    >
-      <dt className="eyebrow text-ink-muted">{label}</dt>
-      <dd
-        className={
-          wide
-            ? 'mt-0.5 font-display text-[17px] font-bold text-ink tnum'
-            : 'mt-0.5 text-sm font-semibold text-ink tnum'
-        }
-      >
-        {value}
-        {note && (
-          <span className="mt-0.5 block font-sans text-xs font-normal text-ink-muted">
-            {note}
-          </span>
-        )}
-      </dd>
-    </div>
   )
 }

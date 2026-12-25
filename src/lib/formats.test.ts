@@ -9,10 +9,18 @@ import {
 
 describe('isSingleSlot', () => {
   it('одна публикация — да, серия и услуга — нет', () => {
-    assert.equal(isSingleSlot({ kind: 'slot', slotsPerUnit: 1 }), true)
-    assert.equal(isSingleSlot({ kind: 'slot', slotsPerUnit: 2 }), false)
-    assert.equal(isSingleSlot({ kind: 'slot', slotsPerUnit: 10 }), false)
-    assert.equal(isSingleSlot({ kind: 'service', slotsPerUnit: 1 }), false)
+    const f = { kind: 'slot' as const, slotsPerUnit: 1, packageOnly: false }
+    assert.equal(isSingleSlot(f), true)
+    assert.equal(isSingleSlot({ ...f, slotsPerUnit: 2 }), false)
+    assert.equal(isSingleSlot({ ...f, slotsPerUnit: 10 }), false)
+    assert.equal(isSingleSlot({ ...f, kind: 'service' }), false)
+  })
+
+  it('формат «только в пакете» — нет', () => {
+    assert.equal(
+      isSingleSlot({ kind: 'slot', slotsPerUnit: 1, packageOnly: true }),
+      false,
+    )
   })
 })
 
@@ -66,6 +74,7 @@ describe('formatRefusal', () => {
     id: 'f',
     kind: 'slot' as const,
     slotsPerUnit: 1,
+    packageOnly: false,
     isActive: true,
     ...over,
   })
@@ -78,6 +87,11 @@ describe('formatRefusal', () => {
   it('услуга, серия, отключённый и неизвестный — отказ', () => {
     assert.match(formatRefusal(f({ kind: 'service' })) ?? '', /услуга/)
     assert.match(formatRefusal(f({ slotsPerUnit: 10 })) ?? '', /выходов: 10/)
+    assert.match(formatRefusal(f({ packageOnly: true })) ?? '', /пакет/)
+    assert.match(
+      formatRefusal(f({ kind: 'service', packageOnly: true })) ?? '',
+      /пакет/,
+    )
     assert.equal(formatRefusal(f({ isActive: false })), 'Формат не найден')
     assert.equal(formatRefusal(undefined), 'Формат не найден')
   })
@@ -85,6 +99,7 @@ describe('formatRefusal', () => {
   it('бронь, которая уже на таком формате, править можно', () => {
     assert.equal(formatRefusal(f({ slotsPerUnit: 10 }), 'f'), null)
     assert.equal(formatRefusal(f({ isActive: false }), 'f'), null)
+    assert.equal(formatRefusal(f({ packageOnly: true }), 'f'), null)
     assert.notEqual(formatRefusal(f({ slotsPerUnit: 10 }), 'другой'), null)
   })
 })

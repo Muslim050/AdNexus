@@ -62,7 +62,7 @@ export const NAV: NavItem[] = [
   {
     href: '/directory',
     label: 'Справочник',
-    description: 'Форматы публикаций и их цвета в календаре',
+    description: 'Форматы публикаций, услуги, пакеты и цены',
     icon: BookOpen,
     roles: STAFF,
   },

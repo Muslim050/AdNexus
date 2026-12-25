@@ -9,27 +9,34 @@ export const FORMAT_KIND: Record<FormatKind, string> = {
 export const isFormatKind = (value: unknown): value is FormatKind =>
   value === 'slot' || value === 'service'
 
+interface SaleRules {
+  kind: FormatKind
+  slotsPerUnit: number
+  packageOnly: boolean
+}
+
 /**
- * Можно ли занять форматом один слот. Услуге время не нужно, а у серии
- * («10 выходов») цена за все выходы сразу — одной бронью её не продать.
+ * Можно ли продать формат одной бронью. Услуге время не нужно, у серии
+ * («10 выходов») цена за все выходы сразу, а анонс продают только в пакете.
  */
-export const isSingleSlot = (f: { kind: FormatKind; slotsPerUnit: number }) =>
-  f.kind === 'slot' && f.slotsPerUnit === 1
+export const isSingleSlot = (f: SaleRules) =>
+  f.kind === 'slot' && f.slotsPerUnit === 1 && !f.packageOnly
 
 /**
  * Почему форматом нельзя занять слот; null — можно. Бронь, которая уже на нём
  * стоит (`currentId`), править разрешаем.
  */
 export function formatRefusal(
-  format:
-    | { id: string; kind: FormatKind; slotsPerUnit: number; isActive: boolean }
-    | undefined,
+  format: (SaleRules & { id: string; isActive: boolean }) | undefined,
   currentId?: string,
 ): string | null {
   if (!format) return 'Формат не найден'
   if (format.id === currentId) return null
   if (!format.isActive) return 'Формат не найден'
   if (isSingleSlot(format)) return null
+  if (format.packageOnly) {
+    return 'Формат продаётся только в составе пакета — отдельно его не забронировать'
+  }
   return format.kind === 'service'
     ? 'Это услуга без времени выхода — слот для неё не бронируют'
     : `В этой позиции выходов: ${format.slotsPerUnit} — одним слотом её не забронировать`

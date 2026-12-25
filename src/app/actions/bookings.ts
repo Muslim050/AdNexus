@@ -164,6 +164,7 @@ async function readBooking(
         channel: placementFormats.channel,
         kind: placementFormats.kind,
         slotsPerUnit: placementFormats.slotsPerUnit,
+        packageOnly: placementFormats.packageOnly,
         isActive: placementFormats.isActive,
         impressions: placementFormats.impressions,
         pricePerImpression: placementFormats.pricePerImpression,

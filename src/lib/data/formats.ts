@@ -1,6 +1,6 @@
 import 'server-only'
 import { cache } from 'react'
-import { asc, count, eq } from 'drizzle-orm'
+import { asc, count, eq, isNotNull } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
@@ -30,7 +30,7 @@ export async function formatPrices(formatId: string) {
     .orderBy(asc(prices.validFrom), asc(prices.seq))
 }
 
-/** Весь прайс сразу, по форматам. */
+/** Весь прайс форматов сразу, по форматам. */
 const priceList = cache(async () => {
   await requireRole(ROLES)
   const rows = await getDb()
@@ -41,9 +41,12 @@ const priceList = cache(async () => {
       createdBy: prices.createdBy,
     })
     .from(prices)
+    // Цены пакетов — в data/packages: их видят только сотрудники.
+    .where(isNotNull(prices.formatId))
     .orderBy(asc(prices.validFrom), asc(prices.seq))
   const byFormat = new Map<string, Omit<(typeof rows)[number], 'formatId'>[]>()
   for (const { formatId, ...row } of rows) {
+    if (!formatId) continue
     byFormat.set(formatId, [...(byFormat.get(formatId) ?? []), row])
   }
   return byFormat
@@ -80,6 +83,7 @@ export async function formatOptions() {
         channel: placementFormats.channel,
         kind: placementFormats.kind,
         slotsPerUnit: placementFormats.slotsPerUnit,
+        packageOnly: placementFormats.packageOnly,
         color: placementFormats.color,
         isActive: placementFormats.isActive,
         impressions: placementFormats.impressions,

@@ -99,6 +99,13 @@
       "when": 1798188491992,
       "tag": "0013_price_list",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798192740856,
+      "tag": "0014_packages",
+      "breakpoints": true
     }
   ]
 }

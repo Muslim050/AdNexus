@@ -1,17 +1,17 @@
 'use client'
 
 import { useId, useState } from 'react'
-import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Input, Textarea } from '@/components/ui/Field'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { MediaUpload } from '@/components/ui/MediaUpload'
 import { SelectField } from '@/components/ui/SelectField'
-import { formatDay } from '@/lib/dates'
 import type { AttachedFile } from '@/lib/files'
 import { FORMAT_KIND, type FormatKind } from '@/lib/formats'
 import { formatSum, type FormState } from '@/lib/forms'
 import { FORMAT_COLORS, textOn } from '@/lib/palette'
-import { priceOn, type PriceRow } from '@/lib/pricing'
+import type { PriceRow } from '@/lib/pricing'
+import { CheckRow } from './CheckRow'
+import { PriceFields } from './PriceFields'
 
 export interface FormatInitial {
   id: string
@@ -22,6 +22,7 @@ export interface FormatInitial {
   unit: string
   slotsPerUnit: number
   minQuantity: number
+  packageOnly: boolean
   prices: PriceRow[]
   /** С бронями канал, вид и число выходов не меняются. */
   hasBookings: boolean
@@ -76,19 +77,6 @@ export function FormatFields({
       : '',
   )
   const total = toNumber(impressions) * toNumber(price)
-  const current = priceOn(initial?.prices ?? [], today)
-  const next = initial?.prices.find((p) => p.validFrom > today)
-  const nextPrice = next && priceOn(initial?.prices ?? [], next.validFrom)
-  const priceNow = [
-    current !== null || !nextPrice
-      ? `Сейчас: ${current === null ? 'не задана' : formatSum(current)}.`
-      : '',
-    next && nextPrice
-      ? `С ${formatDay(next.validFrom)}: ${formatSum(nextPrice)}.`
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
 
   return (
     <>
@@ -245,27 +233,12 @@ export function FormatFields({
         </Field>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field
-          label={initial?.prices.length ? 'Новая цена, сум' : 'Цена, сум'}
-          hint={
-            initial?.prices.length
-              ? `${priceNow} Пусто — прайс не меняется.`
-              : 'За единицу, до скидки по договору.'
-          }
-          error={errors?.price}
-        >
-          <MoneyInput name="price" placeholder="" />
-        </Field>
-        <Field
-          label="Действует с"
-          hint="По дате публикации. Прежние цены останутся в истории."
-          error={errors?.validFrom}
-        >
-          <DatePicker name="validFrom" clearable />
-        </Field>
-      </div>
-      {!!initial?.prices.length && <PriceHistory prices={initial.prices} />}
+      <PriceFields
+        prices={initial?.prices ?? []}
+        today={today}
+        firstHint="За единицу, до скидки по договору."
+        errors={errors}
+      />
 
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="Сумма показов" error={errors?.impressions}>
@@ -349,24 +322,19 @@ export function FormatFields({
         />
       </Field>
 
+      <CheckRow
+        name="packageOnly"
+        defaultChecked={initial?.packageOnly ?? false}
+        label="Продаётся только в пакете"
+        hint="Отдельно такой формат не забронировать; брони, которые на нём уже есть, остаются."
+      />
       {initial && (
-        <label className="flex cursor-pointer items-start gap-3 border border-line px-4 py-3">
-          <input
-            type="checkbox"
-            name="isActive"
-            defaultChecked={initial.isActive}
-            className="mt-0.5 h-4 w-4 accent-[var(--color-indigo-500)]"
-          />
-          <span>
-            <span className="block text-sm font-semibold text-ink">
-              Доступен для бронирования
-            </span>
-            <span className="block text-xs text-ink-muted">
-              Отключённый формат не выбрать в новой брони; старые брони на нём
-              остаются.
-            </span>
-          </span>
-        </label>
+        <CheckRow
+          name="isActive"
+          defaultChecked={initial.isActive}
+          label="Доступен для бронирования"
+          hint="Отключённый формат не выбрать в новой брони; старые брони на нём остаются."
+        />
       )}
     </>
   )
@@ -389,32 +357,5 @@ function Fixed({
         {text}
       </p>
     </>
-  )
-}
-
-/** Цены формата, новые сверху. Исправленная той же датой — зачёркнута. */
-export function PriceHistory({ prices }: { prices: PriceRow[] }) {
-  return (
-    <ul className="divide-y divide-line border border-line text-sm">
-      {prices.toReversed().map((p, i, list) => (
-        <li
-          key={i}
-          className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-2"
-        >
-          <span className="text-ink-muted tnum">
-            с {formatDay(p.validFrom)}
-          </span>
-          {i > 0 && list[i - 1].validFrom === p.validFrom ? (
-            <span className="text-ink-muted tnum">
-              <s>{formatSum(p.price)}</s> · заменена
-            </span>
-          ) : (
-            <span className="font-semibold text-ink tnum">
-              {formatSum(p.price)}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
   )
 }

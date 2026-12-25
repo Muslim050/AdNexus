@@ -55,11 +55,32 @@ export function numberField(
   return integer ? value : Math.round(value * 100) / 100
 }
 
+/**
+ * Новая строка прайса из полей `price` и `validFrom`. Обе пусты — null, прайс
+ * не меняем. Ошибки дописывает в `errors`.
+ */
+export function newPriceField(fd: FormData, errors: Record<string, string>) {
+  const typed = text(fd, 'price', 32)
+  const price = numberField(fd, 'price')
+  const validFrom = dateField(fd, 'validFrom')
+  if (!typed) {
+    if (validFrom) errors.price = 'Впишите цену — или очистите дату'
+    return null
+  }
+  if (!price) errors.price = 'Цена больше нуля — или оставьте поле пустым'
+  if (!validFrom) errors.validFrom = 'Укажите, с какой даты действует цена'
+  return price && validFrom ? { price: price.toFixed(2), validFrom } : null
+}
+
 /** Сумма в сумах: «1 250 000 сум». */
 export function formatSum(value: number | string | null | undefined) {
   const n = Number(value ?? 0)
   return `${n.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сум`
 }
+
+/** Сумма, которую нельзя разорвать переносом перед «сум». */
+export const solidSum = (value: number | string) =>
+  formatSum(value).replaceAll(' ', '\u00a0')
 
 export const isEmail = (value: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)

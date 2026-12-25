@@ -26,7 +26,7 @@ import type { Role } from '../lib/roles'
 /*
   Логика платформы проектируется заново, а не переносится из Global Expo.
   Цепочка «рекламодатель → договор → кампания» — по образцу Setanta,
-  без лиг и пакетов.
+  без лиг; пакеты прайса — свои.
 */
 
 const createdAt = () =>
@@ -185,6 +185,8 @@ export const placementFormats = pgTable(
     slotsPerUnit: integer('slots_per_unit').notNull().default(1),
     /** Меньше стольких единиц отдельно не продаём. */
     minQuantity: integer('min_quantity').notNull().default(1),
+    /** Отдельно не продаётся: анонс, работа журналиста и фотографа. */
+    packageOnly: boolean('package_only').notNull().default(false),
     /** Цвет слота в календаре — hex из палитры справочника. */
     color: text('color').notNull(),
     /** Описание формата для менеджеров и рекламодателей. */
@@ -223,18 +225,57 @@ export const placementFormats = pgTable(
   ],
 )
 
+/** Пакет прайса: несколько позиций по одной цене («START», «FULL 360»). */
+export const packages = pgTable('packages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Код позиции прайса — по нему загрузка узнаёт уже внесённое. */
+  sku: text('sku').unique(),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull().default(''),
+  /** Порядок в справочнике. */
+  position: integer('position').notNull().default(0),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
 /**
- * Прайс: цена единицы формата с даты начала. Новая цена — новая строка,
- * старые не переписываются. У строк с одной датой действует последняя по seq
- * — так исправляют опечатку.
+ * Состав пакета. Один формат может стоять в двух строках с разной пометкой:
+ * показы баннера отдельно для Mobile и Desktop.
+ */
+export const packageItems = pgTable(
+  'package_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    packageId: uuid('package_id')
+      .notNull()
+      .references(() => packages.id, { onDelete: 'cascade' }),
+    formatId: uuid('format_id')
+      .notNull()
+      .references(() => placementFormats.id),
+    /** В единицах формата: 300 у «300 000 показов» при цене за 1000. */
+    quantity: integer('quantity').notNull().default(1),
+    note: text('note').notNull().default(''),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    index('package_items_package_idx').on(t.packageId, t.position),
+    check('package_items_quantity_check', sql`${t.quantity} >= 1`),
+  ],
+)
+
+/**
+ * Прайс: цена единицы формата или пакета целиком с даты начала. Новая цена —
+ * новая строка, старые не переписываются. У строк с одной датой действует
+ * последняя по seq — так исправляют опечатку.
  */
 export const prices = pgTable(
   'prices',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    formatId: uuid('format_id')
-      .notNull()
-      .references(() => placementFormats.id),
+    /** Заполнено ровно одно: формат или пакет. */
+    formatId: uuid('format_id').references(() => placementFormats.id),
+    packageId: uuid('package_id').references(() => packages.id),
     price: numeric('price', { precision: 16, scale: 2 }).notNull(),
     /** Первый день публикаций по этой цене. */
     validFrom: date('valid_from', { mode: 'string' }).notNull(),
@@ -246,7 +287,12 @@ export const prices = pgTable(
   },
   (t) => [
     index('prices_format_idx').on(t.formatId, t.validFrom),
+    index('prices_package_idx').on(t.packageId, t.validFrom),
     check('prices_price_check', sql`${t.price} > 0`),
+    check(
+      'prices_target_check',
+      sql`num_nonnulls(${t.formatId}, ${t.packageId}) = 1`,
+    ),
   ],
 )
 

@@ -64,7 +64,7 @@ export const PERMISSIONS: {
   { label: 'Смотреть бренды, договоры и справочник', roles: STAFF },
   { label: 'Добавлять и менять бренды и договоры', roles: EDITORS },
   { label: 'Выдавать доступ рекламодателям', roles: EDITORS },
-  { label: 'Менять форматы и цены в справочнике', roles: EDITORS },
+  { label: 'Менять форматы, пакеты и цены в справочнике', roles: EDITORS },
   { label: 'Добавлять сотрудников и менять роли', roles: OWNERS },
 ]
 

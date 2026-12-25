@@ -11,8 +11,8 @@ import { formatDay } from '@/lib/dates'
 import { parseAttachedFiles } from '@/lib/files'
 import { isFormatKind } from '@/lib/formats'
 import {
-  dateField,
   isUniqueViolation,
+  newPriceField,
   numberField,
   text,
   type FormState,
@@ -42,6 +42,7 @@ function readFormat(fd: FormData) {
     // У услуги нет времени выхода — нет и места в канале.
     channel: (isSlot && label(fd, 'channel')) || null,
     unit: text(fd, 'unit', 60),
+    packageOnly: fd.get('packageOnly') === 'on',
     color: text(fd, 'color', 7),
     description: text(fd, 'description', 2000),
     includes: text(fd, 'includes', 4000),
@@ -51,10 +52,6 @@ function readFormat(fd: FormData) {
   const price = numberField(fd, 'pricePerImpression', { max: 1e10 })
   const slotsPerUnit = isSlot ? countField(fd, 'slotsPerUnit', 1000) : 1
   const minQuantity = countField(fd, 'minQuantity', 1e6)
-  // Пустая цена — прайс не меняем.
-  const typedPrice = text(fd, 'price', 32)
-  const newPrice = numberField(fd, 'price')
-  const validFrom = dateField(fd, 'validFrom')
 
   const errors: Record<string, string> = {}
   if (!values.name) errors.name = 'Укажите название формата'
@@ -64,12 +61,7 @@ function readFormat(fd: FormData) {
   if (!isFormatKind(kind)) errors.kind = 'Выберите, публикация это или услуга'
   if (slotsPerUnit === false) errors.slotsPerUnit = 'Целое число от 1 до 1000'
   if (minQuantity === false) errors.minQuantity = 'Целое число от 1'
-  if (typedPrice) {
-    if (!newPrice) errors.price = 'Цена больше нуля — или оставьте поле пустым'
-    if (!validFrom) errors.validFrom = 'Укажите, с какой даты действует цена'
-  } else if (validFrom) {
-    errors.price = 'Впишите цену — или очистите дату'
-  }
+  const newPrice = newPriceField(fd, errors)
   if (
     Object.keys(errors).length ||
     impressions === false ||
@@ -82,10 +74,7 @@ function readFormat(fd: FormData) {
   }
   return {
     ok: true as const,
-    newPrice:
-      typedPrice && newPrice && validFrom
-        ? { price: newPrice.toFixed(2), validFrom }
-        : null,
+    newPrice,
     values: {
       ...values,
       kind,
@@ -97,9 +86,10 @@ function readFormat(fd: FormData) {
   }
 }
 
-/** Цены и форматы читает форма брони — она есть в трёх разделах. */
+/** Цены и форматы читают форма брони в трёх разделах и состав пакетов. */
 function refresh() {
   revalidatePath('/directory')
+  revalidatePath('/directory/packages')
   revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
