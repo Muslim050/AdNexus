@@ -52,8 +52,35 @@ npm run dev -- --port 5198
 npm run lint       # ESLint
 npm run typecheck  # tsc --noEmit (перед ним один раз: npx next typegen)
 npm test           # тесты логики: node:test через tsx
+npm run test:db    # действия и запросы на временном Postgres — см. ниже
 npm run format     # Prettier
 ```
+
+### Тесты на настоящем Postgres
+
+`npm run test:db` проверяет то, чего не видят чистые функции: запреты и
+блокировки внутри запросов. Настоящие действия и чтение заказов и броней
+работают на временной базе. Нужен PostgreSQL 14 или новее: команды `initdb` и
+`postgres` в `PATH`. На macOS: `brew install postgresql@17` и
+`export PATH="$(brew --prefix postgresql@17)/bin:$PATH"`.
+
+- Каждый файл `tests/*.test.ts` поднимает свой сервер во временной папке, только
+  на unix-сокете, применяет миграции из `drizzle/` и в конце всё удаляет
+  ([tests/db/server.ts](tests/db/server.ts)). Сервер остаётся работать, только
+  если тесты убили через `kill -9`. `.env.local` не читается, в сеть
+  запросы не уходят: демо-базу тесты не трогают.
+- Драйвер, Drizzle и `db.batch` настоящие. Подменён только транспорт: HTTP-запрос
+  Neon выполняет локальный Postgres ([tests/db/neon.ts](tests/db/neon.ts)).
+- Вход, `revalidatePath` и Blob заменяют файлы из `tests/stubs` — через `paths` в
+  [tests/tsconfig.json](tests/tsconfig.json). Cookie подписана по-настоящему, роль
+  читается из базы.
+- Заготовки — в [tests/db/stand.ts](tests/db/stand.ts): `as` выполняет действие от
+  имени человека, `changesNothing` сверяет строки и файлы до и после отказа,
+  `during` держит чужую транзакцию открытой, пока действие не встанет на её
+  блокировке.
+
+Меняете условие или блокировку в запросе — временно уберите её и убедитесь, что
+тест падает.
 
 ## Структура
 

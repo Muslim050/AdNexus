@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../src/*"],
+      "next/headers": ["./stubs/headers.ts"],
+      "next/cache": ["./stubs/cache.ts"],
+      "next/server": ["./stubs/server.ts"],
+      "@vercel/blob": ["./stubs/blob.ts"],
+      "server-only": ["../node_modules/server-only/empty.js"]
+    }
+  }
+}
