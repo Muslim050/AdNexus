@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { ReportData } from '../lib/clientReport'
 import type { AdvertiserStatus } from '../lib/advertisers'
 import type { BookingStatus } from '../lib/bookings'
 import type { FactOutcome } from '../lib/facts'
@@ -611,4 +612,42 @@ export const bookingEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('booking_events_booking_idx').on(t.bookingId, t.createdAt)],
+)
+
+export const REPORT_REQUEST_INDEX = 'client_reports_request_unique'
+export const REPORT_VERSION_INDEX = 'client_reports_version_unique'
+
+/**
+ * Отчёты клиенту. `data` — снимок: после создания он не меняется, новые данные
+ * идут новой версией. Ключа ссылки здесь нет, его считает lib/reportLink.
+ */
+export const clientReports = pgTable(
+  'client_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id),
+    /** Заказ отменили — отчёт остаётся у договора. */
+    orderId: uuid('order_id').references(() => orders.id, {
+      onDelete: 'set null',
+    }),
+    /** За что отчёт: договор или заказ и период. По нему идут версии. */
+    scope: text('scope').notNull(),
+    version: integer('version').notNull(),
+    data: jsonb('data').$type<ReportData>().notNull(),
+    /** Ключ открытой формы: повтор отправки второй отчёт не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: text('revoked_by').notNull().default(''),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex(REPORT_REQUEST_INDEX).on(t.requestKey),
+    uniqueIndex(REPORT_VERSION_INDEX).on(t.scope, t.version),
+    index('client_reports_contract_idx').on(t.contractId, t.createdAt),
+    index('client_reports_order_idx').on(t.orderId),
+  ],
 )

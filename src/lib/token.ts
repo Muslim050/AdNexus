@@ -25,7 +25,7 @@ function secret() {
   return 'dev-only-adnexus-session-secret-do-not-use'
 }
 
-const sign = (payload: string) =>
+export const sign = (payload: string) =>
   createHmac('sha256', secret()).update(payload).digest('base64url')
 
 export function encodeSession(data: Omit<SessionPayload, 'exp'>): string {

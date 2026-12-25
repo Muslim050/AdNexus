@@ -134,6 +134,13 @@
       "when": 1798216335438,
       "tag": "0018_drop_booking_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798218324679,
+      "tag": "0019_client_reports",
+      "breakpoints": true
     }
   ]
 }
