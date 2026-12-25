@@ -45,7 +45,8 @@ export function ToastProvider({ children }) {
     (type, message) => {
       const id = ++idRef.current
       setToasts((t) => [...t, { id, type, message }])
-      setTimeout(() => dismiss(id), 3600)
+      // Длинное сообщение за 3,6 с не прочитать.
+      setTimeout(() => dismiss(id), Math.max(3600, message.length * 60))
     },
     [dismiss],
   )

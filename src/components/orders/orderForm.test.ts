@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { readPositions, type OrderFormat } from '@/lib/orders'
+import { isUuid } from '@/lib/packages'
+import {
+  readPositions,
+  type OrderCatalog,
+  type OrderFormat,
+} from '@/lib/orders'
 import {
   emptyPosition,
+  newRequestKey,
   positionQuote,
   settle,
   shownSlots,
   toRequest,
   withQuantity,
   withTarget,
-  type Catalog,
   type PositionState,
 } from './orderForm'
 
@@ -36,7 +41,7 @@ const format = (id: string, over: Partial<OrderFormat>): OrderFormat => ({
 })
 const post = format(POST, {})
 const banner = format(BANNER, { kind: 'service', minQuantity: 300 })
-const catalog: Catalog = {
+const catalog: OrderCatalog = {
   formats: [post, banner],
   packages: [
     {
@@ -133,5 +138,11 @@ describe('форма заказа', () => {
     assert.ok(read.ok)
     assert.equal(read.positions[0].kind, 'package')
     assert.equal(read.positions[0].slots[0].formatId, POST)
+  })
+
+  it('ключ формы — uuid, каждый раз новый', () => {
+    const keys = Array.from({ length: 50 }, newRequestKey)
+    assert.ok(keys.every(isUuid))
+    assert.equal(new Set(keys).size, 50)
   })
 })

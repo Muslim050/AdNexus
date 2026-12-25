@@ -15,20 +15,21 @@ import {
 import { requireRole } from '@/lib/auth'
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
-import { orderCatalog, type OrderCatalog } from '@/lib/data/orderCatalog'
+import { orderCatalog } from '@/lib/data/orderCatalog'
 import { checkParties } from '@/lib/data/parties'
 import { formatDay } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { formatSum, isUniqueViolation, text, type FormState } from '@/lib/forms'
 import {
-  MAX_AMOUNT,
-  MAX_PUBLICATIONS,
-  orderRefusal,
+  amountErrors,
+  fileErrors,
+  orderTotal,
   publicationsOf,
   quote,
   readPositions,
   repeatedSlots,
+  resolveTargets,
   servicesOf,
   type OrderFormat,
   type OrderPosition,
@@ -212,6 +213,15 @@ async function placeOrder(
   }
   if (Object.keys(errors).length) return { errors }
 
+  // Итог из формы — не цена, а сверка: сотрудник назвал клиенту то, что видел.
+  const total = orderTotal(items.map((i) => i.quote))
+  if (text(fd, 'total', 32) !== total) {
+    refresh()
+    return {
+      error: `Прайс или скидка договора изменились, пока форма была открыта: теперь заказ стоит ${formatSum(total)}. Проверьте суммы и отправьте ещё раз`,
+    }
+  }
+
   try {
     await writeOrder({ ...values, requestKey, reason, user, items, placements })
   } catch (err) {
@@ -223,77 +233,6 @@ async function placeOrder(
       : { error: 'Слоты заказа только что менялись. Отправьте его ещё раз' }
   }
   return null
-}
-
-/** Находит позиции в прайсе и сверяет, что форма знала их состав. */
-function resolveTargets(positions: OrderPosition[], catalog: OrderCatalog) {
-  const errors: Errors = {}
-  const resolved = positions.flatMap((position) => {
-    const { row, kind, id, quantity } = position
-    const format = catalog.formats.find((f) => f.id === id)
-    const pkg = catalog.packages.find((p) => p.id === id)
-    const target: Target | undefined =
-      kind === 'package'
-        ? pkg && { kind, pkg }
-        : format && { kind: 'format', format }
-    const refusal = orderRefusal(target, quantity)
-    if (!target || refusal) {
-      errors[`positions.${row}.${refusal?.field ?? 'target'}`] =
-        refusal?.message ?? 'Позиция не найдена'
-      return []
-    }
-    // Даты приходят по порядку состава: сменился состав — встали бы не туда.
-    const same = (a: { formatId: string }[], b: { format: OrderFormat }[]) =>
-      a.length === b.length && a.every((x, i) => x.formatId === b[i].format.id)
-    if (
-      !same(position.slots, publicationsOf(target, quantity)) ||
-      !same(position.services, servicesOf(target, quantity))
-    ) {
-      errors[`positions.${row}.target`] =
-        'Состав изменили, пока форма была открыта — уберите позицию и добавьте её заново'
-      return []
-    }
-    return [{ position, target }]
-  })
-  const total = positions.reduce((n, p) => n + p.slots.length, 0)
-  if (total > MAX_PUBLICATIONS) {
-    errors.positions = `Выходов в заказе — ${total}, а можно не больше ${MAX_PUBLICATIONS}`
-  }
-  return Object.keys(errors).length
-    ? { ok: false as const, errors }
-    : { ok: true as const, positions: resolved }
-}
-
-function amountErrors(items: { position: OrderPosition; quote: Quote }[]) {
-  const errors: Errors = {}
-  for (const { position, quote } of items) {
-    if (quote.amount === null) {
-      errors[`positions.${position.row}.amount`] =
-        `Цена на ${formatDay(quote.date)} не задана — впишите сумму`
-    } else if (Math.max(quote.amount, quote.price ?? 0) > MAX_AMOUNT) {
-      errors[`positions.${position.row}.quantity`] = 'Слишком большая сумма'
-    }
-  }
-  return errors
-}
-
-function fileErrors(placements: Placement[], required: boolean) {
-  const errors: Errors = {}
-  const seen = new Set<string>()
-  for (const { key, file } of placements) {
-    if (!file) {
-      if (required) {
-        errors[`slots.${key}.file`] = 'Для этого рекламодателя ролик обязателен'
-      }
-      continue
-    }
-    if (seen.has(file.pathname)) {
-      errors[`slots.${key}.file`] =
-        'Этот файл уже приложен к другой публикации — загрузите его отдельно'
-    }
-    seen.add(file.pathname)
-  }
-  return errors
 }
 
 /** Занятые слоты и файлы — у каждой публикации отдельно, все сразу. */
@@ -339,6 +278,12 @@ async function takenErrors(placements: Placement[]): Promise<Errors> {
     errors[`slots.${key}.time`] ??= message
   }
   return errors
+}
+
+/** Без суммы позиция сюда не доходит; 0 вместо неё не пишем. */
+function sumOf({ amount }: Quote) {
+  if (amount === null) throw new Error('Позиция заказа без суммы')
+  return amount.toFixed(2)
 }
 
 /** Одна транзакция: занятый слот отменяет весь заказ. */
@@ -425,7 +370,7 @@ async function writeOrder({
         quantity: position.quantity,
         price: quote.price?.toFixed(2),
         discount: quote.discount.toFixed(2),
-        amount: (quote.amount ?? 0).toFixed(2),
+        amount: sumOf(quote),
         position: i,
       })),
     ),

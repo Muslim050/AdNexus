@@ -2,17 +2,22 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   MAX_PUBLICATIONS,
+  amountErrors,
   arrangeSlots,
+  fileErrors,
   fitSlots,
   orderRefusal,
+  orderTotal,
   publicationsOf,
   quote,
   readPositions,
   repeatedSlots,
+  resolveTargets,
   servicesOf,
   splitAmount,
   type OrderFormat,
   type OrderPackage,
+  type OrderPosition,
   type Target,
 } from './orders'
 
@@ -216,6 +221,23 @@ describe('quote', () => {
     assert.deepEqual([q.date, q.amount], ['2027-01-20', 20_400_000])
   })
 
+  it('серия в пакете весит как одна серия, а не по полной цене за выход', () => {
+    const target = many(
+      pack(
+        [
+          [article, 1],
+          [series, 1],
+        ],
+        { prices: at(18_000_000) },
+      ),
+    )
+    const dates = Array(11).fill('2027-01-05')
+    const { shares } = quote(target, 1, dates, [], 0)
+    assert.equal(shares[0], 10_800_000)
+    assert.equal(shares[1], 720_000)
+    assert.equal(sum(shares), 18_000_000)
+  })
+
   it('отдельный пост: 11 000 000 минус скидка договора', () => {
     const q = quote(one(post), 1, ['2027-01-05'], [], 10)
     assert.deepEqual(
@@ -260,6 +282,8 @@ describe('quote', () => {
     const q = quote(start, 1, dates, [], 0, 15_000_000)
     assert.equal(q.price, 20_400_000)
     assert.deepEqual(q.shares, [15_000_000, 0])
+    // Скидку из вписанной суммы не вычитали — в снимок она не идёт.
+    assert.equal(quote(one(post), 1, ['2027-01-05'], [], 10, 500).discount, 0)
     assert.equal(quote(start, 1, dates, [], 0, 0).amount, 0)
   })
 
@@ -481,5 +505,134 @@ describe('readPositions', () => {
     const slot = { key: 7, formatId: id, date: '2027-01-05', time: '10:00' }
     const read = readPositions(raw({ slots: [slot, slot] }))
     assert.ok(!read.ok && read.errors.positions)
+  })
+})
+
+describe('проверки заказа на сервере', () => {
+  const catalog = {
+    formats: [article, post, teaser, series, banner],
+    packages: [start.kind === 'package' ? start.pkg : pack([])],
+  }
+  const position = (over: Partial<OrderPosition> = {}): OrderPosition => ({
+    row: 3,
+    kind: 'package',
+    id: 'pack',
+    quantity: 1,
+    amount: null,
+    slots: ['article', 'teaser'].map((formatId, key) => ({
+      key,
+      formatId,
+      date: '2027-01-12',
+      time: '10:00',
+    })),
+    services: [],
+    ...over,
+  })
+  const slots = (formatId: string, count: number, from = 0) =>
+    Array.from({ length: count }, (_, i) => ({
+      key: from + i,
+      formatId,
+      date: '2027-01-12',
+      time: '10:00',
+    }))
+  const errors = (...positions: OrderPosition[]) => {
+    const found = resolveTargets(positions, catalog)
+    return found.ok ? [] : Object.keys(found.errors)
+  }
+
+  it('состав совпал с прайсом — позиция найдена', () => {
+    assert.deepEqual(errors(position()), [])
+  })
+
+  it('состав пакета сменился: даты встали бы не туда — отказ', () => {
+    const [a, b] = position().slots
+    for (const wrong of [[a], [b, a], [a, b, { ...a, key: 9 }]]) {
+      assert.deepEqual(errors(position({ slots: wrong })), [
+        'positions.3.target',
+      ])
+    }
+  })
+
+  it('ни услуга без срока, ни лишний срок не проходят', () => {
+    const service = { kind: 'format' as const, id: 'banner', quantity: 300 }
+    const due = { key: 1, formatId: 'banner', due: '2027-01-20' }
+    assert.deepEqual(errors(position({ ...service, slots: [] })), [
+      'positions.3.target',
+    ])
+    assert.deepEqual(
+      errors(position({ ...service, slots: [], services: [due] })),
+      [],
+    )
+    assert.deepEqual(errors(position({ services: [due] })), [
+      'positions.3.target',
+    ])
+  })
+
+  it('чужой id, «только в пакете» и меньше минимума — отказ', () => {
+    assert.deepEqual(errors(position({ id: 'нет' })), ['positions.3.target'])
+    assert.deepEqual(
+      errors(position({ kind: 'format', id: 'teaser', slots: [] })),
+      ['positions.3.target'],
+    )
+    assert.deepEqual(
+      errors(position({ kind: 'format', id: 'banner', quantity: 299 })),
+      ['positions.3.quantity'],
+    )
+  })
+
+  it('больше 100 выходов на весь заказ — отказ, даже если каждая позиция в пределе', () => {
+    const posts = (row: number, quantity: number) =>
+      position({
+        row,
+        kind: 'format',
+        id: 'post',
+        quantity,
+        slots: slots('post', quantity, row * 1000),
+      })
+    assert.deepEqual(errors(posts(1, 60), posts(2, 40)), [])
+    assert.deepEqual(errors(posts(1, 60), posts(2, 41)), ['positions'])
+  })
+
+  it('позиция без суммы — ошибка, а не 0 сум; вписанный 0 проходит', () => {
+    const q = (date: string, manual: number | null = null) => [
+      {
+        position: position(),
+        quote: quote(start, 1, [date, date], [], 0, manual),
+      },
+    ]
+    assert.deepEqual(Object.keys(amountErrors(q('2026-12-31'))), [
+      'positions.3.amount',
+    ])
+    assert.deepEqual(amountErrors(q('2026-12-31', 0)), {})
+    assert.deepEqual(amountErrors(q('2027-01-12')), {})
+  })
+
+  it('обязательный ролик — у каждой публикации, один файл — один раз', () => {
+    const file = (pathname: string) => ({
+      name: 'a',
+      pathname,
+      size: 1,
+      contentType: '',
+      addedAt: '',
+    })
+    const files = [
+      { key: 1, file: file('bookings/a') },
+      { key: 2, file: null },
+      { key: 3, file: file('bookings/a') },
+    ]
+    assert.deepEqual(Object.keys(fileErrors(files, true)), [
+      'slots.2.file',
+      'slots.3.file',
+    ])
+    assert.deepEqual(Object.keys(fileErrors(files, false)), ['slots.3.file'])
+  })
+
+  it('итог: сумма позиций, а без одной из них сверять нечего', () => {
+    const day = ['2027-01-12', '2027-01-13']
+    const q = quote(start, 1, day, [], 10)
+    const p = quote(one(post), 1, ['2027-01-05'], [], 10)
+    assert.equal(orderTotal([q, p]), '30300000.00')
+    assert.equal(orderTotal([q, null]), '')
+    assert.equal(orderTotal([quote(start, 1, ['', ''], [], 0)]), '')
   })
 })

@@ -6,8 +6,7 @@ import {
   publicationsOf,
   quote,
   servicesOf,
-  type OrderFormat,
-  type OrderPackage,
+  type OrderCatalog,
   type Quote,
   type Target,
 } from '@/lib/orders'
@@ -16,11 +15,6 @@ import {
   Состояние позиции в форме заказа. Даты хранятся у самих публикаций, а не
   по номеру: при смене количества и пакета они остаются у своего формата.
 */
-
-export interface Catalog {
-  formats: OrderFormat[]
-  packages: OrderPackage[]
-}
 
 export interface SlotState {
   key: number
@@ -49,7 +43,7 @@ export const emptyPosition = (row: number): PositionState => ({
   services: [],
 })
 
-export function findTarget(value: string, catalog: Catalog) {
+export function findTarget(value: string, catalog: OrderCatalog) {
   const [kind, id] = value.split(':')
   if (kind === 'package') {
     const pkg = catalog.packages.find((p) => p.id === id)
@@ -58,6 +52,15 @@ export function findTarget(value: string, catalog: Catalog) {
   const format = catalog.formats.find((f) => f.id === id)
   return format && ({ kind: 'format', format } satisfies Target)
 }
+
+/** Как `crypto.randomUUID`, но и без https: стенд открывают с телефона по IP. */
+export const newRequestKey = () =>
+  '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
+    (
+      Number(c) ^
+      (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))
+    ).toString(16),
+  )
 
 /** Сколько выходов у позиции; null — количество ещё не дописали. */
 function slotCount(position: PositionState, target: Target | undefined) {
@@ -68,7 +71,7 @@ function slotCount(position: PositionState, target: Target | undefined) {
 }
 
 /** Публикации, которые видно и которые уйдут на сервер. */
-export function shownSlots(position: PositionState, catalog: Catalog) {
+export function shownSlots(position: PositionState, catalog: OrderCatalog) {
   const count = slotCount(position, findTarget(position.target, catalog))
   return count === null ? position.slots : position.slots.slice(0, count)
 }
@@ -80,7 +83,7 @@ export function shownSlots(position: PositionState, catalog: Catalog) {
 export function withQuantity(
   position: PositionState,
   quantity: string,
-  catalog: Catalog,
+  catalog: OrderCatalog,
   newKey: () => number,
 ): PositionState {
   const next = { ...position, quantity }
@@ -89,7 +92,13 @@ export function withQuantity(
   const slots = fitSlots(
     position.slots,
     publicationsOf(target, Number(quantity)).map((p) => p.format.id),
-    (formatId) => ({ key: newKey(), formatId, date: '', time: '10:00' }),
+    (formatId) => ({
+      key: newKey(),
+      formatId,
+      date: '',
+      time: '10:00',
+      file: null,
+    }),
   )
   const kept = new Set(slots.map((s) => s.key))
   return {
@@ -101,14 +110,14 @@ export function withQuantity(
 /** Количество введено — лишние даты уходят насовсем. */
 export const settle = (
   position: PositionState,
-  catalog: Catalog,
+  catalog: OrderCatalog,
 ): PositionState => ({ ...position, slots: shownSlots(position, catalog) })
 
 /** Другая позиция прайса: количество, сумма и чужие даты сбрасываются. */
 export function withTarget(
   position: PositionState,
   value: string,
-  catalog: Catalog,
+  catalog: OrderCatalog,
   newKey: () => number,
 ): PositionState {
   if (value === position.target) return position
@@ -132,7 +141,7 @@ export function withTarget(
 
 export function positionQuote(
   position: PositionState,
-  catalog: Catalog,
+  catalog: OrderCatalog,
   discount: number,
 ): Quote | null {
   const target = findTarget(position.target, catalog)
@@ -150,7 +159,7 @@ export function positionQuote(
 }
 
 /** Позиция, как её ждёт `readPositions`. */
-export function toRequest(position: PositionState, catalog: Catalog) {
+export function toRequest(position: PositionState, catalog: OrderCatalog) {
   const [kind, id = ''] = position.target.split(':')
   return {
     row: position.row,

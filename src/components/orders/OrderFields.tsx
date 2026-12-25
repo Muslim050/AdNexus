@@ -16,16 +16,13 @@ import { formatPeriod } from '@/lib/dates'
 import { bookingRule } from '@/lib/deadline'
 import { plannedAt } from '@/lib/facts'
 import { formatPercent, solidSum, type FormState } from '@/lib/forms'
-import {
-  MAX_POSITIONS,
-  type OrderFormat,
-  type OrderPackage,
-} from '@/lib/orders'
+import { MAX_POSITIONS, orderTotal, type OrderCatalog } from '@/lib/orders'
 import { ROLE_INFO } from '@/lib/roles'
 import { useNow } from '@/lib/useNow'
 import { OrderPositionRow } from './OrderPositionRow'
 import {
   emptyPosition,
+  newRequestKey,
   positionQuote,
   shownSlots,
   toRequest,
@@ -34,7 +31,7 @@ import {
 
 export interface OrderFieldsProps {
   state: FormState
-  catalog: { formats: OrderFormat[]; packages: OrderPackage[] }
+  catalog: OrderCatalog
   managers: ManagerChoice[]
   advertisers: AdvertiserChoice[]
   contracts: ContractChoice[]
@@ -51,10 +48,12 @@ export function OrderFields({
   currentUserId,
 }: OrderFieldsProps) {
   // Один на открытую форму: по нему сервер узнаёт повтор отправки.
-  const [requestKey] = useState(() => crypto.randomUUID())
+  const [requestKey] = useState(newRequestKey)
   const [advertiserId, setAdvertiserId] = useState('')
   const [contractId, setContractId] = useState('')
   const [campaignName, setCampaignName] = useState('')
+  // Поле причины то есть, то нет — смотря по датам: текст держим здесь.
+  const [reason, setReason] = useState('')
   const [positions, setPositions] = useState<PositionState[]>(() => [
     emptyPosition(0),
   ])
@@ -140,6 +139,8 @@ export function OrderFields({
   return (
     <>
       <input type="hidden" name="requestKey" value={requestKey} />
+      {/* Сервер считает сам и сверяет: не разошлось ли с тем, что видно. */}
+      <input type="hidden" name="total" value={orderTotal(quotes)} />
       <input
         type="hidden"
         name="positions"
@@ -253,6 +254,7 @@ export function OrderFields({
                 errors={errors}
                 now={clock}
                 fileRequired={!!brand?.creativeRequired}
+                brandId={advertiserId}
                 newKey={newKey}
                 onChange={change}
                 onRemove={() => remove(position.row)}
@@ -284,7 +286,13 @@ export function OrderFields({
           hint="Одна на заказ: останется в истории каждой поздней публикации. Рекламодатель её не видит."
           error={errors?.reason}
         >
-          <Textarea name="reason" rows={2} maxLength={500} />
+          <Textarea
+            name="reason"
+            rows={2}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
         </Field>
       )}
 

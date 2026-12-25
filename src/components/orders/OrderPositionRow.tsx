@@ -19,6 +19,7 @@ import {
   publicationsOf,
   servicesOf,
   type ArrangeMode,
+  type OrderCatalog,
   type Quote,
   type Target,
 } from '@/lib/orders'
@@ -29,7 +30,6 @@ import {
   shownSlots,
   withQuantity,
   withTarget,
-  type Catalog,
   type PositionState,
   type SlotState,
 } from './orderForm'
@@ -40,11 +40,13 @@ interface Props {
   quote: Quote | null
   /** У договора есть скидка — у пакета напомним, что она не действует. */
   hasDiscount: boolean
-  catalog: Catalog
+  catalog: OrderCatalog
   errors: FormState['errors']
   /** Сейчас по Ташкенту; null — на сервере. */
   now: Date | null
   fileRequired: boolean
+  /** Сменился — ролики загружают заново. */
+  brandId: string
   newKey: () => number
   onChange: (next: PositionState) => void
   onRemove: () => void
@@ -62,6 +64,7 @@ export function OrderPositionRow({
   errors,
   now,
   fileRequired,
+  brandId,
   newKey,
   onChange,
   onRemove,
@@ -172,8 +175,10 @@ export function OrderPositionRow({
             />
           )}
           <ul className="divide-y divide-line border-y border-line">
-            {slots.map((slot, i) => (
+            {/* Лишние, пока вводят количество, прячем: у них свои ролики. */}
+            {position.slots.map((slot, i) => (
               <Publication
+                hidden={i >= slots.length}
                 key={slot.key}
                 index={i}
                 slot={slot}
@@ -185,6 +190,7 @@ export function OrderPositionRow({
                 errors={errors}
                 now={now}
                 fileRequired={fileRequired}
+                brandId={brandId}
                 onChange={(patch) => changeSlot(slot.key, patch)}
               />
             ))}
@@ -319,6 +325,7 @@ const isSeries = (target: Target) =>
   target.kind === 'format' && target.format.slotsPerUnit > 1
 
 function Publication({
+  hidden,
   index,
   slot,
   name,
@@ -326,8 +333,10 @@ function Publication({
   errors,
   now,
   fileRequired,
+  brandId,
   onChange,
 }: {
+  hidden: boolean
   index: number
   slot: SlotState
   name: string
@@ -335,6 +344,7 @@ function Publication({
   errors: FormState['errors']
   now: Date | null
   fileRequired: boolean
+  brandId: string
   onChange: (patch: Partial<SlotState>) => void
 }) {
   const errorOf = (field: string) => errors?.[`slots.${slot.key}.${field}`]
@@ -344,6 +354,7 @@ function Publication({
       : 'open'
   return (
     <li
+      hidden={hidden}
       role="group"
       aria-label={`Публикация ${index + 1}: ${name}`}
       className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-3 gap-y-2 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-x-4"
@@ -378,7 +389,8 @@ function Publication({
           onChange={(time) => onChange({ time })}
         />
       </Field>
-      {fileRequired && (
+      {/* По ошибке — тоже: ролик могли сделать обязательным только что. */}
+      {(fileRequired || errorOf('file')) && (
         <Field
           group
           label="Рекламный ролик"
@@ -386,7 +398,12 @@ function Publication({
           error={errorOf('file')}
           className="col-span-full"
         >
-          <FileDrop name={`file-${slot.key}`} folder="bookings" />
+          <FileDrop
+            // Ролик загружали для прежнего рекламодателя — начинаем заново.
+            key={brandId}
+            name={`file-${slot.key}`}
+            folder="bookings"
+          />
         </Field>
       )}
     </li>
@@ -464,7 +481,7 @@ function Arrange({
 }
 
 /** Пакеты, затем форматы и услуги — то, что продаётся само по себе. */
-const targetOptions = ({ formats, packages }: Catalog) => [
+const targetOptions = ({ formats, packages }: OrderCatalog) => [
   ...packages
     .filter((p) => p.isActive)
     .map((p) => ({

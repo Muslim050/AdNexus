@@ -1,3 +1,5 @@
+import { formatDay } from './dates'
+import type { AttachedFile } from './files'
 import type { FormatKind } from './formats'
 import { basePrice, priceOn, toCents, type PriceRow } from './pricing'
 import { isUuid } from './packages'
@@ -27,6 +29,12 @@ export interface OrderPackage {
   isActive: boolean
   prices: PriceRow[]
   items: { format: OrderFormat; quantity: number; note: string }[]
+}
+
+/** Прайс, из которого собирают заказ: общий для формы и сервера. */
+export interface OrderCatalog {
+  formats: OrderFormat[]
+  packages: OrderPackage[]
 }
 
 /** Что стоит в позиции заказа. */
@@ -71,7 +79,8 @@ export function publicationsOf(target: Target, quantity: number) {
       note: line.note,
     })),
   )
-  return Array.from({ length: quantity }, () => once).flat()
+  // У услуги количество бывает в сотни тысяч, а выходов нет.
+  return once.length ? Array.from({ length: quantity }, () => once).flat() : []
 }
 
 /** Услуги позиции: одна строка на услугу, со сроком вместо слота. */
@@ -139,7 +148,7 @@ export interface Quote {
   date: string | null
   /** Стоимость позиции по прайсу до скидки; null — цена не задана. */
   price: number | null
-  /** Какая скидка вычтена, %. */
+  /** Какая скидка вычтена, %. Из вписанной суммы её не вычитают. */
   discount: number
   /** Итог: вписанная сумма или расчёт. null — считать не из чего. */
   amount: number | null
@@ -172,7 +181,9 @@ export function quote(
   const date = earliest(dates.length ? dates : dues)
   const { price, weights } = priced(target, quantity, dates, date)
   const off =
-    target.kind === 'package' ? 0 : Math.min(Math.max(discount, 0), 100)
+    target.kind === 'package' || manual !== null
+      ? 0
+      : Math.min(Math.max(discount, 0), 100)
   const amount =
     manual ?? (price === null ? null : toCents(price * (1 - off / 100)))
   return {
@@ -195,7 +206,8 @@ function priced(
     return {
       price: unit ? toCents(unit * quantity) : null,
       weights: publicationsOf(target, quantity).map((p) =>
-        date ? (basePrice(p.format, date) ?? 0) : 0,
+        // Цена серии — за все её выходы: на один приходится часть.
+        date ? (basePrice(p.format, date) ?? 0) / p.format.slotsPerUnit : 0,
       ),
     }
   }
@@ -386,3 +398,94 @@ export function readPositions(raw: string): ReadPositions {
     ? { ok: false, errors }
     : { ok: true, positions }
 }
+
+/* ------------------------------ проверки заказа ------------------------------ */
+
+type Errors = Record<string, string>
+
+/** Находит позиции в прайсе и сверяет, что форма знала их состав. */
+export function resolveTargets(
+  positions: OrderPosition[],
+  catalog: OrderCatalog,
+) {
+  const errors: Errors = {}
+  const resolved = positions.flatMap((position) => {
+    const { row, kind, id, quantity } = position
+    const format = catalog.formats.find((f) => f.id === id)
+    const pkg = catalog.packages.find((p) => p.id === id)
+    const target: Target | undefined =
+      kind === 'package'
+        ? pkg && { kind, pkg }
+        : format && { kind: 'format', format }
+    const refusal = orderRefusal(target, quantity)
+    if (!target || refusal) {
+      errors[`positions.${row}.${refusal?.field ?? 'target'}`] =
+        refusal?.message ?? 'Позиция не найдена'
+      return []
+    }
+    // Даты приходят по порядку состава: сменился состав — встали бы не туда.
+    const same = (a: { formatId: string }[], b: { format: OrderFormat }[]) =>
+      a.length === b.length && a.every((x, i) => x.formatId === b[i].format.id)
+    if (
+      !same(position.slots, publicationsOf(target, quantity)) ||
+      !same(position.services, servicesOf(target, quantity))
+    ) {
+      errors[`positions.${row}.target`] =
+        'Состав изменили, пока форма была открыта — уберите позицию и добавьте её заново'
+      return []
+    }
+    return [{ position, target }]
+  })
+  const total = positions.reduce((n, p) => n + p.slots.length, 0)
+  if (total > MAX_PUBLICATIONS) {
+    errors.positions = `Выходов в заказе — ${total}, а можно не больше ${MAX_PUBLICATIONS}`
+  }
+  return Object.keys(errors).length
+    ? { ok: false as const, errors }
+    : { ok: true as const, positions: resolved }
+}
+
+/** Позиция без суммы заказ не проходит: иначе записалось бы 0 сум. */
+export function amountErrors(
+  items: { position: OrderPosition; quote: Quote }[],
+) {
+  const errors: Errors = {}
+  for (const { position, quote } of items) {
+    if (quote.amount === null) {
+      errors[`positions.${position.row}.amount`] =
+        `Цена на ${formatDay(quote.date)} не задана — впишите сумму`
+    } else if (Math.max(quote.amount, quote.price ?? 0) > MAX_AMOUNT) {
+      errors[`positions.${position.row}.quantity`] = 'Слишком большая сумма'
+    }
+  }
+  return errors
+}
+
+/** Файлы публикаций: обязательный — у каждой, один файл — один раз. */
+export function fileErrors(
+  placements: { key: number; file: AttachedFile | null }[],
+  required: boolean,
+) {
+  const errors: Errors = {}
+  const seen = new Set<string>()
+  for (const { key, file } of placements) {
+    if (!file) {
+      if (required) {
+        errors[`slots.${key}.file`] = 'Для этого рекламодателя ролик обязателен'
+      }
+      continue
+    }
+    if (seen.has(file.pathname)) {
+      errors[`slots.${key}.file`] =
+        'Этот файл уже приложен к другой публикации — загрузите его отдельно'
+    }
+    seen.add(file.pathname)
+  }
+  return errors
+}
+
+/** Итог заказа — строкой, как его сверяют форма и сервер. */
+export const orderTotal = (quotes: (Quote | null)[]) =>
+  quotes.every((q) => q !== null && q.amount !== null)
+    ? quotes.reduce((sum, q) => sum + (q?.amount ?? 0), 0).toFixed(2)
+    : ''
