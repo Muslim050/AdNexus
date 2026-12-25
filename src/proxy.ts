@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { HOME } from '@/lib/routes'
 import { SESSION_COOKIE, decodeSession } from '@/lib/token'
 
+const PUBLIC = /^\/(api\/)?report\/[^/]+\/[^/]+(\/\d+)?$/
+
 /**
  * Оптимистичная проверка до рендера: без валидной cookie — на вход,
  * с cookie на странице входа — в кабинет. Это не авторизация: роли и
@@ -20,6 +22,10 @@ export function proxy(request: NextRequest) {
   ) {
     return NextResponse.next()
   }
+
+  // Отчёт клиент открывает без входа: доступ даёт ключ в адресе, его сверяют
+  // страница и выдача скриншотов.
+  if (PUBLIC.test(pathname)) return NextResponse.next()
 
   const session = decodeSession(request.cookies.get(SESSION_COOKIE)?.value)
   const onLogin = pathname === '/login'

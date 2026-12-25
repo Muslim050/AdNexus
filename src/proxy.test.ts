@@ -29,6 +29,25 @@ describe('proxy', () => {
     assert.equal(target('/login'), null)
   })
 
+  it('без сессии открыт только отчёт клиенту и его скриншоты', () => {
+    for (const open of ['/report/a/b', '/api/report/a/b/0']) {
+      assert.equal(target(open), null)
+      assert.equal(target(open, { headers: { cookie } }), null)
+    }
+    for (const closed of [
+      '/report',
+      '/report/a',
+      '/report/a/b/c',
+      '/reports/a/b',
+      '/api/report/a/b/0/1',
+      '/api/files/report/a/b',
+      '/orders/report/a/b',
+      '/api/files',
+    ]) {
+      assert.equal(target(closed), '/login', closed)
+    }
+  })
+
   it('с сессией вход ведёт в кабинет', () => {
     assert.equal(target('/calendar', { headers: { cookie } }), null)
     assert.equal(target('/login', { headers: { cookie } }), '/calendar')

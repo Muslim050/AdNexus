@@ -11,10 +11,11 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import { isInReport } from '@/lib/data/clientReports'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking } from '@/lib/data/materials'
 import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
-import { parseAttachedFile } from '@/lib/files'
+import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
   isForeignKeyViolation,
@@ -51,6 +52,11 @@ function linkField(fd: FormData): string | false {
   } catch {
     return false
   }
+}
+
+/** Скриншот из отчёта клиенту оставляем: снимок не меняется. */
+async function dropScreenshot(file: AttachedFile | null) {
+  if (file && !(await isInReport(file.pathname))) await dropFile(file)
 }
 
 /**
@@ -147,7 +153,9 @@ export async function saveFact(
   }
 
   const old = booking.fact?.screenshot
-  if (old && old.pathname !== values.screenshot?.pathname) await dropFile(old)
+  if (old && old.pathname !== values.screenshot?.pathname) {
+    await dropScreenshot(old)
+  }
 
   const { verdict, notes } = checkFact(booking, { ...values, ...saved })
   if (verdict === 'matched') {
@@ -173,7 +181,7 @@ export async function deleteFact(bookingId: string): Promise<FormState> {
     .where(eq(bookingFacts.bookingId, bookingId))
     .returning({ screenshot: bookingFacts.screenshot })
   if (!removed.length) return { error: 'Факт уже удалён' }
-  await dropFile(removed[0].screenshot)
+  await dropScreenshot(removed[0].screenshot)
   refresh()
   return { ok: true, message: 'Факт удалён' }
 }

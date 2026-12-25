@@ -1,0 +1,285 @@
+import type { ReactNode } from 'react'
+import { Logo } from '@/components/Logo'
+import { Badge } from '@/components/ui/Badge'
+import {
+  CLIENT_STATUS,
+  reportSubject,
+  type ReportData,
+  type ReportPublication,
+} from '@/lib/clientReport'
+import { formatDay, formatMoment, formatPeriod } from '@/lib/dates'
+import { formatSum } from '@/lib/forms'
+import { PrintButton } from './PrintButton'
+
+const num = (n: number) => n.toLocaleString('ru-RU')
+
+/** Страница отчёта для клиента; она же уходит в PDF через печать. */
+export function ClientReport({
+  data: d,
+  version,
+  filesHref,
+}: {
+  data: ReportData
+  version: number
+  /** Адрес скриншотов; дальше — номер публикации. */
+  filesHref: string
+}) {
+  const t = d.totals
+  const left = [
+    t.waiting > 0 && `публикаций впереди или без подтверждения: ${t.waiting}`,
+    t.noImpressions > 0 && `ждём показы: ${t.noImpressions}`,
+    d.services.length > t.servicesDone &&
+      `услуг в работе: ${d.services.length - t.servicesDone}`,
+  ].filter(Boolean)
+
+  return (
+    <main className="min-h-dvh bg-paper px-4 py-6 [print-color-adjust:exact] sm:py-10 print:bg-white print:p-0">
+      <div className="mx-auto max-w-[900px] space-y-6 print:max-w-none">
+        <header className="space-y-5 border border-line bg-surface p-5 sm:p-7 print:border-0 print:p-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Logo size={36} />
+            <PrintButton />
+          </div>
+          <div>
+            <p className="eyebrow text-ink-muted">Отчёт о размещениях</p>
+            <h1 className="mt-1 font-display text-2xl font-bold text-ink [overflow-wrap:anywhere] sm:text-3xl">
+              {d.advertiser}
+            </h1>
+            <p className="mt-2">
+              <Badge tone={d.final ? 'success' : 'info'}>
+                {d.final ? 'Итоговый' : 'Промежуточный'}
+              </Badge>
+            </p>
+          </div>
+          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <Fact label="Основание">
+              {reportSubject(d)}
+              {d.order !== null && `, договор № ${d.contract}`}
+            </Fact>
+            {d.campaign && <Fact label="Кампания">{d.campaign}</Fact>}
+            {(d.from || d.to) && (
+              <Fact label="Период">{formatPeriod(d.from, d.to)}</Fact>
+            )}
+            <Fact label="Данные на">
+              {formatMoment(d.takenAt)} по Ташкенту, версия {version}
+            </Fact>
+          </dl>
+          {d.note && (
+            <p className="whitespace-pre-line border-l-2 border-indigo-500 pl-3 text-sm text-ink-soft [overflow-wrap:anywhere]">
+              {d.note}
+            </p>
+          )}
+        </header>
+
+        <section className="grid break-inside-avoid gap-2 sm:grid-cols-3 sm:gap-4">
+          {d.publications.length > 0 && (
+            <Total
+              label="Публикации вышли"
+              value={`${t.released} из ${d.publications.length}`}
+              note={t.missed > 0 ? `не вышло: ${t.missed}` : ''}
+            />
+          )}
+          {(t.planImpressions > 0 || t.impressions > 0) && (
+            <Total
+              label="Показы"
+              value={num(t.impressions)}
+              note={[
+                t.planImpressions > 0 && `по плану ${num(t.planImpressions)}`,
+                t.noImpressions > 0 && `нет данных у ${t.noImpressions}`,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            />
+          )}
+          {d.services.length > 0 && (
+            <Total
+              label="Услуги выполнены"
+              value={`${t.servicesDone} из ${d.services.length}`}
+            />
+          )}
+          {d.money && (
+            <>
+              <Total label="Стоимость" value={formatSum(d.money.total)} />
+              <Total label="Оплачено" value={formatSum(d.money.paid)} />
+              <Total
+                label="Осталось оплатить"
+                value={formatSum(d.money.left)}
+              />
+            </>
+          )}
+        </section>
+        {left.length > 0 && (
+          <p className="text-sm text-ink-soft">
+            Отчёт промежуточный: {left.join('; ')}.
+          </p>
+        )}
+
+        {d.publications.length > 0 && (
+          <Section title="Публикации">
+            {d.publications.map((p, i) => (
+              <Publication
+                key={i}
+                p={p}
+                shot={p.screenshot && `${filesHref}/${i}`}
+                campaign={p.campaign === d.campaign ? '' : p.campaign}
+              />
+            ))}
+          </Section>
+        )}
+
+        {d.services.length > 0 && (
+          <Section title="Услуги">
+            {d.services.map((s, i) => (
+              <li
+                key={i}
+                className="flex break-inside-avoid flex-wrap items-start justify-between gap-x-6 gap-y-2 p-4"
+              >
+                <div className="min-w-0 text-sm">
+                  <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">
+                    {s.name}
+                  </h3>
+                  <p className="mt-1 text-ink-soft">
+                    {num(s.quantity)} {s.unit || 'шт.'} · срок{' '}
+                    {formatDay(s.dueDate)}
+                    {s.pack && ` · пакет «${s.pack}»`}
+                  </p>
+                  {s.amount !== undefined && (
+                    <p className="mt-1 text-ink-soft">
+                      {s.amount === null
+                        ? 'Входит в цену пакета'
+                        : `Стоимость ${formatSum(s.amount)}`}
+                    </p>
+                  )}
+                </div>
+                <Badge tone={s.done ? 'success' : 'muted'}>
+                  {s.done ? 'Выполнена' : 'В работе'}
+                </Badge>
+              </li>
+            ))}
+          </Section>
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Publication({
+  p,
+  shot,
+  campaign,
+}: {
+  p: ReportPublication
+  shot: string | null
+  campaign: string
+}) {
+  const status = CLIENT_STATUS[p.status]
+  const short =
+    p.impressions === null ? 0 : Math.max(0, p.planImpressions - p.impressions)
+  return (
+    <li className="break-inside-avoid p-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between">
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">
+              {p.name}
+            </h3>
+            <Badge tone={status.tone}>{status.label}</Badge>
+          </div>
+          {campaign && (
+            <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">
+              {campaign}
+            </p>
+          )}
+          <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+            <Fact label="План">
+              {formatDay(p.date)}, {p.time}
+            </Fact>
+            {p.publishedAt && (
+              <Fact label="Вышла">{formatMoment(p.publishedAt)}</Fact>
+            )}
+            {p.status === 'released' &&
+              (p.planImpressions > 0 || p.impressions !== null) && (
+                <Fact label="Показы">
+                  {p.impressions === null ? 'нет данных' : num(p.impressions)}
+                  {p.planImpressions > 0 && ` из ${num(p.planImpressions)}`}
+                  {short > 0 && `, не хватает ${num(short)}`}
+                </Fact>
+              )}
+            {p.amount !== undefined && (
+              <Fact label="Стоимость">{formatSum(p.amount)}</Fact>
+            )}
+          </dl>
+          {p.link && (
+            <a
+              href={p.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-block text-indigo-700 underline underline-offset-2 [overflow-wrap:anywhere] focus-ring"
+            >
+              {p.link}
+            </a>
+          )}
+        </div>
+        {shot && (
+          <a
+            href={shot}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 self-start focus-ring"
+          >
+            {/* Файл отдаёт наш адрес с ключом: оптимизатор картинок его не
+                прочтёт. Загружаем сразу, иначе в PDF останутся пустые места. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={shot}
+              alt={`Скриншот публикации «${p.name}» от ${formatDay(p.date)}`}
+              className="max-h-64 max-w-full border border-line object-contain sm:max-w-56"
+            />
+          </a>
+        )}
+      </div>
+    </li>
+  )
+}
+
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="min-w-0">
+    <dt className="text-xs text-ink-muted">{label}</dt>
+    <dd className="text-ink [overflow-wrap:anywhere]">{children}</dd>
+  </div>
+)
+
+const Total = ({
+  label,
+  value,
+  note,
+}: {
+  label: string
+  value: string
+  note?: string
+}) => (
+  <div className="border border-line bg-surface px-4 py-3">
+    <p className="text-xs text-ink-muted">{label}</p>
+    <p className="mt-0.5 font-display text-lg font-bold text-ink tnum">
+      {value}
+    </p>
+    {note && <p className="mt-0.5 text-xs text-ink-muted">{note}</p>}
+  </div>
+)
+
+const Section = ({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) => (
+  <section>
+    <h2 className="mb-3 break-after-avoid font-display text-lg font-bold text-ink">
+      {title}
+    </h2>
+    <ul className="divide-y divide-line border border-line bg-surface">
+      {children}
+    </ul>
+  </section>
+)
