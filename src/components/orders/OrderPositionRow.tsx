@@ -351,6 +351,10 @@ function Publication({
   onChange: (patch: Partial<SlotState>) => void
 }) {
   const errorOf = (field: string) => errors?.[`slots.${slot.key}.${field}`]
+  // Ролик могли сделать обязательным, пока форма открыта: поле, показанное по
+  // ошибке, остаётся и после следующей — в нём уже загруженный файл.
+  const [askedBrand, setAskedBrand] = useState<string | null>(null)
+  if (errorOf('file') && askedBrand !== brandId) setAskedBrand(brandId)
   const window =
     now && slot.date
       ? bookingRule({ slot, previous: null, staff: true, now }).window
@@ -392,8 +396,7 @@ function Publication({
           onChange={(time) => onChange({ time })}
         />
       </Field>
-      {/* По ошибке — тоже: ролик могли сделать обязательным только что. */}
-      {(fileRequired || errorOf('file')) && (
+      {(fileRequired || askedBrand === brandId) && (
         <Field
           group
           label="Рекламный ролик"

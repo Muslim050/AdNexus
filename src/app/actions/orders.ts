@@ -211,12 +211,7 @@ async function placeOrder(
     errors.reason =
       'В заказе есть публикации после дедлайна или задним числом — напишите почему'
   }
-  if (Object.keys(errors).length) {
-    // Ролик могли сделать обязательным, пока форма открыта: без свежего
-    // признака поле исчезло бы со следующей ошибкой вместе с файлом.
-    if (parties.creativeRequired) refresh()
-    return { errors }
-  }
+  if (Object.keys(errors).length) return { errors }
 
   const stale = totalRefusal(
     text(fd, 'total', 32),

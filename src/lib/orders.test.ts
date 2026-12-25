@@ -611,6 +611,13 @@ describe('проверки заказа на сервере', () => {
     assert.deepEqual(Object.keys(amountErrors(q('2027-01-12', 1e13 + 1))), [
       'positions.3.quantity',
     ])
+    // Своя сумма мала, а цена позиции в колонку не помещается — тоже отказ.
+    const huge = quote(one(post), 1e6, Array(1e6).fill('2027-01-05'), [], 0, 1)
+    assert.ok((huge.price ?? 0) > 1e13)
+    assert.deepEqual(
+      Object.keys(amountErrors([{ position: position(), quote: huge }])),
+      ['positions.3.quantity'],
+    )
   })
 
   it('обязательный ролик — у каждой публикации, один файл — один раз', () => {
