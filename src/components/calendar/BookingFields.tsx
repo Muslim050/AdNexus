@@ -12,21 +12,32 @@ import type { AdvertiserStatus } from '@/lib/advertisers'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import { CONTRACT_STATUS } from '@/lib/contracts'
 import { useNow } from '@/lib/useNow'
-import { formatMoment, formatPeriod } from '@/lib/dates'
+import { formatDay, formatMoment, formatPeriod } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule, deadlineAt } from '@/lib/deadline'
 import { plannedAt } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
+import { isSingleSlot, type FormatKind } from '@/lib/formats'
 import { formatPercent, formatSum, type FormState } from '@/lib/forms'
-import { suggestedAmount } from '@/lib/pricing'
+import {
+  amountChanges,
+  basePrice,
+  suggestedAmount,
+  type PriceRow,
+} from '@/lib/pricing'
 import { ROLE_INFO, type Role } from '@/lib/roles'
 
 export interface FormatChoice {
   id: string
   name: string
+  category: string
+  channel: string | null
+  kind: FormatKind
+  slotsPerUnit: number
   color: string
   isActive: boolean
   impressions: number
   pricePerImpression: string
+  prices: PriceRow[]
 }
 
 export interface ManagerChoice {
@@ -122,13 +133,12 @@ export function BookingFields({
   )
   const [formatId, setFormatId] = useState(initial?.formatId ?? presetFormatId)
   const [when, setWhen] = useState({ date, time })
-  // Сумму подставляем расчётом, пока её не ввели руками.
+  // Новой брони сумму подставляем расчётом, пока её не ввели руками. У
+  // существующей сумма уже есть: перенос её не меняет, расчёт — по кнопке.
   const [amount, setAmount] = useState(
     initial && Number(initial.amount) ? String(Number(initial.amount)) : '',
   )
-  const [amountTouched, setAmountTouched] = useState(
-    Boolean(initial && Number(initial.amount)),
-  )
+  const [amountTouched, setAmountTouched] = useState(!!initial)
 
   // Только действующие бренды с договорами: без договора слот не забронировать.
   // Отключённый остаётся в списке у брони, которая за ним стоит.
@@ -145,12 +155,33 @@ export function BookingFields({
   )
   const contract = contracts.find((c) => c.id === contractId)
   const format = formats.find((f) => f.id === formatId)
-  const suggestion = suggestedAmount(format, contract?.discount)
+  // Цена — на дату публикации; null — прайса на неё нет.
+  const base = format ? basePrice(format, when.date) : null
+  const suggestion = suggestedAmount(format, contract?.discount, when.date)
   const shownAmount = amountTouched
     ? amount
+    : suggestion === null
+      ? ''
+      : String(suggestion)
+  // Заявке рекламодателя сумму ставит сервер — показываем, какой она станет.
+  const keepsAmount =
+    !!initial &&
+    !!format &&
+    !amountChanges(
+      format,
+      { formatId: initial.formatId, contractId: initial.contractId, date },
+      { formatId, contractId, date: when.date },
+    )
+  const requestAmount = keepsAmount
+    ? Number(initial?.amount) || null
     : suggestion
-      ? String(suggestion)
-      : ''
+  // Перенесли на дату с другой ценой: сумму сотрудник меняет сам.
+  const repriced =
+    !!initial &&
+    !!format &&
+    formatId === initial.formatId &&
+    base !== null &&
+    base !== basePrice(format, date)
 
   // Предупреждения: сохранить можно, но лучше проверить. Рекламодателю
   // сервер такое не пропустит — подсказка объясняет почему заранее.
@@ -303,8 +334,12 @@ export function BookingFields({
           value={formatId}
           onChange={setFormatId}
           options={formats
-            // Отключённый формат остаётся в списке у брони, которая на нём стоит.
-            .filter((f) => f.isActive || f.id === initial?.formatId)
+            // Серию одним слотом не продать. Отключённый формат остаётся в
+            // списке у брони, которая на нём стоит.
+            .filter(
+              (f) =>
+                (f.isActive && isSingleSlot(f)) || f.id === initial?.formatId,
+            )
             .map((f) => ({ value: f.id, label: f.name, color: f.color }))}
         />
       </Field>
@@ -397,43 +432,57 @@ export function BookingFields({
 
       {/* Сумма: admin вводит или берёт расчёт; рекламодателю — расчёт. */}
       {isAdvertiser ? (
-        <div className="flex items-center justify-between border border-line bg-paper/70 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-line bg-paper/70 px-4 py-3">
           <span>
             <span className="eyebrow block text-ink-muted">Сумма</span>
             <span className="text-xs text-ink-muted">
-              Пакет формата за вычетом скидки по договору
+              {requestAmount === null
+                ? 'Сумму назначит менеджер'
+                : 'Цена на дату публикации за вычетом скидки по договору'}
             </span>
           </span>
-          <span className="font-display text-lg font-bold text-ink tnum">
-            {formatSum(suggestion)}
+          <span className="shrink-0 font-display text-lg font-bold text-ink tnum">
+            {requestAmount === null
+              ? 'Цена не задана'
+              : formatSum(requestAmount)}
           </span>
         </div>
       ) : (
         <Field
           label="Сумма, сум"
           error={errors?.amount}
+          warning={
+            repriced && amountTouched && Number(amount) !== suggestion
+              ? `На ${formatDay(when.date)} действует другая цена — по расчёту ${formatSum(suggestion)}. Сумма брони сама не изменится.`
+              : undefined
+          }
           hint={
-            format && suggestion
-              ? `По пакету: ${formatSum(format.impressions * Number(format.pricePerImpression))}${
-                  Number(contract?.discount)
-                    ? ` − ${formatPercent(contract?.discount)} = ${formatSum(suggestion)}`
-                    : ''
-                }`
-              : 'Пакет формата минус скидка по договору — подставится автоматически.'
+            !format
+              ? 'Цена формата на дату публикации минус скидка по договору — подставится автоматически.'
+              : base === null
+                ? `Цена на ${formatDay(when.date)} не задана — впишите сумму.`
+                : `Цена на ${formatDay(when.date)}: ${formatSum(base)}${
+                    Number(contract?.discount)
+                      ? ` − ${formatPercent(contract?.discount)} = ${formatSum(suggestion)}`
+                      : ''
+                  }`
           }
         >
           <div className="flex gap-2">
             <MoneyInput
               name="amount"
               value={shownAmount}
+              placeholder={
+                format && base === null ? 'Цена не задана' : undefined
+              }
               onChange={(plain) => {
                 setAmountTouched(true)
                 setAmount(plain)
               }}
             />
             {amountTouched &&
-              suggestion > 0 &&
-              Number(amount) !== suggestion && (
+              suggestion !== null &&
+              (amount === '' || Number(amount) !== suggestion) && (
                 <button
                   type="button"
                   onClick={() => {

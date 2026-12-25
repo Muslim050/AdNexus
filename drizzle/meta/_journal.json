@@ -92,6 +92,13 @@
       "when": 1798175615696,
       "tag": "0012_material_file_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798188491992,
+      "tag": "0013_price_list",
+      "breakpoints": true
     }
   ]
 }

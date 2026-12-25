@@ -98,9 +98,10 @@ export function FormatMedia({ format }: { format: FormatShowcase }) {
           )}
         </button>
       ) : (
-        <div className="relative aspect-video overflow-hidden bg-forest">
+        // Без превью — узкая полоса: в прайсе таких позиций десятки.
+        <div className="relative h-16 overflow-hidden bg-forest">
           <div
-            className="flex h-full items-center justify-center bg-hatch"
+            className="flex h-full items-end justify-end bg-hatch p-2"
             style={{ backgroundColor: `${color}1f` }}
           >
             <span className="eyebrow text-ink-muted">Нет превью</span>

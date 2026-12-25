@@ -15,6 +15,7 @@ import { createBooking, updateBooking } from '@/app/actions/bookings'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
+import { isSingleSlot } from '@/lib/formats'
 import { isEditor, type Role } from '@/lib/roles'
 import { nextHalfHour } from '@/lib/useNow'
 import { useStoredFlag } from '@/lib/useStoredFlag'
@@ -103,7 +104,7 @@ export function CalendarView({
 
   const canCreate =
     canBook &&
-    formats.some((f) => f.isActive) &&
+    formats.some((f) => f.isActive && isSingleSlot(f)) &&
     // Рекламодателю без договора бронировать не по чему.
     (role !== 'advertiser' || contracts.length > 0)
   const createHint =
@@ -128,8 +129,11 @@ export function CalendarView({
   }
 
   const visible = slots.filter((s) => !hidden.includes(s.formatId))
-  const toggle = (id: string) =>
-    setHidden((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]))
+  const toggle = (ids: string[], shown: boolean) =>
+    setHidden((h) => [
+      ...h.filter((x) => !ids.includes(x)),
+      ...(shown ? [] : ids),
+    ])
 
   return (
     <div

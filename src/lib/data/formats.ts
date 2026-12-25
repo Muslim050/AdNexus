@@ -2,38 +2,90 @@ import 'server-only'
 import { cache } from 'react'
 import { asc, count, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookings, placementFormats } from '@/db/schema'
+import { bookings, placementFormats, prices } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { ROLES, STAFF } from '@/lib/roles'
 
 export type PlacementFormat = typeof placementFormats.$inferSelect
 
+/** Цены одного формата в порядке внесения — его ждёт `priceOn`. */
+export async function formatPrices(formatId: string) {
+  await requireRole(ROLES)
+  return getDb()
+    .select({ price: prices.price, validFrom: prices.validFrom })
+    .from(prices)
+    .where(eq(prices.formatId, formatId))
+    .orderBy(asc(prices.validFrom), asc(prices.seq))
+}
+
+/** Весь прайс сразу, по форматам. */
+const priceList = cache(async () => {
+  await requireRole(ROLES)
+  const rows = await getDb()
+    .select({
+      formatId: prices.formatId,
+      price: prices.price,
+      validFrom: prices.validFrom,
+      createdBy: prices.createdBy,
+    })
+    .from(prices)
+    .orderBy(asc(prices.validFrom), asc(prices.seq))
+  const byFormat = new Map<string, Omit<(typeof rows)[number], 'formatId'>[]>()
+  for (const { formatId, ...row } of rows) {
+    byFormat.set(formatId, [...(byFormat.get(formatId) ?? []), row])
+  }
+  return byFormat
+})
+
 /** Форматы со счётчиком броней — для справочника. Один запрос на рендер. */
 export const listFormats = cache(async () => {
   await requireRole(STAFF)
-  const rows = await getDb()
-    .select({ format: placementFormats, bookings: count(bookings.id) })
-    .from(placementFormats)
-    .leftJoin(bookings, eq(bookings.formatId, placementFormats.id))
-    .groupBy(placementFormats.id)
-    .orderBy(asc(placementFormats.position), asc(placementFormats.name))
-  return rows.map((r) => ({ ...r.format, bookingsCount: r.bookings }))
+  const [rows, priced] = await Promise.all([
+    getDb()
+      .select({ format: placementFormats, bookings: count(bookings.id) })
+      .from(placementFormats)
+      .leftJoin(bookings, eq(bookings.formatId, placementFormats.id))
+      .groupBy(placementFormats.id)
+      .orderBy(asc(placementFormats.position), asc(placementFormats.name)),
+    priceList(),
+  ])
+  return rows.map((r) => ({
+    ...r.format,
+    bookingsCount: r.bookings,
+    prices: priced.get(r.format.id) ?? [],
+  }))
 })
 
-/** Форматы для календаря и формы брони. */
+/** Форматы для календаря и формы брони. Услуг здесь нет: у них нет слота. */
 export async function formatOptions() {
   await requireRole(ROLES)
-  return getDb()
-    .select({
-      id: placementFormats.id,
-      name: placementFormats.name,
-      color: placementFormats.color,
-      isActive: placementFormats.isActive,
-      impressions: placementFormats.impressions,
-      pricePerImpression: placementFormats.pricePerImpression,
-    })
-    .from(placementFormats)
-    .orderBy(asc(placementFormats.position), asc(placementFormats.name))
+  const [rows, priced] = await Promise.all([
+    getDb()
+      .select({
+        id: placementFormats.id,
+        name: placementFormats.name,
+        category: placementFormats.category,
+        channel: placementFormats.channel,
+        kind: placementFormats.kind,
+        slotsPerUnit: placementFormats.slotsPerUnit,
+        color: placementFormats.color,
+        isActive: placementFormats.isActive,
+        impressions: placementFormats.impressions,
+        pricePerImpression: placementFormats.pricePerImpression,
+      })
+      .from(placementFormats)
+      .where(eq(placementFormats.kind, 'slot'))
+      .orderBy(asc(placementFormats.position), asc(placementFormats.name)),
+    priceList(),
+  ])
+  // Кто внёс цену — внутреннее, рекламодателю не отдаём.
+  return rows.map((f) => ({
+    ...f,
+    prices: (priced.get(f.id) ?? []).map(({ price, validFrom }) => ({
+      price,
+      validFrom,
+    })),
+  }))
 }
 
 export type FormatOption = Awaited<ReturnType<typeof formatOptions>>[number]

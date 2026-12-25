@@ -19,6 +19,7 @@ import type { AdvertiserStatus } from '../lib/advertisers'
 import type { BookingStatus } from '../lib/bookings'
 import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
+import type { FormatKind } from '../lib/formats'
 import type { MaterialStatus } from '../lib/materials'
 import type { Role } from '../lib/roles'
 
@@ -157,40 +158,103 @@ export const campaigns = pgTable(
 
 /* ------------------------ календарь публикаций ------------------------ */
 
-/** Справочник форматов публикации: «Post Instagram uzb», «Anons Tg uzb»… */
-export const placementFormats = pgTable('placement_formats', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull().unique(),
-  /** Цвет слота в календаре — hex из палитры справочника. */
-  color: text('color').notNull(),
-  /** Описание формата для менеджеров и рекламодателей. */
-  description: text('description').notNull().default(''),
-  /** Что входит в публикацию — по пункту на строку. */
-  includes: text('includes').notNull().default(''),
-  /** Сумма показов, которую даёт публикация. */
-  impressions: bigint('impressions', { mode: 'number' }).notNull().default(0),
-  /** Стоимость одного показа, сум. */
-  pricePerImpression: numeric('price_per_impression', {
-    precision: 14,
-    scale: 2,
-  })
-    .notNull()
-    .default('0'),
-  /** Превью: фото и видео формата в приватном Blob. */
-  media: jsonb('media')
-    .$type<AttachedFile[]>()
-    .notNull()
-    .default(sql`'[]'::jsonb`),
-  /** Порядок в списках и легенде календаря. */
-  position: integer('position').notNull().default(0),
-  isActive: boolean('is_active').notNull().default(true),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
+/**
+ * Справочник: форматы публикаций («Telegram Основной — Рекламный пост») и
+ * услуги без времени выхода («Перевод материала»).
+ */
+export const placementFormats = pgTable(
+  'placement_formats',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Код позиции прайса — по нему загрузка узнаёт уже внесённое. */
+    sku: text('sku').unique(),
+    name: text('name').notNull().unique(),
+    /** Раздел прайса: «Сайт», «Telegram», «Производство»… */
+    category: text('category').notNull().default(''),
+    /**
+     * Место, которое занимает публикация: «Telegram Основной». Форматы одного
+     * канала в одну минуту не бронируются. Пусто — выходить можно
+     * одновременно (статьи UZ, RU и EN на сайте).
+     */
+    channel: text('channel'),
+    /** slot — публикация со временем выхода, service — услуга без слота. */
+    kind: text('kind').$type<FormatKind>().notNull().default('slot'),
+    /** За что цена: «1 пост», «10 выходов», «1000 vCPM». */
+    unit: text('unit').notNull().default(''),
+    /** Сколько выходов в единице: 10 у «10 выходов». */
+    slotsPerUnit: integer('slots_per_unit').notNull().default(1),
+    /** Меньше стольких единиц отдельно не продаём. */
+    minQuantity: integer('min_quantity').notNull().default(1),
+    /** Цвет слота в календаре — hex из палитры справочника. */
+    color: text('color').notNull(),
+    /** Описание формата для менеджеров и рекламодателей. */
+    description: text('description').notNull().default(''),
+    /** Что входит в публикацию — по пункту на строку. */
+    includes: text('includes').notNull().default(''),
+    /** Сумма показов, которую даёт публикация. */
+    impressions: bigint('impressions', { mode: 'number' }).notNull().default(0),
+    /** Стоимость одного показа, сум: расчёт, пока в prices нет цены на дату. */
+    pricePerImpression: numeric('price_per_impression', {
+      precision: 14,
+      scale: 2,
+    })
+      .notNull()
+      .default('0'),
+    /** Превью: фото и видео формата в приватном Blob. */
+    media: jsonb('media')
+      .$type<AttachedFile[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Порядок в списках и легенде календаря. */
+    position: integer('position').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'placement_formats_kind_check',
+      sql`${t.kind} in ('slot', 'service')`,
+    ),
+    check(
+      'placement_formats_quantity_check',
+      sql`${t.slotsPerUnit} >= 1 and ${t.minQuantity} >= 1`,
+    ),
+  ],
+)
+
+/**
+ * Прайс: цена единицы формата с даты начала. Новая цена — новая строка,
+ * старые не переписываются. У строк с одной датой действует последняя по seq
+ * — так исправляют опечатку.
+ */
+export const prices = pgTable(
+  'prices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    formatId: uuid('format_id')
+      .notNull()
+      .references(() => placementFormats.id),
+    price: numeric('price', { precision: 16, scale: 2 }).notNull(),
+    /** Первый день публикаций по этой цене. */
+    validFrom: date('valid_from', { mode: 'string' }).notNull(),
+    seq: bigint('seq', { mode: 'number' })
+      .notNull()
+      .generatedAlwaysAsIdentity(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('prices_format_idx').on(t.formatId, t.validFrom),
+    check('prices_price_check', sql`${t.price} > 0`),
+  ],
+)
+
+export const BOOKING_CHANNEL_INDEX = 'bookings_channel_unique'
 
 /**
  * Бронь временного слота: дата и время по Ташкенту, формат, менеджер
- * и номер заказа. Один формат в одну минуту бронируется один раз.
+ * и номер заказа. Один формат и один канал в одну минуту — одна бронь.
  */
 export const bookings = pgTable(
   'bookings',
@@ -202,6 +266,8 @@ export const bookings = pgTable(
     formatId: uuid('format_id')
       .notNull()
       .references(() => placementFormats.id),
+    /** Канал формата: пост и коллаборация — одно место в ленте. */
+    channel: text('channel'),
     /** Менеджер, за которым слот. Бронь рекламодателя ждёт, пока его назначат. */
     managerId: uuid('manager_id').references(() => users.id),
     /** Воронка брони: Отправлен → Получен → Рассматривается → Активен → Выполнен. */
@@ -228,6 +294,9 @@ export const bookings = pgTable(
   (t) => [
     index('bookings_date_idx').on(t.date, t.time),
     uniqueIndex('bookings_slot_unique').on(t.formatId, t.date, t.time),
+    uniqueIndex(BOOKING_CHANNEL_INDEX)
+      .on(t.channel, t.date, t.time)
+      .where(sql`${t.channel} is not null`),
     check(
       'bookings_time_check',
       sql`${t.time} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,

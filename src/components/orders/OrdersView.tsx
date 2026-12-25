@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { SelectField } from '@/components/ui/SelectField'
 import { cn } from '@/lib/cn'
+import { isSingleSlot } from '@/lib/formats'
 import { formatSum } from '@/lib/forms'
 import { isEditor, type Role } from '@/lib/roles'
 import { nextHalfHour } from '@/lib/useNow'
@@ -221,7 +222,8 @@ export function OrdersView({
                 }))
               }
               disabled={
-                !formats.some((f) => f.isActive) || contracts.length === 0
+                !formats.some((f) => f.isActive && isSingleSlot(f)) ||
+                contracts.length === 0
               }
               title={
                 contracts.length === 0 ? 'Для брони нужен договор' : undefined
