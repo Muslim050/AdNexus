@@ -16,6 +16,7 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import { materialTaken } from '@/lib/data/materials'
 import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
@@ -117,6 +118,7 @@ async function readBooking(
   const rule = bookingRule({
     slot: { date, time: values.time },
     previous: current ? { date: current.date, time: current.time } : null,
+    formatChanged: !!current && current.formatId !== values.formatId,
     staff: !isAdvertiser,
     now: new Date(),
   })
@@ -239,6 +241,32 @@ async function readBooking(
           },
         },
       }
+    }
+  }
+  // Материалы принадлежат бренду: с бронью их увидел бы другой рекламодатель.
+  if (
+    current?.file &&
+    current.advertiserId &&
+    current.advertiserId !== values.advertiserId
+  ) {
+    return {
+      ok: false,
+      state: {
+        errors: {
+          advertiserId:
+            'У брони есть материалы прежнего рекламодателя — для другого бренда создайте новую бронь',
+        },
+      },
+    }
+  }
+  if (!current && values.file && (await materialTaken(values.file))) {
+    return {
+      ok: false,
+      state: {
+        errors: {
+          file: 'Этот файл уже приложен к другой брони — загрузите его заново',
+        },
+      },
     }
   }
   // Отключённый бренд новых броней не получает, старые править можно.

@@ -24,17 +24,20 @@ export function bookingWindow(slot: Slot, now: Date): BookingWindow {
 /**
  * Можно ли поставить бронь на это время. Правка без сдвига времени правилом
  * не проверяется. Сотрудник обходит дедлайн и переносит бронь с причиной,
- * рекламодатель после дедлайна не бронирует.
+ * рекламодатель после дедлайна не бронирует и не меняет формат: другой
+ * формат — это другой слот.
  */
 export function bookingRule({
   slot,
   previous,
+  formatChanged = false,
   staff,
   now,
 }: {
   slot: Slot
   /** Прежнее время брони; у новой — null. */
   previous: Slot | null
+  formatChanged?: boolean
   staff: boolean
   now: Date
 }): {
@@ -47,7 +50,12 @@ export function bookingRule({
   const moved =
     !!previous && (previous.date !== slot.date || previous.time !== slot.time)
   if (previous && !moved) {
-    return { window, moved, needsReason: false, blocked: false }
+    return {
+      window,
+      moved,
+      needsReason: false,
+      blocked: !staff && formatChanged && window !== 'open',
+    }
   }
   return {
     window,

@@ -5,6 +5,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingFacts, bookingMaterials, bookings } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
+import { materialTaken } from '@/lib/data/materials'
 import { plannedAt } from '@/lib/facts'
 import { parseAttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
@@ -73,6 +74,14 @@ export async function uploadMaterial(
   // Повтор той же отправки после обрыва связи: версия уже есть.
   if (latest?.file.pathname === file.pathname) {
     return { ok: true, message: `Версия ${latest.version} загружена` }
+  }
+
+  if (await materialTaken(file)) {
+    return {
+      errors: {
+        file: 'Этот файл уже приложен к брони раньше — загрузите его заново',
+      },
+    }
   }
 
   const version = (latest?.version ?? 0) + 1

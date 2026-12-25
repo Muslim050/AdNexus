@@ -159,13 +159,14 @@ export function BookingFields({
     ? bookingRule({
         slot: when,
         previous: initial ? { date, time } : null,
+        formatChanged: !!initial && formatId !== initial.formatId,
         staff: !isAdvertiser,
         now: plannedAt(now.date, now.time),
       })
     : null
   // Дедлайн мог пройти, пока форму заполняли: тогда о причине просит сервер.
   const askReason = !!rule?.needsReason || !!errors?.reason
-  const checked = rule && (!initial || rule.moved)
+  const checked = rule && (!initial || rule.moved || rule.blocked)
   const whenWarning = !checked
     ? undefined
     : rule.window === 'past'

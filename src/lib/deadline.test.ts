@@ -59,6 +59,18 @@ describe('bookingRule', () => {
     }
   })
 
+  it('смена формата после дедлайна для рекламодателя — новая бронь', () => {
+    const swap = (staff: boolean, now: Date) =>
+      bookingRule({ slot, previous: slot, formatChanged: true, staff, now })
+    assert.equal(swap(false, late).blocked, true)
+    assert.equal(swap(false, early).blocked, false)
+    // Сотрудник исправляет формат свободно: время брони не меняется.
+    assert.deepEqual(
+      [swap(true, late).needsReason, swap(true, late).blocked],
+      [false, false],
+    )
+  })
+
   it('правка без сдвига времени не проверяется даже после выхода', () => {
     for (const staff of [true, false]) {
       const rule = bookingRule({
