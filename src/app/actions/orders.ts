@@ -623,7 +623,9 @@ interface Seen {
 }
 
 const uuids = (value: unknown) =>
-  Array.isArray(value) ? [...new Set(value.filter(isUuid))] : []
+  Array.isArray(value)
+    ? [...new Set(value.filter((v) => typeof v === 'string' && isUuid(v)))]
+    : []
 
 /**
  * Снять позицию вместе с её публикациями и услугами. Последнюю — вместе с
