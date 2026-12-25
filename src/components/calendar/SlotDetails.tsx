@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import Link from 'next/link'
 import { Pencil, Trash2 } from 'lucide-react'
 import { deleteBooking, setBookingStatus } from '@/app/actions/bookings'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
@@ -155,7 +156,12 @@ export function SlotDetails({
                 </>
               ) : (
                 <>
-                  {slot.payments.length > 0 || slot.fact ? (
+                  {slot.orderId ? (
+                    // Без неё разошлась бы цена позиции: снимают целиком.
+                    <span className="text-xs leading-snug text-ink-muted max-sm:mr-auto max-sm:max-w-[170px] sm:max-w-[210px] sm:text-right">
+                      Снимают вместе с позицией в карточке заказа
+                    </span>
+                  ) : slot.payments.length > 0 || slot.fact ? (
                     // С бронью пропали бы выплаты и стыковка — снять не даём.
                     <span className="text-xs leading-snug text-ink-muted max-sm:mr-auto max-sm:max-w-[170px] sm:max-w-[210px] sm:text-right">
                       {slot.fact
@@ -230,7 +236,10 @@ export function SlotDetails({
                   value={status}
                   onChange={(next) => changeStatus(next)}
                   disabled={pending}
-                  options={BOOKING_STATUSES.map((s) => ({
+                  options={BOOKING_STATUSES.filter(
+                    // «Отправлен» — заявка, а заказ уже принят.
+                    (s) => s !== 'sent' || !slot.orderId || s === status,
+                  ).map((s) => ({
                     value: s,
                     label: BOOKING_STATUS[s].label,
                   }))}
@@ -291,6 +300,21 @@ export function SlotDetails({
           )}
 
           <Block title="Публикация">
+            {slot.orderId && (
+              <Item
+                label="Заказ"
+                value={
+                  <Link
+                    href={`/orders/plans/${slot.orderId}`}
+                    className="text-indigo-600 underline-offset-2 hover:underline focus-ring"
+                  >
+                    № {slot.orderNumber}, {slot.inPackage && 'пакет '}
+                    {slot.orderItemName}
+                  </Link>
+                }
+                wide
+              />
+            )}
             <Item label="Дата" value={longDay(slot.date)} />
             <Item label="Время" value={slot.time} />
             <Item label="Менеджер" value={slot.managerName ?? 'Не назначен'} />
@@ -316,7 +340,14 @@ export function SlotDetails({
               value={slot.contractNumber ? `№ ${slot.contractNumber}` : '—'}
               mono
             />
-            <Item label="Скидка" value={formatPercent(slot.contractDiscount)} />
+            <Item
+              label="Скидка"
+              value={
+                slot.inPackage
+                  ? 'На пакет не действует'
+                  : formatPercent(slot.contractDiscount)
+              }
+            />
             <Item
               label="Срок договора"
               value={formatPeriod(slot.contractStart, slot.contractEnd)}

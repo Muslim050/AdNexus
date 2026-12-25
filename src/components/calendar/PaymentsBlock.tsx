@@ -22,7 +22,7 @@ import { useDraftRef, useFocusFirstError } from '@/lib/draft'
 import { formatSum, type FormState } from '@/lib/forms'
 import { safeAction } from '@/lib/safeAction'
 import { todayTashkent } from '@/lib/week'
-import type { CalendarSlot } from './types'
+import { isBundled, type CalendarSlot } from './types'
 
 const momentFmt = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Asia/Tashkent',
@@ -62,7 +62,11 @@ export function PaymentsBlock({
   return (
     <div className="space-y-4">
       <dl className="grid gap-px border border-line bg-line sm:grid-cols-3">
-        <Money label="Сумма" value={amount} />
+        <Money
+          label="Сумма"
+          value={amount}
+          text={isBundled(slot) ? 'в составе пакета' : undefined}
+        />
         <Money label="Оплачено" value={paid} tone="success" />
         <Money
           label={left < 0 ? 'Переплата' : 'Остаток'}
@@ -78,7 +82,9 @@ export function PaymentsBlock({
               ? pct >= 100
                 ? 'Оплачено полностью'
                 : `Оплачено ${pct} %`
-              : 'Сумма брони не указана'}
+              : isBundled(slot)
+                ? 'Оплачивается вместе с пакетом'
+                : 'Сумма брони не указана'}
           </span>
           <span>Поступлений: {slot.payments.length}</span>
         </p>
@@ -134,10 +140,13 @@ export function PaymentsBlock({
 function Money({
   label,
   value,
+  text,
   tone,
 }: {
   label: string
   value: number
+  /** Вместо суммы — когда число ввело бы в заблуждение. */
+  text?: string
   tone?: 'success' | 'danger' | 'warning'
 }) {
   return (
@@ -152,7 +161,7 @@ function Money({
           !tone && 'text-ink',
         )}
       >
-        {formatSum(value)}
+        {text ?? formatSum(value)}
       </dd>
     </div>
   )

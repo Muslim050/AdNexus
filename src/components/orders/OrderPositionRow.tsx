@@ -49,7 +49,8 @@ interface Props {
   brandId: string
   newKey: () => number
   onChange: (next: PositionState) => void
-  onRemove: () => void
+  /** Нет — позиция в форме одна, убирать нечего. */
+  onRemove?: () => void
 }
 
 const caption = 'eyebrow text-ink-muted'
@@ -151,15 +152,17 @@ export function OrderPositionRow({
             />
           </Field>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="ml-auto mt-[23px] h-11 w-11 shrink-0"
-          aria-label={`Убрать позицию ${index + 1}`}
-          onClick={onRemove}
-        >
-          <Trash2 size={17} />
-        </Button>
+        {onRemove && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto mt-[23px] h-11 w-11 shrink-0"
+            aria-label={`Убрать позицию ${index + 1}`}
+            onClick={onRemove}
+          >
+            <Trash2 size={17} />
+          </Button>
+        )}
       </div>
 
       {slots.length > 0 && (

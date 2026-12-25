@@ -1,4 +1,4 @@
-import type { CalendarSlot } from '@/components/calendar/types'
+import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import { cn } from '@/lib/cn'
 import { formatSum } from '@/lib/forms'
@@ -77,7 +77,9 @@ export function PaymentButton({
       ) : paid ? (
         formatSum(paid)
       ) : (
-        <span className="text-ink-muted">—</span>
+        <span className="text-ink-muted">
+          {isBundled(b) ? 'в составе пакета' : '—'}
+        </span>
       )}
     </button>
   )

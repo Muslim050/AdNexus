@@ -86,6 +86,10 @@ export const slotText = (s: CalendarSlot, ownBrand = false) =>
         .filter(Boolean)
         .join(' · ') || s.formatName
 
+/** Своей цены у публикации нет: анонс оплачен вместе с пакетом. */
+export const isBundled = (s: Pick<CalendarSlot, 'inPackage' | 'amount'>) =>
+  s.inPackage && Number(s.amount) === 0
+
 /** Всё о слоте одной строкой — подсказка при наведении. */
 export const slotTitle = (s: CalendarSlot) =>
   [

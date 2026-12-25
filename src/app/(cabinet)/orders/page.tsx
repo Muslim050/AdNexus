@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { PageHeader } from '@/components/PageHeader'
 import { OrdersView } from '@/components/orders/OrdersView'
 import { Loader } from '@/components/ui/Loader'
+import { SubTabs } from '@/components/ui/SubTabs'
 import { requireSection } from '@/lib/auth'
 import { isBookingStatus } from '@/lib/bookings'
 import { advertiserOptions } from '@/lib/data/advertisers'
@@ -17,6 +18,7 @@ import {
 } from '@/lib/data/orders'
 import { todayTashkent } from '@/lib/week'
 import { isEditor } from '@/lib/roles'
+import { ORDERS_TABS } from './tabs'
 
 export const metadata: Metadata = { title: 'Заказы и медиапланы' }
 
@@ -31,6 +33,7 @@ export default function Page({ searchParams }: PageProps<'/orders'>) {
         title="Заказы и медиапланы"
         subtitle="Публикации брендов: оплаты и статусы. Нажмите на строку, чтобы открыть карточку."
       />
+      <SubTabs tabs={ORDERS_TABS} />
       <Suspense fallback={<Loader />}>
         <Orders searchParams={searchParams} />
       </Suspense>

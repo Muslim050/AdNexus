@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Input, Textarea } from '@/components/ui/Field'
+import { FormError } from '@/components/ui/FormError'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { FileDrop, FileLink } from '@/components/ui/FileDrop'
 import { SelectField } from '@/components/ui/SelectField'
@@ -25,6 +26,7 @@ import {
   type PriceRow,
 } from '@/lib/pricing'
 import { ROLE_INFO, type Role } from '@/lib/roles'
+import { isBundled } from './types'
 
 export interface FormatChoice {
   id: string
@@ -77,6 +79,13 @@ export interface BookingInitial {
   contractId: string | null
   campaignName: string
   comment: string
+  /** Публикация заказа: формат, клиент, договор и сумма не меняются. */
+  orderId?: string | null
+  orderNumber?: number | null
+  inPackage?: boolean
+  formatName?: string
+  advertiserName?: string | null
+  contractNumber?: string | null
   /** Чтобы прежний менеджер остался в списке, даже если его там уже нет. */
   managerName?: string | null
 }
@@ -116,6 +125,7 @@ export function BookingFields({
   currentUserId,
 }: Props) {
   const { errors } = state
+  const inOrder = !!initial?.orderId
   const isAdvertiser = role === 'advertiser'
   // Рекламодателю бренд не выбирать — он у него один, из учётной записи.
   const [advertiserId, setAdvertiserId] = useState(
@@ -175,6 +185,7 @@ export function BookingFields({
     : null
   // Перенесли на дату с другой ценой: сумму сотрудник меняет сам.
   const repriced =
+    !inOrder &&
     !!initial &&
     !!format &&
     formatId === initial.formatId &&
@@ -298,14 +309,14 @@ export function BookingFields({
 
       {!isAdvertiser && (
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Статус">
+          <Field label="Статус" error={errors?.status}>
             <SelectField
               name="status"
               defaultValue={initial?.status ?? 'sent'}
-              options={Object.entries(BOOKING_STATUS).map(([value, s]) => ({
-                value,
-                label: s.label,
-              }))}
+              options={Object.entries(BOOKING_STATUS)
+                // «Отправлен» — заявка, а заказ уже принят.
+                .filter(([value]) => value !== 'sent' || !inOrder)
+                .map(([value, s]) => ({ value, label: s.label }))}
             />
           </Field>
           <Field label="Менеджер" required error={errors?.managerId}>
@@ -325,189 +336,203 @@ export function BookingFields({
         </div>
       )}
 
-      <Field
-        label="Формат публикации"
-        required
-        // На телефоне название в поле обрезано, а отличается оно концом.
-        hint={
-          format && format.name.length > 34 ? (
-            <span className="sm:hidden">{format.name}</span>
-          ) : undefined
-        }
-        error={errors?.formatId}
-      >
-        <SelectField
-          name="formatId"
-          placeholder="Выберите формат"
-          value={formatId}
-          onChange={setFormatId}
-          options={formats
-            // Серию и формат из пакета одной бронью не продать. Отключённый
-            // остаётся в списке у брони, которая на нём стоит.
-            .filter(
-              (f) =>
-                (f.isActive && isSingleSlot(f)) || f.id === initial?.formatId,
-            )
-            .map((f) => ({ value: f.id, label: f.name, color: f.color }))}
-        />
-      </Field>
-
-      {isAdvertiser ? (
-        <Field label="Рекламодатель" error={errors?.advertiserId}>
-          <p className="flex h-11 items-center border border-line bg-paper/70 px-3.5 text-sm font-semibold text-ink">
-            {advertisers[0]?.name ?? 'Бренд не привязан'}
-          </p>
-        </Field>
+      {inOrder ? (
+        <OrderTerms initial={initial} errors={errors} />
       ) : (
-        <Field label="Рекламодатель" required error={errors?.advertiserId}>
-          <SelectField
-            name="advertiserId"
-            placeholder="Выберите рекламодателя"
-            value={advertiserId}
-            onChange={pickAdvertiser}
-            emptyText="Нет рекламодателей с договорами"
-            options={withContracts.map((a) => ({ value: a.id, label: a.name }))}
-          />
-        </Field>
-      )}
-
-      <Field
-        label="Договор"
-        required
-        hint={!advertiserId ? 'Сначала выберите рекламодателя.' : undefined}
-        warning={contractWarning}
-        error={errors?.contractId}
-      >
-        <SelectField
-          name="contractId"
-          placeholder="Выберите договор"
-          value={contractId}
-          onChange={pickContract}
-          disabled={!advertiserId}
-          emptyText="Договоров пока нет"
-          options={brandContracts.map((c) => ({
-            value: c.id,
-            label: `№ ${c.number}`,
-            hint: [
-              c.campaignName,
-              c.status !== 'active' ? CONTRACT_STATUS[c.status].label : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          }))}
-        />
-      </Field>
-
-      {/* Что подтянулось из договора. */}
-      {contract && (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border border-line bg-paper/70 px-4 py-3.5">
-          <Info label="Номер договора" value={`№ ${contract.number}`} mono />
-          <Info label="Скидка" value={formatPercent(contract.discount)} />
-          <Info
-            label="Срок договора"
-            value={formatPeriod(contract.startDate, contract.endDate)}
-            wide
-          />
-          <div className="col-span-2 min-w-0">
-            <dt className="eyebrow text-ink-muted">Файл договора</dt>
-            <dd className="mt-1">
-              {contract.file ? (
-                <FileLink file={contract.file} />
-              ) : (
-                <span className="text-sm text-ink-muted">Не приложен</span>
-              )}
-            </dd>
-          </div>
-        </dl>
-      )}
-
-      <Field
-        label="Рекламная кампания"
-        required
-        hint={
-          contract?.campaignName
-            ? `В договоре указана: ${contract.campaignName}`
-            : 'Покажется в слоте после формата.'
-        }
-        error={errors?.campaignName}
-      >
-        <Input
-          name="campaignName"
-          value={campaignName}
-          onChange={(e) => setCampaignName(e.target.value)}
-        />
-      </Field>
-
-      {/* Сумма: admin вводит или берёт расчёт; рекламодателю — расчёт. */}
-      {isAdvertiser ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-line bg-paper/70 px-4 py-3">
-          <span>
-            <span className="eyebrow block text-ink-muted">Сумма</span>
-            <span className="text-xs text-ink-muted">
-              {request === null
-                ? 'Сумму назначит менеджер'
-                : base === null
-                  ? 'Цена на эту дату не задана — сумма останется прежней'
-                  : 'Цена на дату публикации за вычетом скидки по договору'}
-            </span>
-          </span>
-          <span className="shrink-0 font-display text-lg font-bold text-ink tnum">
-            {request === null ? 'Цена не задана' : formatSum(request)}
-          </span>
-        </div>
-      ) : (
-        <Field
-          label="Сумма, сум"
-          error={errors?.amount}
-          warning={
-            repriced && amountTouched && Number(amount) !== suggestion
-              ? `На ${formatDay(when.date)} действует другая цена — по расчёту ${formatSum(suggestion)}. Сумма брони сама не изменится.`
-              : undefined
-          }
-          hint={
-            !format
-              ? 'Цена формата на дату публикации минус скидка по договору — подставится автоматически.'
-              : base === null
-                ? `Цена на ${formatDay(when.date)} не задана — ${Number(shownAmount) ? 'сумма останется такой' : 'впишите сумму'}.`
-                : `Цена на ${formatDay(when.date)}: ${formatSum(base)}${
-                    Number(contract?.discount)
-                      ? ` − ${formatPercent(contract?.discount)} = ${formatSum(suggestion)}`
-                      : ''
-                  }`
-          }
-        >
-          <div className="flex gap-2">
-            <MoneyInput
-              name="amount"
-              value={shownAmount}
-              placeholder={
-                format && base === null ? 'Цена не задана' : undefined
-              }
-              onChange={(plain) => {
-                setAmountTouched(true)
-                setAmount(plain)
-              }}
+        <>
+          <Field
+            label="Формат публикации"
+            required
+            // На телефоне название в поле обрезано, а отличается оно концом.
+            hint={
+              format && format.name.length > 34 ? (
+                <span className="sm:hidden">{format.name}</span>
+              ) : undefined
+            }
+            error={errors?.formatId}
+          >
+            <SelectField
+              name="formatId"
+              placeholder="Выберите формат"
+              value={formatId}
+              onChange={setFormatId}
+              options={formats
+                // Серию и формат из пакета одной бронью не продать. Отключённый
+                // остаётся в списке у брони, которая на нём стоит.
+                .filter(
+                  (f) =>
+                    (f.isActive && isSingleSlot(f)) ||
+                    f.id === initial?.formatId,
+                )
+                .map((f) => ({ value: f.id, label: f.name, color: f.color }))}
             />
-            {amountTouched &&
-              suggestion !== null &&
-              (amount === '' || Number(amount) !== suggestion) && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    // Кнопка сейчас исчезнет — фокус уводим в поле суммы.
-                    e.currentTarget.parentElement
-                      ?.querySelector('input')
-                      ?.focus()
-                    setAmountTouched(false)
-                    setAmount('')
+          </Field>
+
+          {isAdvertiser ? (
+            <Field label="Рекламодатель" error={errors?.advertiserId}>
+              <p className="flex h-11 items-center border border-line bg-paper/70 px-3.5 text-sm font-semibold text-ink">
+                {advertisers[0]?.name ?? 'Бренд не привязан'}
+              </p>
+            </Field>
+          ) : (
+            <Field label="Рекламодатель" required error={errors?.advertiserId}>
+              <SelectField
+                name="advertiserId"
+                placeholder="Выберите рекламодателя"
+                value={advertiserId}
+                onChange={pickAdvertiser}
+                emptyText="Нет рекламодателей с договорами"
+                options={withContracts.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                }))}
+              />
+            </Field>
+          )}
+
+          <Field
+            label="Договор"
+            required
+            hint={!advertiserId ? 'Сначала выберите рекламодателя.' : undefined}
+            warning={contractWarning}
+            error={errors?.contractId}
+          >
+            <SelectField
+              name="contractId"
+              placeholder="Выберите договор"
+              value={contractId}
+              onChange={pickContract}
+              disabled={!advertiserId}
+              emptyText="Договоров пока нет"
+              options={brandContracts.map((c) => ({
+                value: c.id,
+                label: `№ ${c.number}`,
+                hint: [
+                  c.campaignName,
+                  c.status !== 'active' ? CONTRACT_STATUS[c.status].label : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              }))}
+            />
+          </Field>
+
+          {/* Что подтянулось из договора. */}
+          {contract && (
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border border-line bg-paper/70 px-4 py-3.5">
+              <Info
+                label="Номер договора"
+                value={`№ ${contract.number}`}
+                mono
+              />
+              <Info label="Скидка" value={formatPercent(contract.discount)} />
+              <Info
+                label="Срок договора"
+                value={formatPeriod(contract.startDate, contract.endDate)}
+                wide
+              />
+              <div className="col-span-2 min-w-0">
+                <dt className="eyebrow text-ink-muted">Файл договора</dt>
+                <dd className="mt-1">
+                  {contract.file ? (
+                    <FileLink file={contract.file} />
+                  ) : (
+                    <span className="text-sm text-ink-muted">Не приложен</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          )}
+
+          <Field
+            label="Рекламная кампания"
+            required
+            hint={
+              contract?.campaignName
+                ? `В договоре указана: ${contract.campaignName}`
+                : 'Покажется в слоте после формата.'
+            }
+            error={errors?.campaignName}
+          >
+            <Input
+              name="campaignName"
+              value={campaignName}
+              onChange={(e) => setCampaignName(e.target.value)}
+            />
+          </Field>
+
+          {/* Сумма: admin вводит или берёт расчёт; рекламодателю — расчёт. */}
+          {isAdvertiser ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-line bg-paper/70 px-4 py-3">
+              <span>
+                <span className="eyebrow block text-ink-muted">Сумма</span>
+                <span className="text-xs text-ink-muted">
+                  {request === null
+                    ? 'Сумму назначит менеджер'
+                    : base === null
+                      ? 'Цена на эту дату не задана — сумма останется прежней'
+                      : 'Цена на дату публикации за вычетом скидки по договору'}
+                </span>
+              </span>
+              <span className="shrink-0 font-display text-lg font-bold text-ink tnum">
+                {request === null ? 'Цена не задана' : formatSum(request)}
+              </span>
+            </div>
+          ) : (
+            <Field
+              label="Сумма, сум"
+              error={errors?.amount}
+              warning={
+                repriced && amountTouched && Number(amount) !== suggestion
+                  ? `На ${formatDay(when.date)} действует другая цена — по расчёту ${formatSum(suggestion)}. Сумма брони сама не изменится.`
+                  : undefined
+              }
+              hint={
+                !format
+                  ? 'Цена формата на дату публикации минус скидка по договору — подставится автоматически.'
+                  : base === null
+                    ? `Цена на ${formatDay(when.date)} не задана — ${Number(shownAmount) ? 'сумма останется такой' : 'впишите сумму'}.`
+                    : `Цена на ${formatDay(when.date)}: ${formatSum(base)}${
+                        Number(contract?.discount)
+                          ? ` − ${formatPercent(contract?.discount)} = ${formatSum(suggestion)}`
+                          : ''
+                      }`
+              }
+            >
+              <div className="flex gap-2">
+                <MoneyInput
+                  name="amount"
+                  value={shownAmount}
+                  placeholder={
+                    format && base === null ? 'Цена не задана' : undefined
+                  }
+                  onChange={(plain) => {
+                    setAmountTouched(true)
+                    setAmount(plain)
                   }}
-                  className="h-11 shrink-0 border border-ink/20 px-3 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
-                >
-                  По расчёту
-                </button>
-              )}
-          </div>
-        </Field>
+                />
+                {amountTouched &&
+                  suggestion !== null &&
+                  (amount === '' || Number(amount) !== suggestion) && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        // Кнопка сейчас исчезнет — фокус уводим в поле суммы.
+                        e.currentTarget.parentElement
+                          ?.querySelector('input')
+                          ?.focus()
+                        setAmountTouched(false)
+                        setAmount('')
+                      }}
+                      className="h-11 shrink-0 border border-ink/20 px-3 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
+                    >
+                      По расчёту
+                    </button>
+                  )}
+              </div>
+            </Field>
+          )}
+        </>
       )}
 
       {!initial && (
@@ -530,6 +555,55 @@ export function BookingFields({
         <Textarea name="comment" rows={3} defaultValue={initial?.comment} />
       </Field>
     </>
+  )
+}
+
+/** Условия публикации заказа — только для чтения: почему, сказано тут же. */
+function OrderTerms({
+  initial,
+  errors,
+}: {
+  initial: BookingInitial
+  errors: FormState['errors']
+}) {
+  const refused = ['formatId', 'advertiserId', 'contractId', 'campaignName']
+    .concat('amount')
+    .map((key) => errors?.[key])
+    .find(Boolean)
+  return (
+    <div className="space-y-3 border border-line bg-paper/70 px-4 py-3.5">
+      <p className="text-[13px] leading-relaxed text-ink-soft">
+        Публикация из <b>заказа № {initial.orderNumber}</b>. Формат, клиент,
+        договор и сумма здесь не меняются: из них сложилась цена позиции.
+        Перенос на другую дату её тоже не пересчитывает.
+      </p>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+        <Info label="Формат" value={initial.formatName ?? '—'} wide />
+        <Info label="Рекламодатель" value={initial.advertiserName ?? '—'} />
+        <Info
+          label="Договор"
+          value={initial.contractNumber ? `№ ${initial.contractNumber}` : '—'}
+          mono
+        />
+        <Info label="Рекламная кампания" value={initial.campaignName || '—'} />
+        <Info
+          label="Сумма"
+          value={
+            isBundled({
+              inPackage: !!initial.inPackage,
+              amount: initial.amount,
+            })
+              ? 'в составе пакета'
+              : formatSum(initial.amount)
+          }
+        />
+      </dl>
+      {refused && (
+        <div data-invalid tabIndex={-1} className="outline-none">
+          <FormError>{refused}</FormError>
+        </div>
+      )}
+    </div>
   )
 }
 

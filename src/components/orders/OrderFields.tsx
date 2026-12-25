@@ -13,12 +13,9 @@ import { FormError } from '@/components/ui/FormError'
 import { SelectField } from '@/components/ui/SelectField'
 import { CONTRACT_STATUS } from '@/lib/contracts'
 import { formatPeriod } from '@/lib/dates'
-import { bookingRule } from '@/lib/deadline'
-import { plannedAt } from '@/lib/facts'
 import { formatPercent, solidSum, type FormState } from '@/lib/forms'
 import { MAX_POSITIONS, orderTotal, type OrderCatalog } from '@/lib/orders'
 import { ROLE_INFO } from '@/lib/roles'
-import { useNow } from '@/lib/useNow'
 import { OrderPositionRow } from './OrderPositionRow'
 import {
   emptyPosition,
@@ -28,6 +25,7 @@ import {
   toRequest,
   type PositionState,
 } from './orderForm'
+import { useSlotChecks } from './useSlotChecks'
 
 export interface OrderFieldsProps {
   state: FormState
@@ -111,26 +109,9 @@ export function OrderFields({
   }
 
   const slots = positions.flatMap((p) => shownSlots(p, catalog))
-  const now = useNow()
-  const clock = now && plannedAt(now.date, now.time)
+  const { clock, late, outOfTerm } = useSlotChecks(slots, contract)
   // Дедлайн мог пройти, пока форму заполняли: тогда о причине просит сервер.
-  const askReason =
-    !!errors?.reason ||
-    slots.some(
-      (s) =>
-        clock &&
-        s.date &&
-        bookingRule({ slot: s, previous: null, staff: true, now: clock })
-          .needsReason,
-    )
-  const outOfTerm =
-    !!contract &&
-    slots.some(
-      ({ date }) =>
-        date &&
-        ((contract.startDate && date < contract.startDate) ||
-          (contract.endDate && date > contract.endDate)),
-    )
+  const askReason = late || !!errors?.reason
 
   const quotes = positions.map((p) => positionQuote(p, catalog, discount))
   const total = quotes.reduce((sum, q) => sum + (q?.amount ?? 0), 0)
