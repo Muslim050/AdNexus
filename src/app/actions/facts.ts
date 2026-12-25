@@ -1,14 +1,20 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, eq, ne } from 'drizzle-orm'
+import { and, desc, eq, ne } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, bookings, placementFormats } from '@/db/schema'
+import {
+  bookingFacts,
+  bookingMaterials,
+  bookings,
+  placementFormats,
+} from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
 import { parseAttachedFile } from '@/lib/files'
 import { dateField, numberField, text, type FormState } from '@/lib/forms'
+import { approvalAtRelease } from '@/lib/materials'
 import { EDITORS } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -82,6 +88,13 @@ export async function saveFact(
     .limit(1)
   if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
 
+  const [material] = await db
+    .select({ status: bookingMaterials.status })
+    .from(bookingMaterials)
+    .where(eq(bookingMaterials.bookingId, bookingId))
+    .orderBy(desc(bookingMaterials.version))
+    .limit(1)
+
   const now = Date.now()
   const publishedAt = published ? new Date(`${date}T${time}:00+05:00`) : null
   if (publishedAt && publishedAt.getTime() > now + 60_000) {
@@ -101,6 +114,11 @@ export async function saveFact(
     comment,
     // План запоминаем один раз — при первом внесении.
     planImpressions: booking.fact?.planImpressions ?? booking.planImpressions,
+    materialApproved: approvalAtRelease(
+      outcome,
+      material?.status === 'approved',
+      booking.fact,
+    ),
     createdBy: user.name,
   }
   await db

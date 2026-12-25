@@ -56,6 +56,7 @@ export const bookingFields = {
     screenshot: bookingFacts.screenshot,
     comment: bookingFacts.comment,
     createdBy: bookingFacts.createdBy,
+    materialApproved: bookingFacts.materialApproved,
   },
   contractNumber: contracts.number,
   contractDiscount: contracts.discount,

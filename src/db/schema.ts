@@ -19,6 +19,7 @@ import type { AdvertiserStatus } from '../lib/advertisers'
 import type { BookingStatus } from '../lib/bookings'
 import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
+import type { MaterialStatus } from '../lib/materials'
 import type { Role } from '../lib/roles'
 
 /*
@@ -214,7 +215,10 @@ export const bookings = pgTable(
     contractId: uuid('contract_id').references(() => contracts.id),
     /** Рекламная кампания — по умолчанию из договора, можно поправить. */
     campaignName: text('campaign_name').notNull().default(''),
-    /** Материалы слота (креатив, ТЗ) в приватном Blob. */
+    /**
+     * Материал слота (креатив, ТЗ) в приватном Blob — файл последней версии.
+     * Все версии и согласование — в booking_materials.
+     */
     file: jsonb('file').$type<AttachedFile>(),
     comment: text('comment').notNull().default(''),
     createdBy: text('created_by').notNull(),
@@ -274,8 +278,65 @@ export const bookingFacts = pgTable('booking_facts', {
     .default(0),
   /** Скриншот в приватном Blob. */
   screenshot: jsonb('screenshot').$type<AttachedFile>(),
+  /** Согласован ли был материал к выходу; null — факт старше этого правила. */
+  materialApproved: boolean('material_approved'),
   comment: text('comment').notNull().default(''),
   createdBy: text('created_by').notNull(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
+
+/**
+ * Версии материала брони. Согласуют конкретную версию; новая загрузка
+ * ничего не перезаписывает и снова ждёт согласования.
+ */
+export const bookingMaterials = pgTable(
+  'booking_materials',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    bookingId: uuid('booking_id')
+      .notNull()
+      .references(() => bookings.id, { onDelete: 'cascade' }),
+    /** 1, 2, 3… внутри брони. */
+    version: integer('version').notNull(),
+    file: jsonb('file').$type<AttachedFile>().notNull(),
+    status: text('status').$type<MaterialStatus>().notNull().default('pending'),
+    /** Что доработать — обязательно при возврате. */
+    reviewComment: text('review_comment').notNull().default(''),
+    reviewedBy: text('reviewed_by').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('booking_materials_version_unique').on(t.bookingId, t.version),
+  ],
+)
+
+/** late — бронь после дедлайна или задним числом, moved — перенос. */
+export type BookingEventKind = 'late' | 'moved'
+
+/** Исключения и переносы брони: с какого времени на какое, почему и кто. */
+export const bookingEvents = pgTable(
+  'booking_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    bookingId: uuid('booking_id')
+      .notNull()
+      .references(() => bookings.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<BookingEventKind>().notNull(),
+    /** Прежние дата и время — только у переноса. */
+    fromDate: date('from_date', { mode: 'string' }),
+    fromTime: text('from_time'),
+    toDate: date('to_date', { mode: 'string' }).notNull(),
+    toTime: text('to_time').notNull(),
+    /** Новое время было уже за дедлайном. */
+    late: boolean('late').notNull().default(false),
+    /** Дедлайн, который действовал тогда: правило могут сменить. */
+    leadMinutes: integer('lead_minutes').notNull(),
+    reason: text('reason').notNull().default(''),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('booking_events_booking_idx').on(t.bookingId, t.createdAt)],
+)
