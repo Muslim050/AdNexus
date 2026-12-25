@@ -8,7 +8,7 @@ import {
   contracts,
 } from '@/db/schema'
 import { getCurrentUser } from '@/lib/auth'
-import { FILE_FOLDERS, isShowcase, opensInline } from '@/lib/files'
+import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
 
 /**
  * Отдаёт файл из приватного Blob вошедшему пользователю. Сотрудникам — любой,
@@ -22,8 +22,7 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url)
   const path = url.searchParams.get('path') ?? ''
-  const inFolder = FILE_FOLDERS.some((f) => path.startsWith(`${f}/`))
-  if (!inFolder || path.includes('..')) {
+  if (!isStoredPath(path)) {
     return new Response('Файл не найден', { status: 404 })
   }
 

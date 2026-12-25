@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { approvalAtRelease, latestMaterial, materialState } from './materials'
+import {
+  approvalAtRelease,
+  latestMaterial,
+  materialState,
+  uploadDenied,
+} from './materials'
 
 const v = (version: number, status: 'pending' | 'approved' | 'returned') => ({
   version,
@@ -42,5 +47,49 @@ describe('approvalAtRelease', () => {
     assert.equal(approvalAtRelease('missed', false, null), null)
     const missed = { outcome: 'missed', materialApproved: null } as const
     assert.equal(approvalAtRelease('published', false, missed), false)
+  })
+})
+
+describe('uploadDenied', () => {
+  const booking = {
+    advertiserId: 'brand-1' as string | null,
+    date: '2027-01-05',
+    time: '18:00',
+    outcome: null as 'published' | 'missed' | null,
+  }
+  const at = (time: string) => new Date(`2027-01-05T${time}+05:00`)
+  const brand = { role: 'advertiser', advertiserId: 'brand-1' } as const
+  const staff = { role: 'manager', advertiserId: null } as const
+
+  it('рекламодатель: своя бронь до выхода, минута в минуту — уже нет', () => {
+    assert.equal(uploadDenied(brand, booking, at('17:59:59')), null)
+    assert.match(
+      uploadDenied(brand, booking, at('18:00:00')) ?? '',
+      /наступило/,
+    )
+  })
+
+  it('чужая бронь и учётка без бренда — нет доступа', () => {
+    const foreign = { role: 'advertiser', advertiserId: 'brand-2' } as const
+    const none = { role: 'advertiser', advertiserId: null } as const
+    const now = at('10:00:00')
+    assert.match(uploadDenied(foreign, booking, now) ?? '', /Нет доступа/)
+    assert.match(
+      uploadDenied(none, { ...booking, advertiserId: null }, now) ?? '',
+      /Нет доступа/,
+    )
+  })
+
+  it('сотрудник — и после времени выхода, но не после факта «вышла»', () => {
+    const now = at('19:00:00')
+    assert.equal(uploadDenied(staff, booking, now), null)
+    assert.equal(
+      uploadDenied(staff, { ...booking, outcome: 'missed' }, now),
+      null,
+    )
+    assert.match(
+      uploadDenied(staff, { ...booking, outcome: 'published' }, now) ?? '',
+      /уже вышла/,
+    )
   })
 })

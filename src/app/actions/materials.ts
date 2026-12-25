@@ -3,13 +3,21 @@
 import { revalidatePath } from 'next/cache'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, bookingMaterials, bookings } from '@/db/schema'
+import {
+  MATERIAL_FILE_INDEX,
+  bookingFacts,
+  bookingMaterials,
+  bookings,
+} from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { materialTaken } from '@/lib/data/materials'
-import { plannedAt } from '@/lib/facts'
-import { parseAttachedFile } from '@/lib/files'
+import { materialOwner } from '@/lib/data/materials'
+import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
-import { materialLocked, type MaterialStatus } from '@/lib/materials'
+import {
+  isMaterialStatus,
+  uploadDenied,
+  type MaterialStatus,
+} from '@/lib/materials'
 import { BOOKERS, EDITORS } from '@/lib/roles'
 
 function refresh() {
@@ -19,7 +27,11 @@ function refresh() {
   revalidatePath('/facts')
 }
 
-const LOCKED = 'Публикация уже вышла — материал не меняем'
+const FILE_TAKEN: FormState = {
+  errors: {
+    file: 'Этот файл уже приложен к брони раньше — загрузите его заново',
+  },
+}
 
 /**
  * Загрузить материал: каждая загрузка — новая версия, она ждёт согласования.
@@ -58,41 +70,63 @@ export async function uploadMaterial(
       .limit(1),
   ])
   if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
-  if (user.role === 'advertiser') {
-    if (!user.advertiserId || booking.advertiserId !== user.advertiserId) {
-      return { error: 'Нет доступа к этой брони' }
-    }
-    if (plannedAt(booking.date, booking.time) <= new Date()) {
-      return {
-        error: 'Время публикации уже наступило — обратитесь к менеджеру',
-      }
-    }
-  }
-  if (materialLocked(booking.outcome ? { outcome: booking.outcome } : null)) {
-    return { error: LOCKED }
-  }
+  const denied = uploadDenied(user, booking, new Date())
+  if (denied) return { error: denied }
   // Повтор той же отправки после обрыва связи: версия уже есть.
   if (latest?.file.pathname === file.pathname) {
+    refresh()
     return { ok: true, message: `Версия ${latest.version} загружена` }
   }
 
-  if (await materialTaken(file)) {
-    return {
-      errors: {
-        file: 'Этот файл уже приложен к брони раньше — загрузите его заново',
-      },
-    }
-  }
+  if (await materialOwner(file)) return FILE_TAKEN
 
   const version = (latest?.version ?? 0) + 1
   try {
-    await db.batch([
+    // Сначала бронь: её строка блокируется, и версия ложится только на бронь
+    // того бренда, для которого проверили доступ, и пока публикация не вышла.
+    const [updated] = await db.batch([
       db
-        .insert(bookingMaterials)
-        .values({ bookingId, version, file, createdBy: user.name }),
-      db.update(bookings).set({ file }).where(eq(bookings.id, bookingId)),
+        .update(bookings)
+        .set({ file })
+        .where(
+          and(
+            eq(bookings.id, bookingId),
+            sql`${bookings.advertiserId} is not distinct from ${booking.advertiserId}::uuid`,
+            sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id} and f.outcome = 'published')`,
+          ),
+        )
+        .returning({ id: bookings.id }),
+      db.insert(bookingMaterials).select(
+        db
+          .select({
+            id: sql<string>`gen_random_uuid()`.as('id'),
+            bookingId: bookings.id,
+            version: sql<number>`${version}::int`.as('version'),
+            file: sql<AttachedFile>`${bookings.file}`.as('file'),
+            status: sql<MaterialStatus>`'pending'`.as('status'),
+            reviewComment: sql<string>`''`.as('review_comment'),
+            reviewedBy: sql<string>`''`.as('reviewed_by'),
+            reviewedAt: sql<Date | null>`null::timestamptz`.as('reviewed_at'),
+            createdBy: sql<string>`${user.name}::text`.as('created_by'),
+            createdAt: sql<Date>`now()`.as('created_at'),
+          })
+          .from(bookings)
+          .where(
+            and(
+              eq(bookings.id, bookingId),
+              sql`${bookings.file}->>'pathname' = ${file.pathname}`,
+            ),
+          ),
+      ),
     ])
+    if (!updated.length) {
+      refresh()
+      return {
+        error: 'Бронь успели изменить или публикация вышла. Проверьте карточку',
+      }
+    }
   } catch (err) {
+    if (isUniqueViolation(err, MATERIAL_FILE_INDEX)) return FILE_TAKEN
     if (isUniqueViolation(err)) {
       refresh()
       return {
@@ -116,21 +150,26 @@ export async function reviewMaterial(
 ): Promise<FormState> {
   const user = await requireRole(EDITORS)
   const id = text(fd, 'materialId', 36)
-  const seen = text(fd, 'seen', 20) as MaterialStatus
+  const seen = text(fd, 'seen', 20)
   const decision = text(fd, 'decision', 20)
   const comment = text(fd, 'comment', 1000)
-  if (decision !== 'approved' && decision !== 'returned') {
+  if (
+    !isMaterialStatus(seen) ||
+    (decision !== 'approved' && decision !== 'returned')
+  ) {
     return { error: 'Неизвестное решение' }
   }
   if (decision === 'returned' && !comment) {
     return { errors: { comment: 'Напишите, что доработать' } }
   }
 
-  const updated = await getDb()
+  const db = getDb()
+  const reviewComment = decision === 'returned' ? comment : ''
+  const updated = await db
     .update(bookingMaterials)
     .set({
       status: decision,
-      reviewComment: decision === 'returned' ? comment : '',
+      reviewComment,
       reviewedBy: user.name,
       reviewedAt: new Date(),
     })
@@ -144,7 +183,21 @@ export async function reviewMaterial(
     )
     .returning({ version: bookingMaterials.version })
   refresh()
-  if (!updated.length) {
+  // Повтор той же отправки после обрыва связи: решение уже записано.
+  const [saved] = updated.length
+    ? updated
+    : await db
+        .select({ version: bookingMaterials.version })
+        .from(bookingMaterials)
+        .where(
+          and(
+            eq(bookingMaterials.id, id),
+            eq(bookingMaterials.status, decision),
+            eq(bookingMaterials.reviewComment, reviewComment),
+            eq(bookingMaterials.reviewedBy, user.name),
+          ),
+        )
+  if (!saved) {
     return {
       error:
         'Решение не сохранено: материал уже изменили или публикация вышла. Проверьте карточку ещё раз',
@@ -154,7 +207,7 @@ export async function reviewMaterial(
     ok: true,
     message:
       decision === 'approved'
-        ? `Версия ${updated[0].version} согласована`
-        : `Версия ${updated[0].version} возвращена на доработку`,
+        ? `Версия ${saved.version} согласована`
+        : `Версия ${saved.version} возвращена на доработку`,
   }
 }

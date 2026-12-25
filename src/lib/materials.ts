@@ -1,10 +1,13 @@
 import type { BadgeTone } from '@/components/ui/Badge'
-import type { FactOutcome } from './facts'
+import { plannedAt, type FactOutcome } from './facts'
 import type { AttachedFile } from './files'
+import type { Role } from './roles'
 
 /** Решение по версии материала. */
 export const MATERIAL_STATUSES = ['pending', 'approved', 'returned'] as const
 export type MaterialStatus = (typeof MATERIAL_STATUSES)[number]
+export const isMaterialStatus = (value: string): value is MaterialStatus =>
+  (MATERIAL_STATUSES as readonly string[]).includes(value)
 
 /** Состояние материала у брони: статус последней версии или «нет». */
 export type MaterialState = MaterialStatus | 'none'
@@ -48,6 +51,33 @@ export const materialState = (versions: readonly Versioned[]): MaterialState =>
 export const materialLocked = (
   fact: { outcome: FactOutcome } | null | undefined,
 ) => fact?.outcome === 'published'
+
+/**
+ * Почему материал загрузить нельзя, null — можно. Рекламодатель загружает
+ * только в свою бронь и до времени выхода по плану.
+ */
+export function uploadDenied(
+  user: { role: Role; advertiserId: string | null },
+  booking: {
+    advertiserId: string | null
+    date: string
+    time: string
+    outcome: FactOutcome | null
+  },
+  now: Date,
+): string | null {
+  if (user.role === 'advertiser') {
+    if (!user.advertiserId || booking.advertiserId !== user.advertiserId) {
+      return 'Нет доступа к этой брони'
+    }
+    if (plannedAt(booking.date, booking.time) <= now) {
+      return 'Время публикации уже наступило — обратитесь к менеджеру'
+    }
+  }
+  return materialLocked(booking.outcome ? { outcome: booking.outcome } : null)
+    ? 'Публикация уже вышла — материал не меняем'
+    : null
+}
 
 /**
  * Что запомнить в факте: был ли материал согласован к выходу. У фактов,

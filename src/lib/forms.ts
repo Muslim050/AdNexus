@@ -64,11 +64,15 @@ export function formatSum(value: number | string | null | undefined) {
 export const isEmail = (value: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 
-/** Нарушение уникальности в Postgres — код 23505, в том числе внутри обёртки Drizzle. */
-export function isUniqueViolation(err: unknown): boolean {
+/**
+ * Нарушение уникальности в Postgres — код 23505, в том числе внутри обёртки
+ * Drizzle. С именем индекса — только его.
+ */
+export function isUniqueViolation(err: unknown, index?: string): boolean {
   let e: unknown = err
   for (let i = 0; i < 3 && e; i++) {
-    if ((e as { code?: string }).code === '23505') return true
+    const { code, constraint } = e as { code?: string; constraint?: string }
+    if (code === '23505') return !index || constraint === index
     e = (e as { cause?: unknown }).cause
   }
   return false

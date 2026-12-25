@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { upload } from '@vercel/blob/client'
 import { CloudUpload, Download, FileText, X } from 'lucide-react'
 import { cn } from '@/lib/cn'
@@ -24,6 +24,8 @@ interface FileDropProps {
   /** Только картинки — для логотипа: 'image/*'. */
   accept?: 'image/*'
   maxBytes?: number
+  /** Фокус на зону загрузки, когда форма открылась по кнопке. */
+  autoFocus?: boolean
 }
 
 /** Безопасное имя для пути: буквы, цифры, точка, дефис. Кириллица остаётся. */
@@ -42,12 +44,17 @@ export function FileDrop({
   invalid,
   accept,
   maxBytes = MAX_FILE_BYTES,
+  autoFocus = false,
 }: FileDropProps) {
   const [file, setFile] = useState<AttachedFile | null>(defaultValue)
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const zoneRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (autoFocus) zoneRef.current?.focus()
+  }, [autoFocus])
   const field = useField()
   const flagged = invalid || field?.invalid
   const abortRef = useRef<AbortController | null>(null)
@@ -125,7 +132,18 @@ export function FileDrop({
       />
 
       {file && !uploading ? (
-        <div className="flex items-center gap-3 border border-line bg-surface px-3 py-2.5">
+        <div
+          role="group"
+          aria-label={file.name}
+          aria-describedby={field?.describedBy}
+          // Ошибка бывает и у выбранного файла — фокус формы придёт сюда.
+          tabIndex={-1}
+          data-invalid={flagged || undefined}
+          className={cn(
+            'flex items-center gap-3 border bg-surface px-3 py-2.5 focus-ring',
+            flagged ? 'border-danger/60' : 'border-line',
+          )}
+        >
           {file.contentType.startsWith('image/') ? (
             // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
             <img
@@ -169,6 +187,7 @@ export function FileDrop({
         </div>
       ) : (
         <div
+          ref={zoneRef}
           role="button"
           tabIndex={uploading ? -1 : 0}
           aria-label="Загрузить файл"

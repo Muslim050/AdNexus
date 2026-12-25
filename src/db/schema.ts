@@ -286,6 +286,8 @@ export const bookingFacts = pgTable('booking_facts', {
   updatedAt: updatedAt(),
 })
 
+export const MATERIAL_FILE_INDEX = 'booking_materials_file_unique'
+
 /**
  * Версии материала брони. Согласуют конкретную версию; новая загрузка
  * ничего не перезаписывает и снова ждёт согласования.
@@ -310,6 +312,8 @@ export const bookingMaterials = pgTable(
   },
   (t) => [
     uniqueIndex('booking_materials_version_unique').on(t.bookingId, t.version),
+    // Файл стоит только в одной версии: чужой путь к своей брони не приложить.
+    uniqueIndex(MATERIAL_FILE_INDEX).on(sql`(${t.file}->>'pathname')`),
   ],
 )
 

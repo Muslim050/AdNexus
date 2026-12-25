@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/auth'
 import {
   ALLOWED_CONTENT_TYPES,
   FILE_FOLDERS,
+  isStoredPath,
   MAX_FILE_BYTES,
   MAX_SCREENSHOT_BYTES,
 } from '@/lib/files'
@@ -36,8 +37,7 @@ export async function POST(request: Request) {
               ? ['bookings']
               : []
         if (!folders.length) throw new Error('Нет прав на загрузку файлов')
-        const inFolder = folders.some((f) => pathname.startsWith(`${f}/`))
-        if (!inFolder || pathname.includes('..')) {
+        if (!isStoredPath(pathname, folders)) {
           throw new Error('Недопустимый путь файла')
         }
         // Логотипы и скриншоты — только картинки.

@@ -25,6 +25,26 @@ export const FILE_FOLDERS = [
 ] as const
 export type FileFolder = (typeof FILE_FOLDERS)[number]
 
+/**
+ * Путь, который хранилище прочитает буквально: папка и имя из букв, цифр,
+ * «.», «_», «-» — такие имена даёт загрузка. «%2e%2e» или «?» SDK поймёт
+ * по-своему, и проверка папки и владельца пройдёт мимо.
+ */
+export const isStoredPath = (
+  pathname: string,
+  folders: readonly string[] = FILE_FOLDERS,
+) => {
+  const [folder, name, ...rest] = pathname.split('/')
+  return (
+    pathname.length <= 500 &&
+    rest.length === 0 &&
+    folders.includes(folder) &&
+    /^[\p{L}\p{N}._-]+$/u.test(name ?? '') &&
+    !/^\.+$/.test(name) &&
+    !pathname.includes('..')
+  )
+}
+
 /** До 200 МБ: сканы и ролики. */
 export const MAX_FILE_BYTES = 200 * 1024 * 1024
 
@@ -73,15 +93,14 @@ export function parseAttachedFile(
     if (
       typeof f.name !== 'string' ||
       typeof f.pathname !== 'string' ||
-      !f.pathname.startsWith(`${folder}/`) ||
-      f.pathname.includes('..') ||
+      !isStoredPath(f.pathname, [folder]) ||
       typeof f.size !== 'number'
     ) {
       return null
     }
     return {
       name: f.name.slice(0, 255),
-      pathname: f.pathname.slice(0, 500),
+      pathname: f.pathname,
       size: f.size,
       contentType: typeof f.contentType === 'string' ? f.contentType : '',
       addedAt:

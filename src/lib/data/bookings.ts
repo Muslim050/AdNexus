@@ -25,6 +25,7 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { EDITORS, ROLES, STAFF } from '@/lib/roles'
+import { maskForeign, visibleEvents } from '@/lib/visibility'
 
 /** Поля брони для календаря, списка и карточки — один набор везде. */
 export const bookingFields = {
@@ -152,20 +153,23 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           createdBy: m.createdBy,
           createdAt: m.createdAt.toISOString(),
         })),
-      events: events
-        .filter((e) => e.bookingId === r.id && (internal || e.kind === 'moved'))
-        .map((e) => ({
-          id: e.id,
-          kind: e.kind,
-          fromDate: e.fromDate,
-          fromTime: e.fromTime,
-          toDate: e.toDate,
-          toTime: e.toTime,
-          late: internal && e.late,
-          reason: internal ? e.reason : '',
-          createdBy: e.createdBy,
-          createdAt: e.createdAt.toISOString(),
-        })),
+      events: visibleEvents(
+        events
+          .filter((e) => e.bookingId === r.id)
+          .map((e) => ({
+            id: e.id,
+            kind: e.kind,
+            fromDate: e.fromDate,
+            fromTime: e.fromTime,
+            toDate: e.toDate,
+            toTime: e.toTime,
+            late: e.late,
+            reason: e.reason,
+            createdBy: e.createdBy,
+            createdAt: e.createdAt.toISOString(),
+          })),
+        internal,
+      ),
       masked: false,
     }
   })
@@ -187,38 +191,7 @@ export async function bookingsBetween(from: string, to: string) {
   )
 
   if (user.role !== 'advertiser') return rows
-  return rows.map((r) =>
-    r.advertiserId && r.advertiserId === user.advertiserId
-      ? r
-      : {
-          ...r,
-          masked: true,
-          amount: '0',
-          paid: '0',
-          payments: [],
-          materials: [],
-          events: [],
-          status: 'active' as const,
-          campaignName: '',
-          comment: '',
-          file: null,
-          createdBy: '',
-          managerId: null,
-          managerName: null,
-          advertiserId: null,
-          contractId: null,
-          advertiserName: null,
-          advertiserLogo: null,
-          advertiserColor: null,
-          planImpressions: 0,
-          fact: null,
-          contractNumber: null,
-          contractDiscount: null,
-          contractStart: null,
-          contractEnd: null,
-          contractFile: null,
-        },
-  )
+  return rows.map((r) => maskForeign(r, user.advertiserId))
 }
 
 export type CalendarBooking = Awaited<

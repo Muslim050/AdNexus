@@ -50,7 +50,15 @@ export function MaterialBlock({
   const older = slot.materials.filter((m) => m.id !== latest?.id)
   const locked = materialLocked(slot.fact)
 
+  // «Отмена» возвращает фокус на кнопку, которая открыла форму.
+  const [cancelled, setCancelled] = useState<Mode>('view')
+  const cancel = () => {
+    setCancelled(mode)
+    setMode('view')
+  }
+
   const done = () => {
+    setCancelled('view')
     setMode('view')
     statusRef.current?.focus()
   }
@@ -87,6 +95,7 @@ export function MaterialBlock({
             <Button
               size="sm"
               variant="secondary"
+              autoFocus={cancelled === 'return'}
               onClick={() => setMode('return')}
             >
               <Undo2 size={15} />
@@ -97,6 +106,7 @@ export function MaterialBlock({
             <Button
               size="sm"
               variant="secondary"
+              autoFocus={cancelled === 'upload'}
               onClick={() => setMode('upload')}
             >
               <Upload size={15} />
@@ -116,10 +126,11 @@ export function MaterialBlock({
           bookingId={slot.id}
           resets={state === 'approved'}
           onDone={done}
+          onCancel={cancel}
         />
       )}
       {mode === 'return' && latest && (
-        <ReturnForm version={latest} onDone={done} />
+        <ReturnForm version={latest} onDone={done} onCancel={cancel} />
       )}
 
       {older.length > 0 && (
@@ -221,9 +232,11 @@ function ApproveButton({
 function ReturnForm({
   version,
   onDone,
+  onCancel,
 }: {
   version: MaterialVersion
   onDone: () => void
+  onCancel: () => void
 }) {
   const formRef = useDraftRef()
   const [state, action, pending] = useMaterialAction(reviewMaterial, onDone)
@@ -255,7 +268,7 @@ function ReturnForm({
         error={state.error}
         pending={pending}
         submitLabel="Вернуть"
-        onCancel={onDone}
+        onCancel={onCancel}
       />
     </form>
   )
@@ -265,11 +278,13 @@ function UploadForm({
   bookingId,
   resets,
   onDone,
+  onCancel,
 }: {
   bookingId: string
   /** Прошлая версия согласована — предупреждаем, что согласуют заново. */
   resets: boolean
   onDone: () => void
+  onCancel: () => void
 }) {
   const formRef = useDraftRef()
   const [waitUpload, setWaitUpload] = useState(false)
@@ -303,7 +318,7 @@ function UploadForm({
         }
         error={state.errors?.file}
       >
-        <FileDrop name="file" folder="bookings" />
+        <FileDrop name="file" folder="bookings" autoFocus />
       </Field>
       {waitUpload && (
         <FormError tone="warning">
@@ -314,7 +329,7 @@ function UploadForm({
         error={state.error}
         pending={pending}
         submitLabel="На согласование"
-        onCancel={onDone}
+        onCancel={onCancel}
       />
     </form>
   )

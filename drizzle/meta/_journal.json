@@ -85,6 +85,13 @@
       "when": 1798173908997,
       "tag": "0011_materials_events",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798175615696,
+      "tag": "0012_material_file_unique",
+      "breakpoints": true
     }
   ]
 }

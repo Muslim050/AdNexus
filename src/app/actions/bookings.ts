@@ -1,9 +1,10 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
+  MATERIAL_FILE_INDEX,
   advertisers,
   bookingEvents,
   bookingFacts,
@@ -13,10 +14,11 @@ import {
   contracts,
   placementFormats,
   users,
+  type BookingEventKind,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
-import { materialTaken } from '@/lib/data/materials'
+import { materialOwner } from '@/lib/data/materials'
 import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
@@ -136,7 +138,9 @@ async function readBooking(
         errors: {
           reason: rule.moved
             ? 'Напишите, почему переносите бронь'
-            : 'Напишите, почему бронь после дедлайна',
+            : rule.window === 'past'
+              ? 'Напишите, почему бронь задним числом'
+              : 'Напишите, почему бронь после дедлайна',
         },
       },
     }
@@ -259,16 +263,6 @@ async function readBooking(
       },
     }
   }
-  if (!current && values.file && (await materialTaken(values.file))) {
-    return {
-      ok: false,
-      state: {
-        errors: {
-          file: 'Этот файл уже приложен к другой брони — загрузите его заново',
-        },
-      },
-    }
-  }
   // Отключённый бренд новых броней не получает, старые править можно.
   if (
     brand?.status === 'paused' &&
@@ -291,8 +285,10 @@ async function readBooking(
       state: {
         errors: current
           ? {
-              advertiserId:
-                'Для этого рекламодателя ролик обязателен — сначала загрузите материал в карточке брони',
+              // Загруженный сейчас материал остался бы за прежним брендом.
+              advertiserId: current.advertiserId
+                ? 'Для этого рекламодателя ролик обязателен — создайте для него новую бронь'
+                : 'Для этого рекламодателя ролик обязателен — сначала загрузите материал в карточке брони',
             }
           : { file: 'Для этого рекламодателя ролик обязателен' },
       },
@@ -316,6 +312,12 @@ const slotTaken = (v: BookingValues, formatName: string): FormState => ({
     time: `Слот занят: ${formatName} на ${formatDay(v.date)} в ${v.time} уже забронирован`,
   },
 })
+
+const FILE_TAKEN: FormState = {
+  errors: {
+    file: 'Этот файл уже приложен к другой брони — загрузите его заново',
+  },
+}
 
 function refresh() {
   revalidatePath('/today')
@@ -373,6 +375,27 @@ export async function createBooking(
   const status: BookingStatus =
     isEditor(user.role) && isBookingStatus(requested) ? requested : 'sent'
 
+  const booked: FormState = {
+    ok: true,
+    message:
+      user.role === 'advertiser'
+        ? `Заявка отправлена: ${formatDay(values.date)} ${values.time}, ${formatName}`
+        : `Слот забронирован: ${formatDay(values.date)} ${values.time}, ${formatName}`,
+  }
+  const owner = values.file && (await materialOwner(values.file))
+  if (owner) {
+    // Повтор той же отправки после обрыва связи: бронь уже есть.
+    const repeated =
+      owner.formatId === values.formatId &&
+      owner.date === values.date &&
+      owner.time === values.time &&
+      owner.advertiserId === values.advertiserId &&
+      owner.createdBy === user.name
+    if (!repeated) return FILE_TAKEN
+    refresh()
+    return booked
+  }
+
   const db = getDb()
   const id = crypto.randomUUID()
   try {
@@ -407,18 +430,13 @@ export async function createBooking(
         : []),
     ])
   } catch (err) {
+    if (isUniqueViolation(err, MATERIAL_FILE_INDEX)) return FILE_TAKEN
     if (isUniqueViolation(err)) return slotTaken(values, formatName)
     throw err
   }
 
   refresh()
-  return {
-    ok: true,
-    message:
-      user.role === 'advertiser'
-        ? `Заявка отправлена: ${formatDay(values.date)} ${values.time}, ${formatName}`
-        : `Слот забронирован: ${formatDay(values.date)} ${values.time}, ${formatName}`,
-  }
+  return booked
 }
 
 /** Правка брони. Сдвиг даты или времени попадает в историю переносов. */
@@ -453,7 +471,7 @@ export async function updateBooking(
   const db = getDb()
   try {
     // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
-    await db.batch([
+    const [updated] = await db.batch([
       db
         .update(bookings)
         // Менеджера, назначенного площадкой, рекламодатель не сбрасывает.
@@ -466,24 +484,61 @@ export async function updateBooking(
               }
             : kept,
         )
-        .where(eq(bookings.id, id)),
+        .where(
+          and(
+            eq(bookings.id, id),
+            // Пока форма открыта, бронь могли передать другому бренду или
+            // приложить к ней его материал.
+            sql`${bookings.advertiserId} is not distinct from ${existing.advertiserId}::uuid`,
+            existing.advertiserId &&
+              existing.advertiserId !== values.advertiserId
+              ? isNull(bookings.file)
+              : undefined,
+          ),
+        )
+        .returning({ id: bookings.id }),
       ...(rule.moved
         ? [
-            db.insert(bookingEvents).values({
-              bookingId: id,
-              kind: 'moved',
-              fromDate: existing.date,
-              fromTime: existing.time,
-              toDate: values.date,
-              toTime: values.time,
-              late: rule.window !== 'open',
-              leadMinutes: LEAD_MINUTES,
-              reason,
-              createdBy: user.name,
-            }),
+            // Из самой брони: если её не изменили выше, записи о переносе нет.
+            db.insert(bookingEvents).select(
+              db
+                .select({
+                  id: sql<string>`gen_random_uuid()`.as('id'),
+                  bookingId: bookings.id,
+                  kind: sql<BookingEventKind>`'moved'`.as('kind'),
+                  fromDate: sql<string>`${existing.date}::date`.as('from_date'),
+                  fromTime: sql<string>`${existing.time}::text`.as('from_time'),
+                  toDate: bookings.date,
+                  toTime: bookings.time,
+                  late: sql<boolean>`${rule.window !== 'open'}::boolean`.as(
+                    'late',
+                  ),
+                  leadMinutes: sql<number>`${LEAD_MINUTES}::int`.as(
+                    'lead_minutes',
+                  ),
+                  reason: sql<string>`${reason}::text`.as('reason'),
+                  createdBy: sql<string>`${user.name}::text`.as('created_by'),
+                  createdAt: sql<Date>`now()`.as('created_at'),
+                })
+                .from(bookings)
+                .where(
+                  and(
+                    eq(bookings.id, id),
+                    eq(bookings.date, values.date),
+                    eq(bookings.time, values.time),
+                  ),
+                ),
+            ),
           ]
         : []),
     ])
+    if (!updated.length) {
+      refresh()
+      return {
+        error:
+          'Бронь успели изменить или снять. Закройте форму и проверьте карточку',
+      }
+    }
   } catch (err) {
     if (isUniqueViolation(err)) return slotTaken(values, formatName)
     throw err

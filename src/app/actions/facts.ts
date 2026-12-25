@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, desc, eq, ne } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   bookingFacts,
@@ -89,13 +89,6 @@ export async function saveFact(
     .limit(1)
   if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
 
-  const [material] = await db
-    .select({ status: bookingMaterials.status })
-    .from(bookingMaterials)
-    .where(eq(bookingMaterials.bookingId, bookingId))
-    .orderBy(desc(bookingMaterials.version))
-    .limit(1)
-
   const now = Date.now()
   const publishedAt = published ? new Date(`${date}T${time}:00+05:00`) : null
   if (publishedAt && publishedAt.getTime() > now + 60_000) {
@@ -115,25 +108,25 @@ export async function saveFact(
     comment,
     // План запоминаем один раз — при первом внесении.
     planImpressions: booking.fact?.planImpressions ?? booking.planImpressions,
-    materialApproved: approvalAtRelease(
-      outcome,
-      material?.status === 'approved',
-      booking.fact,
-    ),
+    // Согласование читаем в самой записи: его могли дать секунду назад.
+    materialApproved:
+      approvalAtRelease(outcome, true, booking.fact) &&
+      sql<boolean>`coalesce((select m.status = 'approved' from ${bookingMaterials} m where m.booking_id = ${bookingId} order by m.version desc limit 1), false)`,
     createdBy: user.name,
   }
-  await db
+  const [saved] = await db
     .insert(bookingFacts)
     .values({ bookingId, ...values })
     .onConflictDoUpdate({
       target: bookingFacts.bookingId,
       set: { ...values, updatedAt: new Date() },
     })
+    .returning({ materialApproved: bookingFacts.materialApproved })
 
   const old = booking.fact?.screenshot
   if (old && old.pathname !== values.screenshot?.pathname) await dropFile(old)
 
-  const { verdict, notes } = checkFact(booking, values)
+  const { verdict, notes } = checkFact(booking, { ...values, ...saved })
   if (verdict === 'matched') {
     await db
       .update(bookings)
