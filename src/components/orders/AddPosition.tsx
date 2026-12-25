@@ -8,6 +8,7 @@ import type {
   ContractChoice,
 } from '@/components/calendar/BookingFields'
 import { CreateDrawer } from '@/components/forms/CreateDrawer'
+import { OverReason } from '@/components/forms/OverReason'
 import { Field, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
 import { contractsFor } from '@/lib/agencies'
@@ -146,6 +147,7 @@ function PositionFields({
           />
         </Field>
       )}
+      <OverReason error={errors?.overReason} />
     </>
   )
 }

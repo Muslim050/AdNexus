@@ -106,6 +106,10 @@ export function isUniqueViolation(err: unknown, index?: string): boolean {
   return !!found && (!index || found.constraint === index)
 }
 
+/** Ошибка Postgres с этим кодом. */
+export const hasPgCode = (err: unknown, code: string): boolean =>
+  !!pgError(err, code)
+
 /** Строки, на которую ссылается запись, уже нет — код 23503. */
 export const isForeignKeyViolation = (err: unknown): boolean =>
   !!pgError(err, '23503')

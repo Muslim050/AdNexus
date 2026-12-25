@@ -27,6 +27,21 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import {
+  blockText,
+  isOver,
+  overRefusal,
+  overText,
+  type ChannelIssue,
+} from '@/lib/channels'
+import {
+  RULES_CHANGED,
+  channelIssues,
+  isRuleBroken,
+  keepsRules,
+  lockChannels,
+  type Placed,
+} from '@/lib/data/channels'
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { orderCatalog } from '@/lib/data/orderCatalog'
@@ -72,6 +87,7 @@ function refresh() {
   revalidatePath('/orders/finance')
   revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/directory')
+  revalidatePath('/directory/channels')
   revalidatePath('/facts')
 }
 
@@ -139,6 +155,7 @@ export async function createOrder(
 
 /** Публикация заказа: к чему относится, где стоит и сколько стоит. */
 interface Placement {
+  id: string
   key: number
   itemId: string
   format: OrderFormat
@@ -147,7 +164,18 @@ interface Placement {
   amount: number | null
   file: AttachedFile | null
   late: boolean
+  /** Чем публикация нарушает правила канала — с причиной или до неё. */
+  over?: ChannelIssue
 }
+
+const toPlaced = (p: Placement): Placed => ({
+  key: String(p.key),
+  id: p.id,
+  formatId: p.format.id,
+  date: p.date,
+  time: p.time,
+  allowed: !!p.over,
+})
 
 /** Позиция, готовая к записи. */
 interface NewItem {
@@ -196,7 +224,7 @@ async function placeOrder(
 
   const checked = await checkPositions(fd, values, errors)
   if ('state' in checked) return checked.state
-  const { items, placements, reason } = checked
+  const { items, placements, reason, overReason } = checked
 
   const db = getDb()
   const orderId = crypto.randomUUID()
@@ -210,7 +238,15 @@ async function placeOrder(
         requestKey,
         createdBy: user.name,
       }),
-      ...positionRows({ orderId, values, reason, user, items, placements }),
+      ...positionRows({
+        orderId,
+        values,
+        reason,
+        user,
+        items,
+        placements,
+        overReason,
+      }),
     ]),
   )
 }
@@ -226,7 +262,12 @@ async function checkPositions(
   /** Позиция к готовому заказу: её id и прежний менеджер заказа. */
   added?: { itemId: string; managerId: string },
 ): Promise<
-  | { items: NewItem[]; placements: Placement[]; reason: string }
+  | {
+      items: NewItem[]
+      placements: Placement[]
+      reason: string
+      overReason: string
+    }
   | { state: FormState }
 > {
   const reason = text(fd, 'reason', 500)
@@ -287,34 +328,53 @@ async function checkPositions(
       position.amount,
     ),
   }))
-  const placements = items.flatMap(({ id, position, target, quote }) =>
-    publicationsOf(target, position.quantity).map(({ format }, i) => {
-      const { key, date, time } = position.slots[i]
-      return {
-        key,
-        itemId: id,
-        format,
-        date,
-        time,
-        amount: quote.shares[i] ?? null,
-        file: parseAttachedFile(fd.get(`file-${key}`), 'bookings'),
-        // Дедлайн — по часам сервера: время на устройстве могут сдвинуть.
-        late: bookingRule({
-          slot: { date, time },
-          previous: null,
-          staff: true,
-          now,
-        }).needsReason,
-      }
-    }),
+  const planned: Placement[] = items.flatMap(
+    ({ id, position, target, quote }) =>
+      publicationsOf(target, position.quantity).map(({ format }, i) => {
+        const { key, date, time } = position.slots[i]
+        return {
+          id: crypto.randomUUID(),
+          key,
+          itemId: id,
+          format,
+          date,
+          time,
+          amount: quote.shares[i] ?? null,
+          file: parseAttachedFile(fd.get(`file-${key}`), 'bookings'),
+          // Дедлайн — по часам сервера: время на устройстве могут сдвинуть.
+          late: bookingRule({
+            slot: { date, time },
+            previous: null,
+            staff: true,
+            now,
+          }).needsReason,
+        }
+      }),
   )
 
   Object.assign(
     errors,
     amountErrors(items),
-    fileErrors(placements, parties.creativeRequired),
-    await takenErrors(placements),
+    fileErrors(planned, parties.creativeRequired),
   )
+  const [taken, issues] = await Promise.all([
+    takenErrors(planned),
+    channelIssues(planned.map(toPlaced)),
+  ])
+  Object.assign(errors, taken)
+  const placements = planned.map((p) => ({
+    ...p,
+    over: issues.get(String(p.key)),
+  }))
+  for (const { key, over } of placements) {
+    if (over?.block) {
+      errors[`slots.${key}.date`] = blockText(over.channel, over.block)
+    }
+  }
+  // Своя причина: у поздней публикации и у лимита основания разные.
+  const overReason = text(fd, 'overReason', 500)
+  const over = [...issues.values()].filter(isOver)
+  if (over.length && !overReason) errors.overReason = overRefusal(over)
   if (placements.some((p) => p.late) && !reason) {
     errors.reason =
       'В заказе есть публикации после дедлайна или задним числом — напишите почему'
@@ -330,7 +390,7 @@ async function checkPositions(
     refresh()
     return { state: { error: stale } }
   }
-  return { items, placements, reason }
+  return { items, placements, reason, overReason }
 }
 
 /** Запись одной транзакцией. null — записано, иначе — кто занял место. */
@@ -341,6 +401,7 @@ async function save(
   try {
     await write()
   } catch (err) {
+    if (isRuleBroken(err)) return { error: RULES_CHANGED }
     if (!isUniqueViolation(err)) throw err
     // Слот или файл заняли, пока мы проверяли. Не записано ничего.
     const taken = await takenErrors(placements)
@@ -410,6 +471,7 @@ function positionRows({
   orderId,
   values,
   reason,
+  overReason,
   user,
   items,
   placements,
@@ -417,6 +479,7 @@ function positionRows({
   orderId: string
   values: OrderValues
   reason: string
+  overReason: string
   user: SessionUser
   items: NewItem[]
   placements: Placement[]
@@ -441,9 +504,7 @@ function positionRows({
   // Один порядок у всех заказов: два встречных не запрут слоты друг друга.
   const order = (p: Placement) =>
     `${p.date} ${p.time} ${p.format.channel ?? ''} ${p.format.id}`
-  const slots = placements
-    .map((p) => ({ ...p, id: crypto.randomUUID() }))
-    .sort((a, b) => (order(a) < order(b) ? -1 : 1))
+  const slots = placements.toSorted((a, b) => (order(a) < order(b) ? -1 : 1))
   const materials = slots.flatMap((p) =>
     p.file ? [{ bookingId: p.id, version: 1, file: p.file, createdBy }] : [],
   )
@@ -459,10 +520,27 @@ function positionRows({
       reason,
       createdBy,
     }))
+  const overs = slots.flatMap((p) =>
+    p.over
+      ? [
+          {
+            bookingId: p.id,
+            kind: 'over' as const,
+            toDate: p.date,
+            toTime: p.time,
+            leadMinutes: LEAD_MINUTES,
+            reason: overReason,
+            note: overText(p.over),
+            createdBy,
+          },
+        ]
+      : [],
+  )
   const formatIds = [...new Set(slots.map((p) => p.format.id))].sort()
 
   return [
     ...formatIds.map((id) => lockFormat(id, 'share')),
+    ...(formatIds.length ? [lockChannels(formatIds)] : []),
     db.insert(orderItems).values(
       items.map(({ id, position, target, quote }, i) => ({
         id,
@@ -513,6 +591,8 @@ function positionRows({
       ? [db.insert(bookingMaterials).values(materials)]
       : []),
     ...(events.length ? [db.insert(bookingEvents).values(events)] : []),
+    ...(overs.length ? [db.insert(bookingEvents).values(overs)] : []),
+    ...(slots.length ? [keepsRules(slots.map(toPlaced))] : []),
   ]
 }
 
@@ -615,13 +695,21 @@ async function placeItem(
     { itemId, managerId: values.managerId },
   )
   if ('state' in checked) return checked.state
-  const { items, placements, reason } = checked
+  const { items, placements, reason, overReason } = checked
 
   try {
     return await save(placements, () =>
       db.batch([
         lockOrder(orderId),
-        ...positionRows({ orderId, values, reason, user, items, placements }),
+        ...positionRows({
+          orderId,
+          values,
+          reason,
+          user,
+          items,
+          placements,
+          overReason,
+        }),
       ]),
     )
   } catch (err) {

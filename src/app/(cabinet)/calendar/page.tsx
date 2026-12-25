@@ -19,6 +19,7 @@ import {
   managerOptions,
   listedBookings,
 } from '@/lib/data/bookings'
+import { blocksBetween } from '@/lib/data/channels'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
 import {
@@ -93,9 +94,10 @@ async function Calendar({
     down: feedPages(down),
   }
 
-  const [slots, listed, formats, managers, advertisers, contracts] =
+  const [slots, blocks, listed, formats, managers, advertisers, contracts] =
     await Promise.all([
       bookingsBetween(from, to),
+      blocksBetween(from, to),
       period.mode === 'all'
         ? feedBookings(today, period.up, period.down)
         : listedBookings(
@@ -115,6 +117,7 @@ async function Calendar({
       weekStart={weekStart}
       today={today}
       slots={slots.map((s) => ({ ...s, createdAt: undefined }))}
+      blocks={blocks}
       period={period}
       listed={listed.rows}
       moreBefore={listed.moreBefore}

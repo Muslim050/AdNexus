@@ -148,6 +148,13 @@
       "when": 1798220500107,
       "tag": "0020_agencies",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798223961470,
+      "tag": "0021_channel_rules",
+      "breakpoints": true
     }
   ]
 }

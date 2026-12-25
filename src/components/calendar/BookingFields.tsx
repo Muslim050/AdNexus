@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { OverReason } from '@/components/forms/OverReason'
 import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Input, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
@@ -322,6 +323,7 @@ export function BookingFields({
           <Textarea name="reason" rows={2} maxLength={500} />
         </Field>
       )}
+      <OverReason error={errors?.overReason} />
 
       {!isAdvertiser && (
         <div className="grid gap-5 sm:grid-cols-2">

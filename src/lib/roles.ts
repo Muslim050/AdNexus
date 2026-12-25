@@ -73,6 +73,7 @@ export const PERMISSIONS: {
   { label: 'Добавлять и менять бренды и договоры', roles: EDITORS },
   { label: 'Выдавать доступ рекламодателям', roles: EDITORS },
   { label: 'Менять форматы, пакеты и цены в справочнике', roles: EDITORS },
+  { label: 'Менять правила каналов и закрывать даты', roles: EDITORS },
   { label: 'Добавлять сотрудников и менять роли', roles: OWNERS },
 ]
 

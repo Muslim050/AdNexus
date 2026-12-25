@@ -90,6 +90,7 @@ function readFormat(fd: FormData) {
 function refresh() {
   revalidatePath('/directory')
   revalidatePath('/directory/packages')
+  revalidatePath('/directory/channels')
   revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')

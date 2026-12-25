@@ -207,6 +207,7 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
             toTime: e.toTime,
             late: e.late,
             reason: e.reason,
+            note: e.note,
             createdBy: e.createdBy,
             createdAt: e.createdAt.toISOString(),
           })),

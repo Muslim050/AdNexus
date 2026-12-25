@@ -15,6 +15,8 @@ import { createBooking, updateBooking } from '@/app/actions/bookings'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
+import type { CalendarBlock } from '@/lib/data/channels'
+import { formatPeriod } from '@/lib/dates'
 import { isSingleSlot } from '@/lib/formats'
 import { isBooker, type Role } from '@/lib/roles'
 import { useSessionUser } from '@/components/session/SessionProvider'
@@ -89,6 +91,8 @@ interface Props {
   weekStart: string
   today: string
   slots: CalendarSlot[]
+  /** Дни на экране, на которые каналы закрыты. */
+  blocks: CalendarBlock[]
   /** Список справа: его период и публикации. */
   period: ListPeriod
   listed: CalendarSlot[]
@@ -109,6 +113,7 @@ export function CalendarView({
   weekStart,
   today,
   slots,
+  blocks,
   period,
   listed,
   moreBefore,
@@ -332,6 +337,20 @@ export function CalendarView({
             )}
           </div>
         </div>
+
+        {blocks.length > 0 && (
+          <ul className="border-b border-line bg-hatch px-4 py-2 text-[13px] text-ink-soft [overflow-wrap:anywhere]">
+            {blocks.map((b) => (
+              <li key={b.id} className="tnum">
+                <span className="font-semibold text-ink">
+                  Недоступно: {b.channel}
+                </span>
+                , {formatPeriod(b.startDate, b.endDate)}
+                {b.reason && ` · ${b.reason}`}
+              </li>
+            ))}
+          </ul>
+        )}
 
         {view === 'month' ? (
           <MonthGrid

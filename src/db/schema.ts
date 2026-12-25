@@ -446,6 +446,50 @@ export const orderServices = pgTable(
   ],
 )
 
+/**
+ * Правила канала: сколько публикаций в день и через сколько минут. Пусто —
+ * правила нет. Канал — как в `placement_formats.channel`, буква в букву.
+ */
+export const channelRules = pgTable(
+  'channel_rules',
+  {
+    channel: text('channel').primaryKey(),
+    dailyLimit: integer('daily_limit'),
+    minInterval: integer('min_interval'),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('channel_rules_limit_check', sql`${t.dailyLimit} >= 1`),
+    check(
+      'channel_rules_interval_check',
+      sql`${t.minInterval} between 1 and 1440`,
+    ),
+  ],
+)
+
+export const CHANNEL_BLOCK_INDEX = 'channel_blocks_period_unique'
+
+/** Дни, на которые канал закрыт. Принятые раньше брони остаются. */
+export const channelBlocks = pgTable(
+  'channel_blocks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channel: text('channel').notNull(),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    /** Последний закрытый день. */
+    endDate: date('end_date', { mode: 'string' }).notNull(),
+    reason: text('reason').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Двойной клик вторую такую же не создаст.
+    uniqueIndex(CHANNEL_BLOCK_INDEX).on(t.channel, t.startDate, t.endDate),
+    check('channel_blocks_period_check', sql`${t.endDate} >= ${t.startDate}`),
+  ],
+)
+
 export const BOOKING_CHANNEL_INDEX = 'bookings_channel_unique'
 
 /**
@@ -629,8 +673,11 @@ export const bookingMaterials = pgTable(
   ],
 )
 
-/** late — бронь после дедлайна или задним числом, moved — перенос. */
-export type BookingEventKind = 'late' | 'moved'
+/**
+ * late — бронь после дедлайна или задним числом, moved — перенос, over —
+ * сверх лимита или интервала канала.
+ */
+export type BookingEventKind = 'late' | 'moved' | 'over'
 
 /** Исключения и переносы брони: с какого времени на какое, почему и кто. */
 export const bookingEvents = pgTable(
@@ -651,6 +698,8 @@ export const bookingEvents = pgTable(
     /** Дедлайн, который действовал тогда: правило могут сменить. */
     leadMinutes: integer('lead_minutes').notNull(),
     reason: text('reason').notNull().default(''),
+    /** Какое правило канала превышено — словами: его потом могут сменить. */
+    note: text('note').notNull().default(''),
     createdBy: text('created_by').notNull(),
     createdAt: createdAt(),
   },

@@ -83,6 +83,8 @@ export interface BookingEvent {
   /** Новое время было уже за дедлайном. */
   late: boolean
   reason: string
+  /** Какое правило канала превышено. */
+  note: string
   createdBy: string
   createdAt: string
 }

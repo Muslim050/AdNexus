@@ -17,6 +17,22 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import {
+  blockText,
+  clientText,
+  isOver,
+  overRefusal,
+  overText,
+  type ChannelIssue,
+} from '@/lib/channels'
+import {
+  RULES_CHANGED,
+  channelIssues,
+  isRuleBroken,
+  keepsRules,
+  lockChannels,
+  type Placed,
+} from '@/lib/data/channels'
 import { writableBookings } from '@/lib/data/clientScope'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
@@ -307,6 +323,44 @@ async function readBooking(
   }
 }
 
+/**
+ * Правила канала: блокировку не обойти никому, лимит и интервал сотрудник
+ * превышает с причиной — своей, а не той, что у поздней брони.
+ */
+async function checkChannel(
+  placed: Omit<Placed, 'key' | 'allowed'>,
+  fd: FormData,
+  user: SessionUser,
+): Promise<
+  | { ok: true; placed: Placed; over: ChannelIssue | null; overReason: string }
+  | { ok: false; state: FormState }
+> {
+  const overReason = text(fd, 'overReason', 500)
+  const row = { ...placed, key: placed.id }
+  const issue = (await channelIssues([row])).get(row.key)
+  if (!issue) return { ok: true, placed: row, over: null, overReason }
+  const refused = (errors: Record<string, string>) => ({
+    ok: false as const,
+    state: { errors },
+  })
+  if (user.role === 'advertiser') {
+    const field = issue.block || issue.limit ? 'date' : 'time'
+    return refused({ [field]: clientText(issue) })
+  }
+  if (issue.block) {
+    return refused({ date: blockText(issue.channel, issue.block) })
+  }
+  if (isOver(issue) && !overReason) {
+    return refused({ overReason: overRefusal([issue]) })
+  }
+  return {
+    ok: true,
+    placed: { ...row, allowed: true },
+    over: issue,
+    overReason,
+  }
+}
+
 /** Слот занят: этим форматом или другим, но на том же месте канала. */
 const slotTaken = (
   err: unknown,
@@ -318,6 +372,12 @@ const slotTaken = (
       ? `Канал занят: «${format.channel}» на ${formatDay(v.date)} в ${v.time} уже отдан другой публикации`
       : `Слот занят: ${format.name} на ${formatDay(v.date)} в ${v.time} уже забронирован`,
   },
+})
+
+const slotOf = ({ formatId, date, time }: BookingValues) => ({
+  formatId,
+  date,
+  time,
 })
 
 /** Канал брони — из формата в момент записи, а не из прочитанного раньше. */
@@ -339,6 +399,7 @@ function refresh() {
   revalidatePath('/orders/finance')
   revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/directory')
+  revalidatePath('/directory/channels')
   revalidatePath('/facts')
 }
 
@@ -347,6 +408,7 @@ async function editableBooking(id: string, user: SessionUser) {
   const [row] = await getDb()
     .select({
       formatId: bookings.formatId,
+      channel: bookings.channel,
       contractId: bookings.contractId,
       managerId: bookings.managerId,
       campaignName: bookings.campaignName,
@@ -419,10 +481,14 @@ export async function createBooking(
 
   const db = getDb()
   const id = crypto.randomUUID()
+  const checked = await checkChannel({ id, ...slotOf(values) }, fd, user)
+  if (!checked.ok) return checked.state
+  const { placed, over, overReason } = checked
   try {
     // Одной транзакцией: бронь без версии материала или причины не появится.
     await db.batch([
       lockFormat(values.formatId, 'share'),
+      lockChannels([values.formatId]),
       db.insert(bookings).values({
         ...values,
         id,
@@ -454,8 +520,24 @@ export async function createBooking(
             }),
           ]
         : []),
+      ...(over
+        ? [
+            db.insert(bookingEvents).values({
+              bookingId: id,
+              kind: 'over',
+              toDate: values.date,
+              toTime: values.time,
+              leadMinutes: LEAD_MINUTES,
+              reason: overReason,
+              note: overText(over),
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+      keepsRules([placed]),
     ])
   } catch (err) {
+    if (isRuleBroken(err)) return { error: RULES_CHANGED }
     if (isUniqueViolation(err, MATERIAL_FILE_INDEX)) return FILE_TAKEN
     if (isUniqueViolation(err)) return slotTaken(err, values, format)
     throw err
@@ -532,6 +614,14 @@ export async function updateBooking(
       ? requested
       : existing.status
 
+  const checked = await checkChannel(
+    { id, ...slotOf(values), from: existing },
+    fd,
+    user,
+  )
+  if (!checked.ok) return checked.state
+  const { placed, over, overReason } = checked
+
   // Файл правкой не пишем: пока форма открыта, могли загрузить новую версию.
   const kept = {
     ...values,
@@ -550,8 +640,9 @@ export async function updateBooking(
   const db = getDb()
   try {
     // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
-    const [, , updated] = await db.batch([
+    const [, , , updated] = await db.batch([
       lockFormat(values.formatId, 'share'),
+      lockChannels([values.formatId]),
       // Оплату, которую вносят прямо сейчас, условия ниже увидят.
       lockBooking(id),
       db
@@ -599,40 +690,63 @@ export async function updateBooking(
           ),
         )
         .returning({ id: bookings.id }),
-      ...(rule.moved
-        ? [
-            // Из самой брони: если её не изменили выше, записи о переносе нет.
-            db.insert(bookingEvents).select(
-              db
-                .select({
-                  id: sql<string>`gen_random_uuid()`.as('id'),
-                  bookingId: bookings.id,
-                  kind: sql<BookingEventKind>`'moved'`.as('kind'),
-                  fromDate: sql<string>`${existing.date}::date`.as('from_date'),
-                  fromTime: sql<string>`${existing.time}::text`.as('from_time'),
-                  toDate: bookings.date,
-                  toTime: bookings.time,
-                  late: sql<boolean>`${rule.window !== 'open'}::boolean`.as(
-                    'late',
-                  ),
-                  leadMinutes: sql<number>`${LEAD_MINUTES}::int`.as(
-                    'lead_minutes',
-                  ),
-                  reason: sql<string>`${reason}::text`.as('reason'),
-                  createdBy: sql<string>`${user.name}::text`.as('created_by'),
-                  createdAt: sql<Date>`now()`.as('created_at'),
-                })
-                .from(bookings)
-                .where(
-                  and(
-                    eq(bookings.id, id),
-                    eq(bookings.date, values.date),
-                    eq(bookings.time, values.time),
-                  ),
-                ),
+      // Из самой брони: если её не изменили выше, записей в истории нет.
+      ...[
+        ...(rule.moved
+          ? [
+              {
+                kind: 'moved' as const,
+                from: existing,
+                late: rule.window !== 'open',
+                reason,
+                note: '',
+              },
+            ]
+          : []),
+        ...(over
+          ? [
+              {
+                kind: 'over' as const,
+                from: null,
+                late: false,
+                reason: overReason,
+                note: overText(over),
+              },
+            ]
+          : []),
+      ].map((e) =>
+        db.insert(bookingEvents).select(
+          db
+            .select({
+              id: sql<string>`gen_random_uuid()`.as('id'),
+              bookingId: bookings.id,
+              kind: sql<BookingEventKind>`${e.kind}::text`.as('kind'),
+              fromDate: sql<string>`${e.from?.date ?? null}::date`.as(
+                'from_date',
+              ),
+              fromTime: sql<string>`${e.from?.time ?? null}::text`.as(
+                'from_time',
+              ),
+              toDate: bookings.date,
+              toTime: bookings.time,
+              late: sql<boolean>`${e.late}::boolean`.as('late'),
+              leadMinutes: sql<number>`${LEAD_MINUTES}::int`.as('lead_minutes'),
+              reason: sql<string>`${e.reason}::text`.as('reason'),
+              note: sql<string>`${e.note}::text`.as('note'),
+              createdBy: sql<string>`${user.name}::text`.as('created_by'),
+              createdAt: sql<Date>`now()`.as('created_at'),
+            })
+            .from(bookings)
+            .where(
+              and(
+                eq(bookings.id, id),
+                eq(bookings.date, values.date),
+                eq(bookings.time, values.time),
+              ),
             ),
-          ]
-        : []),
+        ),
+      ),
+      keepsRules([placed]),
     ])
     if (!updated.length) {
       refresh()
@@ -650,6 +764,7 @@ export async function updateBooking(
       }
     }
   } catch (err) {
+    if (isRuleBroken(err)) return { error: RULES_CHANGED }
     if (isUniqueViolation(err)) return slotTaken(err, values, format)
     throw err
   }

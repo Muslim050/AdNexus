@@ -7,6 +7,7 @@ import type {
   ContractChoice,
   ManagerChoice,
 } from '@/components/calendar/BookingFields'
+import { OverReason } from '@/components/forms/OverReason'
 import { Button } from '@/components/ui/Button'
 import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Input, Textarea } from '@/components/ui/Field'
@@ -303,6 +304,7 @@ export function OrderFields({
           />
         </Field>
       )}
+      <OverReason error={errors?.overReason} />
 
       <Field label="Комментарий" error={errors?.comment}>
         <Textarea name="comment" rows={3} maxLength={1000} />
