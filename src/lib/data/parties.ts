@@ -1,20 +1,29 @@
 import 'server-only'
 import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { advertisers, contracts, users } from '@/db/schema'
+import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
+import { contractFits } from '@/lib/agencies'
 import { EDITORS } from '@/lib/roles'
+import { todayTashkent } from '@/lib/week'
 
 /**
- * Менеджер, договор и рекламодатель брони или заказа: договор — у этого
- * бренда, менеджер ведёт брони, бренд не отключён. При правке (`current`)
- * прежних менеджера и бренд заново не проверяем: их могли отключить.
+ * Менеджер, договор и рекламодатель брони или заказа: договор — этого бренда
+ * или агентства, которое его сегодня ведёт, менеджер ведёт брони, никто не
+ * отключён. При правке (`current`) прежних менеджера, бренд и договор заново
+ * не проверяем: их могли отключить, а агентство — перестать вести бренд.
  */
 export async function checkParties(
   next: { managerId: string | null; advertiserId: string; contractId: string },
-  current?: { managerId: string | null; advertiserId: string | null },
+  current?: {
+    managerId: string | null
+    advertiserId: string | null
+    contractId: string | null
+  } | null,
+  /** Рекламодатель: договоры агентств ему недоступны и не называются. */
+  ownContractOnly = false,
 ) {
   const db = getDb()
-  const [managerOk, [contract], [brand]] = await Promise.all([
+  const [managerOk, [found], [brand], links] = await Promise.all([
     next.managerId && next.managerId !== current?.managerId
       ? db
           .select({ id: users.id })
@@ -36,28 +45,55 @@ export async function checkParties(
         status: contracts.status,
         startDate: contracts.startDate,
         endDate: contracts.endDate,
+        advertiserId: contracts.advertiserId,
+        clientKind: advertisers.kind,
+        clientStatus: advertisers.status,
       })
       .from(contracts)
-      .where(
-        and(
-          eq(contracts.id, next.contractId),
-          eq(contracts.advertiserId, next.advertiserId),
-        ),
-      )
+      .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+      .where(eq(contracts.id, next.contractId))
       .limit(1),
     db
       .select({
+        kind: advertisers.kind,
         status: advertisers.status,
         creativeRequired: advertisers.creativeRequired,
       })
       .from(advertisers)
       .where(eq(advertisers.id, next.advertiserId))
       .limit(1),
+    db
+      .select()
+      .from(agencyBrands)
+      .where(eq(agencyBrands.brandId, next.advertiserId)),
   ])
 
   const errors: Record<string, string> = {}
   if (!managerOk) errors.managerId = 'Менеджер не найден'
-  if (!contract) errors.contractId = 'Договор не найден у этого рекламодателя'
+  const kept =
+    !!current &&
+    current.advertiserId === next.advertiserId &&
+    current.contractId === next.contractId
+  const viaAgency = !!found && found.advertiserId !== next.advertiserId
+  const contract =
+    found &&
+    (ownContractOnly
+      ? !viaAgency
+      : kept || contractFits(next.advertiserId, found, links, todayTashkent()))
+      ? found
+      : undefined
+  if (!contract) {
+    errors.contractId =
+      found?.clientKind === 'agency' && !ownContractOnly
+        ? 'Агентство этого договора сейчас не ведёт этот бренд'
+        : 'Договор не найден у этого рекламодателя'
+  } else if (viaAgency && !kept && contract.clientStatus === 'paused') {
+    errors.contractId = 'Агентство отключено'
+  }
+  // Агентство размещает бренды, а само брендом не бывает.
+  if (brand?.kind === 'agency') {
+    errors.advertiserId = 'Это агентство — выберите бренд, который оно ведёт'
+  }
   // Отключённый бренд новых броней не получает, старые править можно.
   if (
     brand?.status === 'paused' &&

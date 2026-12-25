@@ -1,5 +1,12 @@
 import type { BadgeTone } from '@/components/ui/Badge'
 
+/**
+ * Вид клиента: бренд рекламируется, агентство заключает договор и ведёт чужие
+ * бренды. Задаётся при создании и не меняется: к нему привязаны договоры.
+ */
+export const ADVERTISER_KINDS = ['brand', 'agency'] as const
+export type AdvertiserKind = (typeof ADVERTISER_KINDS)[number]
+
 /** Статус бренда: отключённый не бронирует и не входит в кабинет. */
 export const ADVERTISER_STATUSES = ['active', 'paused'] as const
 export type AdvertiserStatus = (typeof ADVERTISER_STATUSES)[number]

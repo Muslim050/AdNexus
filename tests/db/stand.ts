@@ -203,12 +203,15 @@ export async function person(role: Role, advertiserId?: string) {
   return row
 }
 
-export async function brand() {
+/** Агентство с договором и входом. */
+export const agency = () => brand('agency')
+
+export async function brand(kind: 'brand' | 'agency' = 'brand') {
   const n = next()
   const db = getDb()
   const [advertiser] = await db
     .insert(advertisers)
-    .values({ name: `Бренд ${n}` })
+    .values({ name: `Бренд ${n}`, kind })
     .returning()
   const [contract] = await db
     .insert(contracts)

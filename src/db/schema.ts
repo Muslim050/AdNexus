@@ -16,7 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type { ReportData } from '../lib/clientReport'
-import type { AdvertiserStatus } from '../lib/advertisers'
+import type { AdvertiserKind, AdvertiserStatus } from '../lib/advertisers'
 import type { BookingStatus } from '../lib/bookings'
 import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
@@ -72,30 +72,73 @@ export const loginAttempts = pgTable('login_attempts', {
 
 /* ------------------------- рекламодатели и договоры ------------------------- */
 
-/** Бренд-рекламодатель. */
-export const advertisers = pgTable('advertisers', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull(),
-  /** Юр. лицо — подставляется в договоры бренда. */
-  legalName: text('legal_name').notNull().default(''),
-  contact: text('contact').notNull().default(''),
-  email: text('email').notNull().default(''),
-  status: text('status').$type<AdvertiserStatus>().notNull().default('active'),
-  /** Без файла новую бронь этого бренда не создать. */
-  creativeRequired: boolean('creative_required').notNull().default(false),
-  /** Реквизиты — по строке на пункт. */
-  requisites: text('requisites').notNull().default(''),
-  color: text('color').notNull().default('#0E7745'),
-  /** Логотип в приватном Blob; без него — инициалы на цвете бренда. */
-  logo: jsonb('logo').$type<AttachedFile>(),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
+/** Клиент: бренд-рекламодатель или агентство, которое ведёт бренды. */
+export const advertisers = pgTable(
+  'advertisers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<AdvertiserKind>().notNull().default('brand'),
+    name: text('name').notNull(),
+    /** Юр. лицо — подставляется в договоры бренда. */
+    legalName: text('legal_name').notNull().default(''),
+    contact: text('contact').notNull().default(''),
+    email: text('email').notNull().default(''),
+    status: text('status')
+      .$type<AdvertiserStatus>()
+      .notNull()
+      .default('active'),
+    /** Без файла новую бронь этого бренда не создать. */
+    creativeRequired: boolean('creative_required').notNull().default(false),
+    /** Реквизиты — по строке на пункт. */
+    requisites: text('requisites').notNull().default(''),
+    color: text('color').notNull().default('#0E7745'),
+    /** Логотип в приватном Blob; без него — инициалы на цвете бренда. */
+    logo: jsonb('logo').$type<AttachedFile>(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('advertisers_kind_check', sql`${t.kind} in ('brand', 'agency')`),
+  ],
+)
+
+export const AGENCY_LINK_INDEX = 'agency_brands_open_unique'
+
+/**
+ * Какие бренды ведёт агентство и когда. Бренд могут вести несколько агентств
+ * сразу. Заказы от связи не зависят: закрыли её — прежние остаются как были.
+ */
+export const agencyBrands = pgTable(
+  'agency_brands',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    agencyId: uuid('agency_id')
+      .notNull()
+      .references(() => advertisers.id),
+    brandId: uuid('brand_id')
+      .notNull()
+      .references(() => advertisers.id),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    /** Последний день связи; пусто — действует. */
+    endDate: date('end_date', { mode: 'string' }),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Одна открытая связь на пару: двойной клик вторую не создаст.
+    uniqueIndex(AGENCY_LINK_INDEX)
+      .on(t.agencyId, t.brandId)
+      .where(sql`${t.endDate} is null`),
+    index('agency_brands_brand_idx').on(t.brandId),
+    check('agency_brands_period_check', sql`${t.endDate} >= ${t.startDate}`),
+    check('agency_brands_pair_check', sql`${t.agencyId} <> ${t.brandId}`),
+  ],
+)
 
 /** Статус договора — как в Setanta. */
 export type ContractStatus = 'active' | 'completed' | 'terminated'
 
-/** Договор бренда. Кампании создаются из договора. */
+/** Договор клиента: бренда или агентства. Кампании создаются из договора. */
 export const contracts = pgTable(
   'contracts',
   {

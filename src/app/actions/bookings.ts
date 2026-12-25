@@ -199,7 +199,7 @@ async function readBooking(
       .where(eq(placementFormats.id, values.formatId))
       .limit(1),
     formatPrices(values.formatId),
-    checkParties(values, current),
+    checkParties(values, current, isAdvertiser),
   ])
   const refusal = formatRefusal(format, current?.formatId)
   if (!format || refusal) {

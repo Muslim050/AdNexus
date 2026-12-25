@@ -241,7 +241,11 @@ async function checkPositions(
     // Отключённому бренду новых публикаций не продаём и в старый заказ.
     checkParties(
       values,
-      added && { managerId: added.managerId, advertiserId: null },
+      added && {
+        managerId: added.managerId,
+        advertiserId: null,
+        contractId: null,
+      },
     ),
     orderCatalog(),
   ])

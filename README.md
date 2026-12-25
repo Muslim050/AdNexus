@@ -34,7 +34,8 @@ npm run db:seed
 | `npm run db:studio`   | Drizzle Studio — просмотр таблиц                                                |
 
 Клиент — `getDb()` из [src/db/index.ts](src/db/index.ts), только на сервере.
-Таблицы: `users`, `login_attempts`, `advertisers`, `contracts`, `campaigns`,
+Таблицы: `users`, `login_attempts`, `advertisers`, `agency_brands`,
+`contracts`, `campaigns`,
 `placement_formats`, `packages`, `package_items`, `prices`, `orders`,
 `order_items`, `order_services`, `bookings`, `payments`,
 `payment_allocations`, `booking_facts`, `booking_materials`, `booking_events`.
@@ -210,6 +211,19 @@ npx shadcn@latest add <component>
 уникальные индексы в базе. Канал брони берётся из формата; у статей на сайте
 его нет, они могут выйти одновременно. У формата с бронями канал не меняется.
 Дата и время — по Ташкенту.
+
+### Агентства
+
+Агентство — клиент с `kind = 'agency'` в `advertisers`: у него свой договор, а
+какие бренды и когда оно ведёт, записано в `agency_brands`. В заказе и брони
+рекламодатель — бренд, договор — агентства, поэтому скидка, оплаты и аванс —
+агентские. Бренд могут вести несколько агентств сразу.
+
+Договор проверяет `checkParties` ([src/lib/data/parties.ts](src/lib/data/parties.ts)):
+он принадлежит бренду или агентству, которое ведёт бренд в день оформления.
+Первый и последний день связи входят. Закрытая связь прежние заказы не меняет, но
+новую позицию в них уже не продать. Рекламодателю договоры агентств недоступны.
+Вид клиента задают при создании, потом он не меняется.
 
 ## Цены
 

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, it } from 'node:test'
 import { openClient } from './db/neon'
-import { brand, format, person, setupStand, single } from './db/stand'
+import { format, person, setupStand, single } from './db/stand'
 
 /** Миграции до `last` включительно — база, какой она была перед следующей. */
 function migrationsUpTo(last: number) {
@@ -24,9 +24,24 @@ function migrationsUpTo(last: number) {
   return dir
 }
 
-let client: Awaited<ReturnType<typeof brand>>
+/** Бренд с договором — запросом: схема кода новее этой базы. */
+async function oldBrand() {
+  const db = await openClient()
+  try {
+    const { rows } = await db.query(
+      `with a as (insert into advertisers (name) values ('Бренд') returning id)
+       insert into contracts (advertiser_id, number)
+       select id, 'Д-1' from a returning id, advertiser_id`,
+    )
+    return { id: rows[0].advertiser_id, contract: { id: rows[0].id } }
+  } finally {
+    await db.end()
+  }
+}
+
+let client: Awaited<ReturnType<typeof oldBrand>>
 setupStand(async () => {
-  client = await brand()
+  client = await oldBrand()
 }, migrationsUpTo(15))
 
 /** Как drizzle-kit: вся миграция — одна транзакция. */

@@ -43,6 +43,7 @@ function readAdvertiser(fd: FormData) {
 
 function refresh() {
   revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   revalidatePath('/advertisers/contracts')
   revalidatePath('/calendar')
   revalidatePath('/orders')
@@ -57,10 +58,17 @@ export async function createAdvertiser(
   await requireRole(EDITORS)
   const read = readAdvertiser(fd)
   if (!read.ok) return { errors: read.errors }
+  // Вид — только здесь: правка его не меняет.
+  const kind = text(fd, 'kind', 10) === 'agency' ? 'agency' : 'brand'
 
-  await getDb().insert(advertisers).values(read.values)
+  await getDb()
+    .insert(advertisers)
+    .values({ ...read.values, kind })
   refresh()
-  return { ok: true, message: `Рекламодатель ${read.values.name} добавлен` }
+  return {
+    ok: true,
+    message: `${kind === 'agency' ? 'Агентство' : 'Рекламодатель'} ${read.values.name} ${kind === 'agency' ? 'добавлено' : 'добавлен'}`,
+  }
 }
 
 /** Правка рекламодателя; заменённый логотип удаляем из Blob. */
