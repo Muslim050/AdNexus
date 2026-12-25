@@ -17,7 +17,7 @@ import {
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
-import { materialOwner } from '@/lib/data/materials'
+import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
 import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
@@ -637,26 +637,31 @@ export async function deleteBooking(id: string): Promise<FormState> {
     .where(eq(bookingMaterials.bookingId, id))
   // Бронь с поступлениями или фактом не снимаем: вместе с ней пропала бы
   // история выплат и стыковка.
-  // Условие — в самом запросе, чтобы выплата не проскочила между проверкой
-  // и удалением.
-  const removed = await getDb()
-    .delete(bookings)
-    .where(
-      and(
-        eq(bookings.id, id),
-        // Публикацию заказа снимают только вместе с позицией.
-        isNull(bookings.orderItemId),
-        user.role === 'advertiser'
-          ? and(
-              eq(bookings.status, 'sent'),
-              eq(bookings.advertiserId, user.advertiserId ?? ''),
-            )
-          : undefined,
-        sql`not exists (select 1 from ${bookingPayments} p where p.booking_id = ${bookings.id})`,
-        sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
-      ),
-    )
-    .returning({ id: bookings.id, file: bookings.file })
+  // Сначала запираем строку: выплата или факт, которые пишут прямо сейчас,
+  // лягут раньше и попадут в условия удаления — или позже и уже не найдут
+  // брони.
+  const db = getDb()
+  const [, removed] = await db.batch([
+    lockBooking(id),
+    db
+      .delete(bookings)
+      .where(
+        and(
+          eq(bookings.id, id),
+          // Публикацию заказа снимают только вместе с позицией.
+          isNull(bookings.orderItemId),
+          user.role === 'advertiser'
+            ? and(
+                eq(bookings.status, 'sent'),
+                eq(bookings.advertiserId, user.advertiserId ?? ''),
+              )
+            : undefined,
+          sql`not exists (select 1 from ${bookingPayments} p where p.booking_id = ${bookings.id})`,
+          sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
+        ),
+      )
+      .returning({ id: bookings.id, file: bookings.file }),
+  ])
   if (!removed.length) {
     refresh()
     return {
