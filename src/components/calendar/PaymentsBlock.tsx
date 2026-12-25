@@ -20,6 +20,7 @@ import { useToast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { useDraftRef, useFocusFirstError } from '@/lib/draft'
 import { formatSum, type FormState } from '@/lib/forms'
+import { safeAction } from '@/lib/safeAction'
 import { todayTashkent } from '@/lib/week'
 import type { CalendarSlot } from './types'
 
@@ -172,7 +173,10 @@ function PaymentRow({
 
   const remove = () =>
     start(async () => {
-      const result = await deleteBookingPayment(payment.id)
+      const result = await safeAction(
+        deleteBookingPayment(payment.id),
+        'Не удалось удалить поступление. Попробуйте ещё раз.',
+      )
       if (result.ok) toast.success(result.message ?? 'Удалено')
       else toast.error(result.error ?? 'Не удалось удалить')
     })
@@ -235,7 +239,12 @@ function PaymentForm({
   const formRef = useDraftRef()
   const [state, action, pending] = useActionState<FormState, FormData>(
     async (prev, fd) => {
-      const result = await addBookingPayment(prev, fd)
+      // Без сети запрос не уходит, повтор безопасен. Иначе ответ мог
+      // потеряться уже после записи — не зовём повторять вслепую.
+      const failed = navigator.onLine
+        ? 'Сервер не ответил, оплата могла сохраниться. Прежде чем вносить ещё раз, обновите страницу и проверьте историю выплат.'
+        : 'Нет сети, оплата не внесена. Повторите, когда связь появится.'
+      const result = await safeAction(addBookingPayment(prev, fd), failed)
       if (result.ok) {
         toast.success(result.message ?? 'Внесено')
         onDone()

@@ -27,6 +27,7 @@ import { LATE_MINUTES, VERDICT, checkFact } from '@/lib/facts'
 import { MAX_SCREENSHOT_BYTES } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
 import { approvalAtRelease, materialState } from '@/lib/materials'
+import { safeAction } from '@/lib/safeAction'
 
 const num = (n: number) => n.toLocaleString('ru-RU')
 
@@ -192,7 +193,10 @@ function FactForm({
   const [removing, startRemove] = useTransition()
   const [state, action, pending] = useActionState<FormState, FormData>(
     async (prev, fd) => {
-      const result = await saveFact(prev, fd)
+      const result = await safeAction(
+        saveFact(prev, fd),
+        'Не удалось сохранить факт. Попробуйте ещё раз.',
+      )
       if (result.ok) {
         toast.success(result.message ?? 'Факт внесён')
         onDone()
@@ -224,7 +228,10 @@ function FactForm({
 
   const remove = () =>
     startRemove(async () => {
-      const result = await deleteFact(slot.id)
+      const result = await safeAction(
+        deleteFact(slot.id),
+        'Не удалось удалить факт. Попробуйте ещё раз.',
+      )
       if (result.ok) {
         toast.success(result.message ?? 'Факт удалён')
         onDone()

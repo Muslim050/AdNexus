@@ -21,6 +21,7 @@ import { formatPeriod } from '@/lib/dates'
 import { formatPercent } from '@/lib/forms'
 import { textOn } from '@/lib/palette'
 import { isEditor, type Role } from '@/lib/roles'
+import { safeAction } from '@/lib/safeAction'
 import { useNow } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
 import { EventsBlock } from './EventsBlock'
@@ -83,7 +84,10 @@ export function SlotDetails({
   const remove = () => {
     if (!slot) return
     startTransition(async () => {
-      const result = await deleteBooking(slot.id)
+      const result = await safeAction(
+        deleteBooking(slot.id),
+        `Не удалось ${removeLabel.toLowerCase()}. Попробуйте ещё раз.`,
+      )
       if (result.ok) {
         toast.success(result.message ?? 'Бронь снята')
         close()
