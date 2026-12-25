@@ -21,9 +21,9 @@ import { OrderPositionRow } from './OrderPositionRow'
 import {
   emptyPosition,
   newRequestKey,
+  nextDue,
   positionQuote,
   shownSlots,
-  suggestedDue,
   toRequest,
   type PositionState,
 } from './orderForm'
@@ -73,11 +73,7 @@ export function OrderFields({
     if (!campaignName.trim() || campaignName === contract?.campaignName) {
       setCampaignName(next?.campaignName ?? '')
     }
-    // Срок — так же: свою дату другой договор не затирает.
-    const today = todayTashkent()
-    if (due === suggestedDue(contract, today)) {
-      setDue(suggestedDue(next, today))
-    }
+    setDue(nextDue(due, contract, next, todayTashkent()))
     setContractId(id)
   }
   const pickAdvertiser = (id: string) => {

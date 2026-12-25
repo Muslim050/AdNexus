@@ -43,6 +43,14 @@ export const suggestedDue = (
   return due >= today ? due : ''
 }
 
+/** Срок после смены договора: подставленный меняется, вписанный остаётся. */
+export const nextDue = (
+  due: string,
+  from: Parameters<typeof suggestedDue>[0],
+  to: Parameters<typeof suggestedDue>[0],
+  today: string,
+) => (due === suggestedDue(from, today) ? suggestedDue(to, today) : due)
+
 export const emptyPosition = (row: number): PositionState => ({
   row,
   target: '',

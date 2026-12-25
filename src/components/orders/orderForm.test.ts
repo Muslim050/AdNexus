@@ -13,6 +13,7 @@ import {
 import {
   emptyPosition,
   newRequestKey,
+  nextDue,
   positionQuote,
   settle,
   shownSlots,
@@ -196,4 +197,22 @@ it('«Оплатить до» — из договора, прошедшую да
   assert.equal(due('2027-01-09'), '')
   assert.equal(due(null), '')
   assert.equal(suggestedDue(undefined, '2027-01-10'), '')
+})
+
+it('другой договор меняет срок, только если его не вписали сами', () => {
+  const [first, second, past] = ['2027-02-01', '2027-03-01', '2027-01-01'].map(
+    (paymentDate) => ({ paymentDate }),
+  )
+  const next = (
+    due: string,
+    from: typeof first | undefined,
+    to: typeof first | undefined,
+  ) => nextDue(due, from, to, '2027-01-10')
+  assert.equal(next('', undefined, first), '2027-02-01')
+  assert.equal(next('2027-02-01', first, second), '2027-03-01')
+  assert.equal(next('2027-02-01', first, past), '')
+  assert.equal(next('', past, second), '2027-03-01')
+  // Своя дата и убранная дата остаются.
+  assert.equal(next('2027-02-15', first, second), '2027-02-15')
+  assert.equal(next('', first, second), '')
 })

@@ -34,6 +34,7 @@ function refresh() {
   revalidatePath('/orders')
   revalidatePath('/orders/plans')
   revalidatePath('/orders/plans/[id]', 'page')
+  revalidatePath('/orders/finance')
   revalidatePath('/orders/finance/[contractId]', 'page')
 }
 
