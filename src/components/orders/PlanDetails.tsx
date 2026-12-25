@@ -37,7 +37,9 @@ import { PaymentForm } from '@/components/payments/PaymentForm'
 import { PaymentParts } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Badge } from '@/components/ui/Badge'
+import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Button } from '@/components/ui/Button'
+import type { ReportRow } from '@/lib/data/clientReports'
 import { Block, Item } from '@/components/ui/DetailBlock'
 import { FormError } from '@/components/ui/FormError'
 import { Modal } from '@/components/ui/Modal'
@@ -62,6 +64,8 @@ import { shortDay } from './shortDay'
 
 interface Props {
   plan: OrderPlan
+  /** null — рекламодателю раздел не показываем. */
+  reports: ReportRow[] | null
   role: Role
   today: string
   /** Справочники для правки; null — заказ только смотрят. */
@@ -76,7 +80,7 @@ interface Props {
 }
 
 /** Карточка заказа: итоги, позиции с публикациями и услугами. */
-export function PlanDetails({ plan, role, today, editing }: Props) {
+export function PlanDetails({ plan, reports, role, today, editing }: Props) {
   const { summary: s, items } = plan
   // Открытую бронь берём из свежих данных: после правки карточка обновится.
   const [openedId, setOpenedId] = useState<string | null>(null)
@@ -244,6 +248,14 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
           paying={paying}
           onPaying={setPaying}
         />
+
+        {reports && (
+          <ReportsBlock
+            target={{ orderId: plan.id }}
+            reports={reports}
+            canEdit={!!editing}
+          />
+        )}
       </div>
 
       <RemoveDialog

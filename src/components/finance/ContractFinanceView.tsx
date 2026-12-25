@@ -11,7 +11,9 @@ import { shortDay } from '@/components/orders/shortDay'
 import { PaymentForm } from '@/components/payments/PaymentForm'
 import { PaymentParts } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
+import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Button } from '@/components/ui/Button'
+import type { ReportRow } from '@/lib/data/clientReports'
 import type { ContractFinance } from '@/lib/data/finance'
 import { formatDay } from '@/lib/dates'
 import { isEditor, type Role } from '@/lib/roles'
@@ -24,9 +26,12 @@ const ROW =
 /** Страница договора: за что начислено, что оплачено и куда ушли деньги. */
 export function ContractFinanceView({
   finance: f,
+  reports,
   role,
 }: {
   finance: ContractFinance
+  /** null — рекламодателю раздел не показываем. */
+  reports: ReportRow[] | null
   role: Role
 }) {
   const canEdit = isEditor(role)
@@ -166,6 +171,14 @@ export function ContractFinanceView({
             </ol>
           )}
         </section>
+
+        {reports && (
+          <ReportsBlock
+            target={{ contractId: f.id }}
+            reports={reports}
+            canEdit={canEdit}
+          />
+        )}
       </div>
 
       <SlotDetails

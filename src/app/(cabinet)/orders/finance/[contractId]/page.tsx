@@ -6,7 +6,10 @@ import { ContractFinanceView } from '@/components/finance/ContractFinanceView'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Loader } from '@/components/ui/Loader'
 import { requireSection } from '@/lib/auth'
+import { reportsOf } from '@/lib/data/clientReports'
 import { contractFinance } from '@/lib/data/finance'
+import { isUuid } from '@/lib/packages'
+import { isStaffRole } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Финансы договора' }
 
@@ -25,7 +28,12 @@ async function Contract({
 }: Pick<PageProps<'/orders/finance/[contractId]'>, 'params'>) {
   const user = await requireSection('/orders')
   const { contractId } = await params
-  const finance = await contractFinance(contractId)
+  const [finance, reports] = await Promise.all([
+    contractFinance(contractId),
+    isStaffRole(user.role) && isUuid(contractId)
+      ? reportsOf({ contractId })
+      : null,
+  ])
   if (!finance) {
     return (
       <EmptyState
@@ -43,5 +51,7 @@ async function Contract({
       />
     )
   }
-  return <ContractFinanceView finance={finance} role={user.role} />
+  return (
+    <ContractFinanceView finance={finance} reports={reports} role={user.role} />
+  )
 }

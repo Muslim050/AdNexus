@@ -8,11 +8,13 @@ import { Loader } from '@/components/ui/Loader'
 import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
+import { reportsOf } from '@/lib/data/clientReports'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { orderPlan } from '@/lib/data/plans'
-import { isEditor } from '@/lib/roles'
+import { isUuid } from '@/lib/packages'
+import { isEditor, isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 
 export const metadata: Metadata = { title: 'Карточка заказа' }
@@ -30,7 +32,10 @@ async function Plan({
 }: Pick<PageProps<'/orders/plans/[id]'>, 'params'>) {
   const user = await requireSection('/orders')
   const { id } = await params
-  const plan = await orderPlan(id)
+  const [plan, reports] = await Promise.all([
+    orderPlan(id),
+    isStaffRole(user.role) && isUuid(id) ? reportsOf({ orderId: id }) : null,
+  ])
   if (!plan) {
     return (
       <EmptyState
@@ -69,6 +74,7 @@ async function Plan({
   return (
     <PlanDetails
       plan={plan}
+      reports={reports}
       role={user.role}
       today={todayTashkent()}
       editing={editing}

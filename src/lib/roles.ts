@@ -66,6 +66,7 @@ export const PERMISSIONS: {
   { label: 'Менять статусы броней', roles: EDITORS },
   { label: 'Вносить и удалять выплаты', roles: EDITORS },
   { label: 'Смотреть финансы', roles: STAFF, own: ['advertiser'] },
+  { label: 'Создавать и отзывать отчёты клиенту', roles: EDITORS },
   { label: 'Смотреть стыковку публикаций', roles: STAFF, own: ['advertiser'] },
   { label: 'Вносить факт публикации', roles: EDITORS },
   { label: 'Смотреть бренды, договоры и справочник', roles: STAFF },
