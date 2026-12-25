@@ -187,6 +187,9 @@ const today = todayTashkent()
 /** День далеко за дедлайном: причина не нужна. */
 export const day = (n: number) => addDays(today, 30 + n)
 
+/** Первый менеджер файла: за клиентов из `brand()` отвечает он. */
+let keeper: string | null = null
+
 export async function person(role: Role, advertiserId?: string) {
   const n = next()
   const [row] = await getDb()
@@ -200,18 +203,32 @@ export async function person(role: Role, advertiserId?: string) {
       hash: '-',
     })
     .returning()
+  if (role === 'manager') keeper ??= row.id
   return row
 }
+
+/** Передать клиента другому менеджеру или никому. */
+export const assign = (
+  client: { id: string },
+  manager: { id: string } | null,
+) =>
+  getDb()
+    .update(advertisers)
+    .set({ managerId: manager?.id ?? null })
+    .where(eq(advertisers.id, client.id))
 
 /** Агентство с договором и входом. */
 export const agency = () => brand('agency')
 
-export async function brand(kind: 'brand' | 'agency' = 'brand') {
+export async function brand(
+  kind: 'brand' | 'agency' = 'brand',
+  managerId = keeper,
+) {
   const n = next()
   const db = getDb()
   const [advertiser] = await db
     .insert(advertisers)
-    .values({ name: `Бренд ${n}`, kind })
+    .values({ name: `Бренд ${n}`, kind, managerId })
     .returning()
   const [contract] = await db
     .insert(contracts)

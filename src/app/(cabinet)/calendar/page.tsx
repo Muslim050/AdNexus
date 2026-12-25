@@ -11,6 +11,7 @@ import {
 } from '@/components/calendar/types'
 import { PageHeader } from '@/components/PageHeader'
 import { Loader } from '@/components/ui/Loader'
+import { placeable } from '@/lib/agencies'
 import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import {
@@ -124,7 +125,7 @@ async function Calendar({
       moreAfter={listed.moreAfter}
       formats={formats}
       managers={managers}
-      advertisers={advertisers}
+      advertisers={placeable(advertisers, contracts)}
       contracts={contracts}
       role={user.role}
       currentUserId={user.id}

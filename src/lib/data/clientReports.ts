@@ -1,5 +1,5 @@
 import 'server-only'
-import { desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   advertisers,
@@ -20,6 +20,7 @@ import { isUuid } from '@/lib/packages'
 import { isReportKey, reportHref } from '@/lib/reportLink'
 import { STAFF } from '@/lib/roles'
 import { bookingsQuery } from './bookings'
+import { ownContract } from './clientScope'
 import { itemPaidSql, paidSql } from './payments'
 
 /** Отчёт по заказу или по всему договору. */
@@ -89,7 +90,7 @@ export async function reportSource(
 
 /** Отчёты договора (вместе с отчётами его заказов) или одного заказа. */
 export async function reportsOf(target: ReportTarget) {
-  await requireRole(STAFF)
+  const user = await requireRole(STAFF)
   const where: SQL =
     'orderId' in target
       ? eq(clientReports.orderId, target.orderId)
@@ -112,7 +113,8 @@ export async function reportsOf(target: ReportTarget) {
       revokedBy: clientReports.revokedBy,
     })
     .from(clientReports)
-    .where(where)
+    // По ссылке на отчёт видны суммы: чужому не показываем и её.
+    .where(and(where, ownContract(clientReports.contractId, user)))
     .orderBy(desc(clientReports.createdAt), desc(clientReports.id))
   const now = new Date()
   return rows.map((r) => ({

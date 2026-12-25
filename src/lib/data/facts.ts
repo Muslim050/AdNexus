@@ -4,7 +4,9 @@ import { bookings, contracts } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { VERDICTS, checkFact, type Verdict } from '@/lib/facts'
 import { STAFF } from '@/lib/roles'
+import { forViewer } from '@/lib/visibility'
 import { bookingsQuery, withDetails } from './bookings'
+import { pricedBookings } from './clientScope'
 
 export interface FactsQuery {
   /** 'YYYY-MM' или undefined — за всё время. */
@@ -33,17 +35,21 @@ async function loadFacts({
   advertiserId,
   contractId,
 }: Omit<FactsQuery, 'page'>) {
-  await requireRole(STAFF)
+  const user = await requireRole(STAFF)
+  // Чужой договор не виден — и фильтром его не подобрать.
+  const priced = pricedBookings(user)
   const scope: SQL[] = [sql`${planned} <= now()`]
   if (advertiserId) {
     scope.push(
       or(
         eq(bookings.advertiserId, advertiserId),
-        eq(contracts.advertiserId, advertiserId),
+        and(eq(contracts.advertiserId, advertiserId), priced),
       )!,
     )
   }
-  if (contractId) scope.push(eq(bookings.contractId, contractId))
+  if (contractId) {
+    scope.push(and(eq(bookings.contractId, contractId), priced)!)
+  }
 
   const all = await bookingsQuery(and(...scope))
     .orderBy(desc(bookings.date), desc(bookings.time), desc(bookings.id))
@@ -101,8 +107,12 @@ export async function listFacts({ page, ...query }: FactsQuery) {
 
 /** Всё под фильтры и итоги по ним — для отчёта; по порядку выхода. */
 export async function factsForReport(query: Omit<FactsQuery, 'page'>) {
+  const user = await requireRole(STAFF)
   const { found } = await loadFacts(query)
-  return { rows: found.toReversed(), totals: totalsOf(found) }
+  return {
+    rows: found.toReversed().map((row) => forViewer(row, user)),
+    totals: totalsOf(found),
+  }
 }
 
 export type FactRow = Awaited<ReturnType<typeof listFacts>>['rows'][number]

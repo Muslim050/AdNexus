@@ -5,12 +5,13 @@ import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts } from '@/db/schema'
 import { linkActive } from '@/lib/agencies'
 import { requireRole } from '@/lib/auth'
-import { ROLES, STAFF } from '@/lib/roles'
+import { ROLES, STAFF, isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
+import { visibleContracts } from './clientScope'
 
-/** Договоры площадки. Один запрос на рендер. */
+/** Договоры, которые сотрудник видит. Один запрос на рендер. */
 export const listContracts = cache(async () => {
-  await requireRole(STAFF)
+  const user = await requireRole(STAFF)
   return getDb()
     .select({
       contract: contracts,
@@ -21,18 +22,19 @@ export const listContracts = cache(async () => {
     })
     .from(contracts)
     .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+    .where(visibleContracts(user))
     .orderBy(desc(contracts.createdAt))
 })
 
 /**
  * Договоры для форм заказа и брони: из договора подставляются номер,
- * кампания, скидка, срок и файл. Рекламодателю — только договоры его бренда.
+ * кампания, скидка, срок и файл. Менеджеру — только договоры его клиентов,
+ * рекламодателю — его собственные.
  * У договора агентства — ещё и бренды, которые по нему размещают: `brandIds` —
  * сегодня, `ledBrandIds` — за всё время, для фильтров по прошлому.
  */
 export async function contractOptions() {
   const user = await requireRole(ROLES)
-  if (user.role === 'advertiser' && !user.advertiserId) return []
   const db = getDb()
   const query = db
     .select({
@@ -53,12 +55,13 @@ export async function contractOptions() {
     })
     .from(contracts)
     .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+    .where(visibleContracts(user))
     .orderBy(asc(contracts.number))
   // Кого ведёт агентство, клиенту не говорим: форм с выбором у него нет.
-  const [rows, links] =
-    user.role === 'advertiser' && user.advertiserId
-      ? [await query.where(eq(contracts.advertiserId, user.advertiserId)), []]
-      : await Promise.all([query, db.select().from(agencyBrands)])
+  const [rows, links] = await Promise.all([
+    query,
+    isStaffRole(user.role) ? db.select().from(agencyBrands) : [],
+  ])
 
   const today = todayTashkent()
   return rows.map(({ clientStatus, ...contract }) => {

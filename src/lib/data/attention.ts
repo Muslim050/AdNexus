@@ -6,6 +6,7 @@ import { requireRole } from '@/lib/auth'
 import { EDITORS } from '@/lib/roles'
 import { AHEAD_DAYS } from '@/lib/today'
 import { addDays, todayTashkent } from '@/lib/week'
+import { pricedBookings } from './clientScope'
 import { planned } from './facts'
 
 export interface AttentionItem {
@@ -19,11 +20,15 @@ export interface AttentionItem {
  * вышедшие без факта. Это колокольчик в шапке — счётчики без выборки строк.
  */
 export async function attentionItems(): Promise<AttentionItem[]> {
-  await requireRole(EDITORS)
+  // Чужие публикации менеджер не меняет — и ждать его они не могут.
+  const his = pricedBookings(await requireRole(EDITORS))
   const db = getDb()
   const today = todayTashkent()
   const [[sent], [materials], [noFact]] = await Promise.all([
-    db.select({ n: count() }).from(bookings).where(eq(bookings.status, 'sent')),
+    db
+      .select({ n: count() })
+      .from(bookings)
+      .where(and(eq(bookings.status, 'sent'), his)),
     // Тот же срок, что на «Рабочем дне»: счётчик ведёт туда.
     db
       .select({ n: count() })
@@ -32,6 +37,7 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
       .where(
         and(
+          his,
           between(bookings.date, today, addDays(today, AHEAD_DAYS)),
           sql`${planned} > now()`,
           isNull(bookingFacts.bookingId),
@@ -43,7 +49,9 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       .select({ n: count() })
       .from(bookings)
       .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
-      .where(and(sql`${planned} <= now()`, isNull(bookingFacts.bookingId))),
+      .where(
+        and(his, sql`${planned} <= now()`, isNull(bookingFacts.bookingId)),
+      ),
   ])
   return [
     {

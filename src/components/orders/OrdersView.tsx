@@ -278,7 +278,7 @@ export function OrdersView({
                 : `Оплачено за ${MONTHS_FOR[monthIdx]}`
           }
           value={formatSum(stats.paid)}
-          note={`из ${formatSum(stats.total)} по сумме броней`}
+          note={`из ${formatSum(stats.total)} по сумме броней${role === 'manager' ? ' ваших клиентов' : ''}`}
         />
         <Kpi
           icon={Hourglass}
@@ -290,7 +290,11 @@ export function OrdersView({
                 : `Остаток за ${MONTHS_FOR[monthIdx]}`
           }
           value={formatSum(stats.remaining)}
-          note="осталось получить от рекламодателей"
+          note={
+            role === 'manager'
+              ? 'осталось получить от ваших клиентов'
+              : 'осталось получить от рекламодателей'
+          }
           alert={stats.remaining > 0}
         />
       </div>
@@ -495,7 +499,9 @@ export function OrdersView({
             : undefined
         }
       >
-        {paying && <PaymentsBlock slot={paying} canEdit={isEditor(role)} />}
+        {paying && !paying.moneyHidden && (
+          <PaymentsBlock slot={paying} canEdit={isEditor(role)} />
+        )}
       </Modal>
     </div>
   )

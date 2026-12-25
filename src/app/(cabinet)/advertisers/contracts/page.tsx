@@ -42,10 +42,11 @@ export default function Page() {
 async function load() {
   const user = await requireSection('/advertisers')
   const canCreate = isEditor(user.role)
-  const [rows, advertisers] = await Promise.all([
+  const [rows, all] = await Promise.all([
     listContracts(),
     canCreate ? advertiserOptions() : Promise.resolve([]),
   ])
+  const advertisers = all.filter((a) => a.own)
   const create = canCreate && (
     // С отключённым клиентом новый договор не заводим.
     <NewContract
@@ -82,7 +83,7 @@ async function Contracts() {
           title="Договоров пока нет"
           description={
             canCreate && advertisers.length === 0
-              ? 'Сначала добавьте рекламодателя или агентство на соседней вкладке.'
+              ? 'Сначала нужен свой клиент: добавьте его на соседней вкладке или попросите администратора назначить вас ответственным.'
               : 'Договор заключается с рекламодателем или агентством — из него создаются кампании.'
           }
           action={create}

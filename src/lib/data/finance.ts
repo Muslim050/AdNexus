@@ -8,15 +8,8 @@ import { isUuid } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
+import { ownClient, visibleContracts } from './clientScope'
 import { advancesOf, charges, listPayments } from './payments'
-
-/** Чей бренд видно: сотруднику — все (null), рекламодателю — только его. */
-async function visibleBrand() {
-  const user = await requireRole(ROLES)
-  if (user.role !== 'advertiser') return null
-  // Бренд не назначен — условие, под которое не подходит никто.
-  return user.advertiserId ?? '00000000-0000-0000-0000-000000000000'
-}
 
 const money = (today: string) => sql`
   coalesce(sum(c.amount), 0) as total,
@@ -51,7 +44,8 @@ const totalsOf = (row: MoneyRow | undefined, advance = 0) => ({
  * деньги.
  */
 export async function financeRows(): Promise<ContractRow[]> {
-  const brand = await visibleBrand()
+  const user = await requireRole(ROLES)
+  const own = ownClient(owner, user)
   const db = getDb()
   const [listed, { rows: sums }, advances] = await Promise.all([
     db
@@ -69,7 +63,7 @@ export async function financeRows(): Promise<ContractRow[]> {
       })
       .from(contracts)
       .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
-      .where(brand ? eq(contracts.advertiserId, brand) : undefined)
+      .where(visibleContracts(user))
       .orderBy(asc(advertisers.name), asc(contracts.number)),
     db.execute<
       MoneyRow & {
@@ -83,7 +77,7 @@ export async function financeRows(): Promise<ContractRow[]> {
       from ${charges} c
       left join contracts k on k.id = c.contract_id
       left join advertisers b on b.id = c.advertiser_id and b.id <> k.advertiser_id
-      ${brand ? sql`where ${owner} = ${brand}::uuid` : sql``}
+      ${own ? sql`where ${own}` : sql``}
       group by 1, 2`),
     advancesOf(),
   ])
@@ -145,10 +139,10 @@ export async function financeRows(): Promise<ContractRow[]> {
 
 /**
  * Договор: заказы и одиночные брони с остатком, поступления и куда они ушли.
- * null — договора нет или он чужой: рекламодателю разницы не показываем.
+ * null — договора нет или он чужой: разницы не показываем.
  */
 export async function contractFinance(id: string) {
-  const brand = await visibleBrand()
+  const user = await requireRole(ROLES)
   if (!isUuid(id)) return null
   const db = getDb()
   const [contract] = await db
@@ -162,12 +156,7 @@ export async function contractFinance(id: string) {
     })
     .from(contracts)
     .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
-    .where(
-      and(
-        eq(contracts.id, id),
-        brand ? eq(contracts.advertiserId, brand) : undefined,
-      ),
-    )
+    .where(and(eq(contracts.id, id), visibleContracts(user)))
   if (!contract) return null
 
   const [{ rows }, slots, received, advances] = await Promise.all([

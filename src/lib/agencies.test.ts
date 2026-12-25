@@ -6,6 +6,7 @@ import {
   linkActive,
   linkState,
   linksOverlap,
+  placeable,
 } from './agencies'
 import { contractHint } from './contracts'
 
@@ -109,4 +110,19 @@ describe('договоры в форме', () => {
       'через агентство Медиа · Весна · Расторгнут',
     )
   })
+})
+
+it('в форме — свои клиенты и бренды своих агентств', () => {
+  const clients = [
+    { id: 'мой', own: true },
+    { id: 'через агентство', own: false },
+    { id: 'чужой', own: false },
+  ]
+  const names = (contracts: { ledBrandIds: string[] }[]) =>
+    placeable(clients, contracts).map((c) => c.id)
+  assert.deepEqual(names([]), ['мой'])
+  assert.deepEqual(names([{ ledBrandIds: ['через агентство', 'мой'] }]), [
+    'мой',
+    'через агентство',
+  ])
 })

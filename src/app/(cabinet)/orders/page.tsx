@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { OrdersView } from '@/components/orders/OrdersView'
 import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
+import { placeable } from '@/lib/agencies'
 import { requireSection } from '@/lib/auth'
 import { isBookingStatus } from '@/lib/bookings'
 import { advertiserOptions } from '@/lib/data/advertisers'
@@ -97,7 +98,7 @@ async function Orders({
       stats={list.stats}
       formats={formats}
       managers={managers}
-      advertisers={advertisers}
+      advertisers={placeable(advertisers, contracts)}
       contracts={contracts}
       catalog={catalog}
       role={user.role}

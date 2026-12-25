@@ -27,7 +27,7 @@ import {
 import { requireRole } from '@/lib/auth'
 import { orderSummary } from '@/lib/orderPlan'
 import { isUuid } from '@/lib/packages'
-import { ROLES } from '@/lib/roles'
+import { ROLES, isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
 import { visibleOrders } from './clientScope'
@@ -212,11 +212,11 @@ export type PlanRow = Awaited<ReturnType<typeof listPlans>>['rows'][number]
 
 /**
  * Карточка заказа: позиции, их публикации и услуги. null — заказа нет или он
- * чужой: рекламодателю разницы не показываем.
+ * чужой: разницы не показываем.
  */
 export async function orderPlan(id: string) {
   const user = await requireRole(ROLES)
-  const internal = user.role !== 'advertiser'
+  const internal = isStaffRole(user.role)
   if (!isUuid(id)) return null
   const [order] = await ordersQuery(and(eq(orders.id, id), visibleOrders(user)))
   if (!order) return null

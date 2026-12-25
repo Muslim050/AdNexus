@@ -135,7 +135,7 @@ export async function buildFactsReport({
   totals,
   subtitle,
 }: {
-  rows: CheckedBooking[]
+  rows: Omit<CheckedBooking, 'contractClientId' | 'clientManagerId'>[]
   totals: FactsTotals
   /** Строки под заголовком: период, бренд, когда сформирован. */
   subtitle: string[]

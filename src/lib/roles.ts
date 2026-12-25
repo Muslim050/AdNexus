@@ -29,7 +29,8 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
   },
   manager: {
     label: 'Менеджер',
-    about: 'Вся работа как у администратора, кроме сотрудников и ролей.',
+    about:
+      'Суммы, договоры и заказы — только своих клиентов. Кто за кого отвечает, решает администратор.',
   },
   viewer: { label: 'Наблюдатель', about: 'Видит всё, но ничего не меняет.' },
   advertiser: {
@@ -37,6 +38,22 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
     about: 'Только свой бренд: свои заявки, договоры и оплаты.',
   },
 }
+
+/**
+ * Видят деньги всех клиентов. Остальные — только своих: менеджер тех, за кого
+ * отвечает, рекламодатель — себя. Новая роль без записи здесь чужого не увидит.
+ */
+export const SEES_ALL = ['admin', 'viewer'] as const
+export const seesAllClients = (role: Role) =>
+  (SEES_ALL as readonly Role[]).includes(role)
+
+/** Клиент этого человека: по нему видны суммы и доступны действия. */
+export const ownsClient = (
+  user: Pick<SessionUser, 'id' | 'role'>,
+  managerId: string | null,
+) =>
+  seesAllClients(user.role) ||
+  (user.role === 'manager' && managerId === user.id)
 
 /** Admin: сотрудники, роли и чей клиент. */
 export const isOwner = (role: Role) =>
@@ -69,7 +86,11 @@ export const PERMISSIONS: {
   { label: 'Согласовывать материалы', roles: EDITORS },
   { label: 'Менять статусы броней', roles: EDITORS },
   { label: 'Вносить и удалять выплаты', roles: EDITORS },
-  { label: 'Смотреть финансы', roles: STAFF, own: ['advertiser'] },
+  {
+    label: 'Видеть суммы, договоры и заказы',
+    roles: SEES_ALL,
+    own: ['manager', 'advertiser'],
+  },
   { label: 'Создавать и отзывать отчёты клиенту', roles: EDITORS },
   { label: 'Смотреть стыковку публикаций', roles: STAFF, own: ['advertiser'] },
   { label: 'Вносить факт публикации', roles: EDITORS },

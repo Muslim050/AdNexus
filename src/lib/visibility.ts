@@ -1,5 +1,5 @@
 import type { BookingEventKind } from '@/db/schema'
-import type { SessionUser } from './roles'
+import { isStaffRole, ownsClient, type SessionUser } from './roles'
 
 /**
  * Причины и поздние брони — внутренняя кухня площадки: рекламодателю отдаём
@@ -17,25 +17,32 @@ export const visibleEvents = <
         .filter((e) => e.kind === 'moved')
         .map((e) => ({ ...e, late: false, reason: '' }))
 
-export type Viewer = Pick<SessionUser, 'role' | 'advertiserId' | 'isAgency'>
+export type Viewer = Pick<
+  SessionUser,
+  'id' | 'role' | 'advertiserId' | 'isAgency'
+>
 
 interface Owned {
   /** Бренд публикации. */
   advertiserId: string | null
   /** Чей договор: бренда или агентства. */
   contractClientId: string | null
+  /** Кто отвечает за сторону договора, а без договора — за бренд. */
+  clientManagerId: string | null
 }
 
 /**
- * Что клиент видит в публикации: всё, всё кроме денег и договора (бренд — свою
- * через агентство) или только занятый слот. То же для запросов — в
- * lib/data/clientScope.ts.
+ * Что человек видит в публикации: всё, всё кроме денег и договора (бренд — свою
+ * через агентство, менеджер — чужого клиента) или только занятый слот. То же
+ * для запросов — в lib/data/clientScope.ts.
  */
 export function bookingAccess(
   row: Owned,
   user: Viewer,
 ): 'full' | 'noMoney' | 'none' {
-  if (user.role !== 'advertiser') return 'full'
+  if (isStaffRole(user.role)) {
+    return ownsClient(user, row.clientManagerId) ? 'full' : 'noMoney'
+  }
   if (!user.advertiserId) return 'none'
   const ownContract = row.contractClientId === user.advertiserId
   if (user.isAgency) return ownContract ? 'full' : 'none'
@@ -46,9 +53,18 @@ export function bookingAccess(
 export const AGENCY_READS =
   'Агентство только смотрит: бронь оформляет и меняет менеджер'
 
-/** Почему клиент не вправе менять публикацию; null — вправе. */
+export const NOT_YOUR_CLIENT =
+  'Это не ваш клиент — обратитесь к его ответственному менеджеру или администратору'
+
+/** Чем заменить скрытую сумму. */
+export const hiddenMoney = (role: SessionUser['role'] | undefined) =>
+  role === 'advertiser' ? 'Через агентство' : 'Чужой договор'
+
+/** Почему человек не вправе менять публикацию; null — вправе. */
 export function changeDenied(row: Owned, user: Viewer): string | null {
-  if (user.role !== 'advertiser') return null
+  if (isStaffRole(user.role)) {
+    return bookingAccess(row, user) === 'full' ? null : NOT_YOUR_CLIENT
+  }
   if (user.isAgency) return AGENCY_READS
   const access = bookingAccess(row, user)
   if (access === 'none') return 'Нет доступа к этой брони'
@@ -57,7 +73,7 @@ export function changeDenied(row: Owned, user: Viewer): string | null {
     : null
 }
 
-/** Условия агентства: бренду его публикацию показываем без них. */
+/** Условия договора: кому договор чужой, видит публикацию без них. */
 const NO_MONEY = {
   moneyHidden: true,
   amount: '0',
@@ -98,11 +114,11 @@ const HIDDEN = {
 
 /** Строка брони такой, какой её вправе видеть этот человек. */
 export function forViewer<T extends Owned>(
-  { contractClientId, ...row }: T,
+  { contractClientId, clientManagerId, ...row }: T,
   user: Viewer,
 ) {
   const access = bookingAccess(
-    { advertiserId: row.advertiserId, contractClientId },
+    { advertiserId: row.advertiserId, contractClientId, clientManagerId },
     user,
   )
   if (access === 'full') return row

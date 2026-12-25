@@ -47,6 +47,18 @@ export const linkState = (
   linkActive(link, day) ? 'active' : link.startDate > day ? 'future' : 'past'
 
 /**
+ * Кого человек может выбрать в форме заказа и брони: своих клиентов и бренды,
+ * которые ведут или вели его агентства.
+ */
+export const placeable = <A extends { id: string; own: boolean }>(
+  advertisers: A[],
+  contracts: { ledBrandIds: string[] }[],
+): A[] =>
+  advertisers.filter(
+    (a) => a.own || contracts.some((c) => c.ledBrandIds.includes(a.id)),
+  )
+
+/**
  * Договоры, по которым бренд можно разместить сейчас: сначала его
  * собственные, потом агентств. `keptId` — договор правимой брони: он остаётся
  * в списке, даже если агентство бренд уже не ведёт.

@@ -37,8 +37,8 @@ export const ORDERS_PAGE_SIZE = 20
 
 /**
  * Список публикаций для «Заказов и медиапланов»: страница, счётчики по
- * статусам и итоги за месяц. Клиенту — только его публикации, а в итогах —
- * только те, чьи суммы ему видны.
+ * статусам и итоги за месяц. Клиенту — только его публикации. В суммах —
+ * только те, что человеку видны: менеджеру — его клиентов.
  */
 export async function listOrders(query: OrdersQuery) {
   const user = await requireRole(ROLES)
@@ -60,7 +60,7 @@ export async function listOrders(query: OrdersQuery) {
         ilike(bookings.campaignName, like),
         ilike(advertisers.name, like),
         ilike(placementFormats.name, like),
-        // Договор и комментарий агентства бренду не видны — и не ищутся:
+        // Договор и комментарий чужого клиента не видны — и не ищутся:
         // иначе их можно подобрать поиском.
         and(
           or(ilike(contracts.number, like), ilike(bookings.comment, like)),

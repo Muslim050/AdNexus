@@ -1,5 +1,5 @@
 import { get } from '@vercel/blob'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, not, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   bookingFacts,
@@ -10,11 +10,12 @@ import {
 import { getCurrentUser } from '@/lib/auth'
 import { visibleBookings, visibleContracts } from '@/lib/data/clientScope'
 import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
-import type { SessionUser } from '@/lib/roles'
+import { isStaffRole, type SessionUser } from '@/lib/roles'
 
 /**
  * Отдаёт файл из приватного Blob вошедшему пользователю. Сотрудникам — любой,
- * рекламодателю — только файлы его договоров, броней и их стыковки.
+ * кроме сканов договоров чужих клиентов, рекламодателю — только файлы его
+ * договоров, броней и их стыковки.
  *
  *   /api/files?path=contracts/scan-abc.pdf&name=Договор.pdf[&download=1]
  */
@@ -30,10 +31,19 @@ export async function GET(request: Request) {
 
   // Клиенту — только файлы его договоров и публикаций, которые он видит.
   if (
-    user.role === 'advertiser' &&
+    !isStaffRole(user.role) &&
     // Превью форматов и логотипы — витрина, их видит любой вошедший.
     !isShowcase(path) &&
     !(await ownsFile(user, path))
+  ) {
+    return new Response('Нет доступа', { status: 403 })
+  }
+
+  // Скан чужого договора — это его условия и суммы.
+  if (
+    isStaffRole(user.role) &&
+    path.startsWith('contracts/') &&
+    (await foreignContract(user, path))
   ) {
     return new Response('Нет доступа', { status: 403 })
   }
@@ -79,6 +89,18 @@ export async function GET(request: Request) {
       'X-Content-Type-Options': 'nosniff',
     },
   })
+}
+
+/** Файл договора, который сотруднику не виден. */
+async function foreignContract(user: SessionUser, path: string) {
+  const visible = visibleContracts(user)
+  if (!visible) return false
+  const [found] = await getDb()
+    .select({ id: contracts.id })
+    .from(contracts)
+    .where(and(sql`${contracts.file}->>'pathname' = ${path}`, not(visible)))
+    .limit(1)
+  return !!found
 }
 
 async function ownsFile(user: SessionUser, path: string) {

@@ -53,7 +53,8 @@ export const materialLocked = (
 ) => fact?.outcome === 'published'
 
 /**
- * Почему материал загрузить нельзя, null — можно. Рекламодатель загружает
+ * Почему материал загрузить нельзя, null — можно. Менеджер — только своим
+ * клиентам. Рекламодатель загружает
  * только в бронь по своему договору и до времени выхода по плану.
  */
 export function uploadDenied(
@@ -61,18 +62,20 @@ export function uploadDenied(
   booking: {
     advertiserId: string | null
     contractClientId: string | null
+    clientManagerId: string | null
     date: string
     time: string
     outcome: FactOutcome | null
   },
   now: Date,
 ): string | null {
-  if (user.role === 'advertiser') {
-    const denied = changeDenied(booking, user)
-    if (denied) return denied
-    if (plannedAt(booking.date, booking.time) <= now) {
-      return 'Время публикации уже наступило — обратитесь к менеджеру'
-    }
+  const denied = changeDenied(booking, user)
+  if (denied) return denied
+  if (
+    user.role === 'advertiser' &&
+    plannedAt(booking.date, booking.time) <= now
+  ) {
+    return 'Время публикации уже наступило — обратитесь к менеджеру'
   }
   return materialLocked(booking.outcome ? { outcome: booking.outcome } : null)
     ? 'Публикация уже вышла — материал не меняем'

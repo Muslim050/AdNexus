@@ -2,16 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
-import {
-  advertisers,
-  agencyBrands,
-  bookingFacts,
-  bookings,
-  contracts,
-  orders,
-  paymentAllocations,
-  payments,
-} from '@/db/schema'
+import { advertisers, agencyBrands, bookings } from '@/db/schema'
 import { createAdvertiser, updateAdvertiser } from '@/app/actions/advertisers'
 import { closeLink, linkBrand } from '@/app/actions/agencies'
 import {
@@ -21,19 +12,12 @@ import {
 } from '@/app/actions/bookings'
 import { uploadMaterial } from '@/app/actions/materials'
 import { addOrderItem, createOrder } from '@/app/actions/orders'
-import { GET } from '@/app/api/files/route'
 import { POST } from '@/app/api/files/upload/route'
-import {
-  bookingsBetween,
-  feedBookings,
-  listedBookings,
-} from '@/lib/data/bookings'
 import { advertiserOptions, listAdvertisers } from '@/lib/data/advertisers'
 import { contractOptions } from '@/lib/data/contracts'
 import { listFacts } from '@/lib/data/facts'
 import { contractFinance, financeRows } from '@/lib/data/finance'
 import { listOrders } from '@/lib/data/orders'
-import { listPayments } from '@/lib/data/payments'
 import { listPlans, orderPlan } from '@/lib/data/plans'
 import { addDays, todayTashkent } from '@/lib/week'
 import {
@@ -59,6 +43,16 @@ import {
   slot,
   succeeded,
 } from './db/stand'
+import {
+  ALL,
+  cabinet,
+  hides,
+  ids,
+  linked,
+  market,
+  openFile,
+  type Sale,
+} from './db/market'
 
 type Client = Awaited<ReturnType<typeof brand>>
 
@@ -74,27 +68,6 @@ const linkForm = (a: Client, b: Client, more: Record<string, string> = {}) =>
 const link = (fd: FormData) => as(manager, () => linkBrand({}, fd))
 const close = (id: string, endDate: string) =>
   as(manager, () => closeLink({}, formData({ id, endDate })))
-
-/** Бренд и агентство, которое ведёт его в этот период. */
-async function linked(
-  startDate = addDays(today, -10),
-  endDate: string | null = null,
-) {
-  const [media, client] = [await agency(), await brand()]
-  const [row] = await getDb()
-    .insert(agencyBrands)
-    .values({
-      agencyId: media.id,
-      brandId: client.id,
-      startDate,
-      endDate,
-      createdBy: 'тест',
-    })
-    .returning()
-  /** Бренд, который размещают по договору агентства. */
-  const buyer = { id: client.id, contract: media.contract }
-  return { media, client, link: row, buyer }
-}
 
 const order = async (buyer: { id: string; contract: { id: string } }) => {
   const fd = orderForm(buyer, manager, [slot(await format(), day(0))])
@@ -321,148 +294,9 @@ it('вид клиента задают при создании, правка е�
 
 /* ------------------------------ кто что видит ------------------------------ */
 
-/** Публикация и заказ по одному договору; суммы и подписи — приметные. */
-async function sale(
-  buyer: { id: string; contract: { id: string } },
-  mark: string,
-  sum: number,
-) {
-  const db = getDb()
-  const scan = { ...file(), pathname: `contracts/${mark}.pdf` }
-  await db
-    .update(contracts)
-    .set({ number: `НОМЕР-${mark}`, discount: '33.33', file: scan })
-    .where(eq(contracts.id, buyer.contract.id))
-  const post = await single(buyer, (await format()).id, {
-    amount: String(sum),
-    comment: `КОММЕНТАРИЙ-${mark}`,
-    campaignName: `Кампания ${mark}`,
-    status: 'sent',
-    managerId: manager.id,
-    file: { ...file(), pathname: `bookings/${mark}.mp4` },
-  })
-  await db.insert(bookingFacts).values({
-    bookingId: post.id,
-    outcome: 'missed',
-    screenshot: { ...file(), pathname: `facts/${mark}.png` },
-    createdBy: 'стыковка',
-  })
-  const plan = await placed(buyer, manager, [slot(await format(), day(0))])
-  await db
-    .update(orders)
-    .set({ comment: `ЗАКАЗ-${mark}` })
-    .where(eq(orders.id, plan.id))
-  // Поступление больше зачёта: остаток виден как аванс договора.
-  const [payment] = await db
-    .insert(payments)
-    .values({
-      contractId: buyer.contract.id,
-      amount: String(sum + 1000),
-      paidAt: new Date(),
-      comment: `ОПЛАТА-${mark}`,
-      requestKey: crypto.randomUUID(),
-      createdBy: 'касса',
-    })
-    .returning()
-  await db.insert(paymentAllocations).values({
-    paymentId: payment.id,
-    bookingId: post.id,
-    amount: '777',
-    createdBy: 'касса',
-  })
-  return {
-    post,
-    plan,
-    contractId: buyer.contract.id,
-    slots: [post.id, plan.slots[0].id],
-    /** Условия сделки: их видит только сторона договора. */
-    terms: [
-      buyer.contract.id,
-      `НОМЕР-${mark}`,
-      `contracts/${mark}.pdf`,
-      `КОММЕНТАРИЙ-${mark}`,
-      `ЗАКАЗ-${mark}`,
-      `ОПЛАТА-${mark}`,
-      String(sum),
-      String(sum + 1000),
-      String(sum + 1000 - 777),
-      plan.id,
-      plan.items[0].id,
-    ],
-    files: {
-      contract: `contracts/${mark}.pdf`,
-      material: `bookings/${mark}.mp4`,
-      screenshot: `facts/${mark}.png`,
-    },
-  }
-}
-
-type Sale = Awaited<ReturnType<typeof sale>>
-
-/** Бренд продаётся сам и через два агентства сразу. */
-async function market() {
-  const { media: a, client: cola } = await linked()
-  const b = await agency()
-  await getDb().insert(agencyBrands).values({
-    agencyId: b.id,
-    brandId: cola.id,
-    startDate: today,
-    createdBy: 'тест',
-  })
-  const mark = crypto.randomUUID().slice(0, 8)
-  return {
-    a,
-    b,
-    cola,
-    mark,
-    own: await sale(cola, `${mark}-бренд`, 1_234_567),
-    viaA: await sale(
-      { id: cola.id, contract: a.contract },
-      `${mark}-А`,
-      7_654_321,
-    ),
-    viaB: await sale(
-      { id: cola.id, contract: b.contract },
-      `${mark}-Б`,
-      9_182_736,
-    ),
-  }
-}
-
-const ALL = { status: 'all', page: 1 } as const
-
-/** Всё, что кабинет отдаёт этому человеку, — по каждому входу отдельно. */
-const cabinet = (user: Client['user'], sales: Sale[]) =>
-  as(user, async () => ({
-    calendar: await bookingsBetween(day(0), day(0)),
-    list: await listedBookings(day(0), day(0)),
-    feed: await feedBookings(today, 20, 20),
-    orders: await listOrders(ALL),
-    plans: await listPlans({ page: 1 }),
-    cards: await Promise.all(sales.map((s) => orderPlan(s.plan.id))),
-    finance: await financeRows(),
-    contracts: await Promise.all(
-      sales.map((s) => contractFinance(s.contractId)),
-    ),
-    payments: await listPayments(undefined),
-    options: await contractOptions(),
-  }))
-
-/** Ни в одном ответе нет ни одной из этих строк. */
-function hides(seen: Awaited<ReturnType<typeof cabinet>>, secrets: string[]) {
-  for (const [where, answer] of Object.entries(seen)) {
-    const json = JSON.stringify(answer)
-    for (const secret of secrets) {
-      assert.ok(!json.includes(secret), `${where}: видно ${secret}`)
-    }
-  }
-}
-
-const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort()
-
 describe('кабинет', () => {
   it('бренд видит публикации агентств, но не их условия', async () => {
-    const { a, b, cola, own, viaA, viaB } = await market()
+    const { a, b, cola, own, viaA, viaB } = await market(manager)
     const sales = [own, viaA, viaB]
     const seen = await cabinet(cola.user, sales)
     hides(seen, [
@@ -500,7 +334,7 @@ describe('кабинет', () => {
   })
 
   it('агентство видит всё по своим договорам и ничего чужого', async () => {
-    const { a, b, own, viaA, viaB } = await market()
+    const { a, b, own, viaA, viaB } = await market(manager)
     const seen = await cabinet(a.user, [own, viaA, viaB])
     hides(seen, [
       JSON.stringify(b.name),
@@ -530,7 +364,7 @@ describe('кабинет', () => {
   })
 
   it('поиск бренда не подтверждает договор и комментарий агентства', async () => {
-    const { cola, a, mark, viaA } = await market()
+    const { cola, a, mark, viaA } = await market(manager)
     const find = (user: Client['user'], q: string) =>
       as(user, async () => {
         const list = await listOrders({ ...ALL, q })
@@ -546,7 +380,7 @@ describe('кабинет', () => {
   })
 
   it('клиент без бренда не видит ничего', async () => {
-    const { own, viaA } = await market()
+    const { own, viaA } = await market(manager)
     const nobody = await person('advertiser')
     const seen = await cabinet(nobody, [own, viaA])
     hides(seen, [...own.terms, ...viaA.terms, own.post.campaignName])
@@ -555,22 +389,16 @@ describe('кабинет', () => {
   })
 
   it('файлы: договор — его стороне, материал — ещё и бренду', async () => {
-    const { a, b, cola, viaA } = await market()
-    const open = async (user: Client['user'], path: string) =>
-      (
-        await as(user, () =>
-          GET(new Request(`http://x/api/files?path=${encodeURI(path)}`)),
-        )
-      ).status
+    const { a, b, cola, viaA } = await market(manager)
     const { contract, material, screenshot } = viaA.files
     for (const [path, agencyA, agencyB, brandUser] of [
       [contract, 200, 403, 403],
       [material, 200, 403, 200],
       [screenshot, 200, 403, 200],
     ] as const) {
-      assert.equal(await open(a.user, path), agencyA, path)
-      assert.equal(await open(b.user, path), agencyB, path)
-      assert.equal(await open(cola.user, path), brandUser, path)
+      assert.equal(await openFile(a.user, path), agencyA, path)
+      assert.equal(await openFile(b.user, path), agencyB, path)
+      assert.equal(await openFile(cola.user, path), brandUser, path)
     }
   })
 })
@@ -746,7 +574,7 @@ describe('экраны сотрудников', () => {
   })
 
   it('заказ, бронь и «Финансы» называют агентство и бренд', async () => {
-    const { a, cola, own, viaA } = await market()
+    const { a, cola, own, viaA } = await market(manager)
     await as(manager, async () => {
       const names = async (s: Sale) => [
         (await orderPlan(s.plan.id))?.agencyName,

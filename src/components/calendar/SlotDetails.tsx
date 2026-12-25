@@ -25,6 +25,7 @@ import { textOn } from '@/lib/palette'
 import { isBooker, isEditor, type Role } from '@/lib/roles'
 import { safeAction } from '@/lib/safeAction'
 import { useNow } from '@/lib/useNow'
+import { hiddenMoney } from '@/lib/visibility'
 import { longDay } from '@/lib/week'
 import { EventsBlock } from './EventsBlock'
 import { MaterialBlock } from './MaterialBlock'
@@ -69,7 +70,8 @@ export function SlotDetails({
     slot && statusOverride?.id === slot.id
       ? statusOverride.status
       : slot?.status
-  const canManage = isEditor(role)
+  // Чужого клиента менеджер только смотрит — и без сумм.
+  const canManage = isEditor(role) && !slot?.moneyHidden
   const user = useSessionUser()
   // Стыковка — когда время по плану прошло или факт уже внесён.
   const now = useNow()
@@ -361,7 +363,7 @@ export function SlotDetails({
             <Item label="Рекламодатель" value={slot.advertiserName ?? '—'} />
             <Item label="Рекламная кампания" value={slot.campaignName || '—'} />
             {slot.moneyHidden ? (
-              <Item label="Размещение" value="Через агентство" wide />
+              <Item label="Размещение" value={hiddenMoney(role)} wide />
             ) : (
               <>
                 <Item

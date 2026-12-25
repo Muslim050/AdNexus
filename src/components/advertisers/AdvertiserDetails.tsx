@@ -92,7 +92,7 @@ export function AdvertiserDetails({
           <Item label="Юр. лицо" value={a.legalName || '—'} />
           <Item label="Контакт" value={a.contact || '—'} />
           <Item label="Почта" value={a.email || '—'} />
-          <Item label="Договоров" value={String(list.length)} />
+          <Item label="Договоров" value={String(a.contractsCount)} />
           <Item label="Ответственный" value={<Manager advertiser={a} />} wide />
         </Block>
 
@@ -112,7 +112,11 @@ export function AdvertiserDetails({
 
         <Block title="Договоры" plain>
           {list.length === 0 ? (
-            <p className="text-sm text-ink-muted">Договоров пока нет</p>
+            <p className="text-sm text-ink-muted">
+              {a.own
+                ? 'Договоров пока нет'
+                : 'Не ваш клиент: договоры видят его ответственный менеджер и администратор'}
+            </p>
           ) : (
             <ul className="divide-y divide-line">
               {list.map((c) => (

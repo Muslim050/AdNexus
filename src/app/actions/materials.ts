@@ -12,7 +12,7 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { BOOKING_GONE } from '@/lib/bookings'
-import { writableBookings } from '@/lib/data/clientScope'
+import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
@@ -60,6 +60,7 @@ export async function uploadMaterial(
       .select({
         advertiserId: bookings.advertiserId,
         contractClientId: contracts.advertiserId,
+        clientManagerId,
         date: bookings.date,
         time: bookings.time,
         outcome: bookingFacts.outcome,

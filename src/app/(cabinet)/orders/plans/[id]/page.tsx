@@ -5,6 +5,7 @@ import { ClipboardList } from 'lucide-react'
 import { PlanDetails } from '@/components/orders/PlanDetails'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Loader } from '@/components/ui/Loader'
+import { placeable } from '@/lib/agencies'
 import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
@@ -65,7 +66,7 @@ async function Plan({
       ]).then(([formats, managers, advertisers, contracts, catalog]) => ({
         formats,
         managers,
-        advertisers,
+        advertisers: placeable(advertisers, contracts),
         contracts,
         catalog,
         currentUserId: user.id,

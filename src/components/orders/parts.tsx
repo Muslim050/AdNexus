@@ -1,7 +1,9 @@
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import { cn } from '@/lib/cn'
 import { formatSum } from '@/lib/forms'
+import { hiddenMoney } from '@/lib/visibility'
 
 export function OrderStatus({ status }: { status: BookingStatus }) {
   return (
@@ -25,10 +27,11 @@ export function PaymentButton({
   onPay: (id: string) => void
   className?: string
 }) {
+  const user = useSessionUser()
   if (b.moneyHidden) {
     return (
       <span className={cn('block text-ink-muted', className)}>
-        Через агентство
+        {hiddenMoney(user?.role)}
       </span>
     )
   }

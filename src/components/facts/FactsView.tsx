@@ -321,7 +321,7 @@ export function FactsView({
           <FactBlock
             key={`${opened.id}-${withForm}`}
             slot={opened}
-            canEdit={canEdit}
+            canEdit={canEdit && !opened.moneyHidden}
             startOpen={withForm}
           />
         )}
@@ -439,7 +439,7 @@ function Row({
         ))}
       </td>
       <td className="whitespace-nowrap py-3 pl-3 pr-5 text-right">
-        {canEdit && !r.fact && (
+        {canEdit && !r.moneyHidden && !r.fact && (
           <Button size="sm" variant="secondary" onClick={() => onOpen(true)}>
             Внести факт
           </Button>

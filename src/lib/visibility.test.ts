@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { CalendarSlot } from '@/components/calendar/types'
 import {
+  NOT_YOUR_CLIENT,
   bookingAccess,
+  changeDenied,
   forViewer,
   visibleEvents,
   type Viewer,
@@ -26,18 +28,44 @@ describe('visibleEvents', () => {
 })
 
 const client = (advertiserId: string | null, isAgency = false): Viewer => ({
+  id: 'client',
   role: 'advertiser',
   advertiserId,
   isAgency,
 })
-const staff: Viewer = { role: 'viewer', advertiserId: null, isAgency: false }
+const employee = (role: 'admin' | 'manager' | 'viewer', id = 'me'): Viewer => ({
+  id,
+  role,
+  advertiserId: null,
+  isAgency: false,
+})
+const staff = employee('viewer')
 
 describe('bookingAccess', () => {
-  const via = { advertiserId: 'cola', contractClientId: 'A' }
-  const own = { advertiserId: 'cola', contractClientId: 'cola' }
+  const via = {
+    advertiserId: 'cola',
+    contractClientId: 'A',
+    clientManagerId: null as string | null,
+  }
+  const own = { ...via, contractClientId: 'cola' }
 
-  it('сотрудник видит всё', () => {
-    assert.equal(bookingAccess(via, staff), 'full')
+  it('admin и наблюдатель видят всё, менеджер — деньги своих клиентов', () => {
+    const mine = { ...via, clientManagerId: 'me' }
+    for (const row of [via, mine]) {
+      assert.equal(bookingAccess(row, employee('admin')), 'full')
+      assert.equal(bookingAccess(row, staff), 'full')
+    }
+    assert.equal(bookingAccess(mine, employee('manager')), 'full')
+    // Чужой клиент и клиент без ответственного.
+    assert.equal(bookingAccess(mine, employee('manager', 'other')), 'noMoney')
+    assert.equal(bookingAccess(via, employee('manager')), 'noMoney')
+  })
+
+  it('менеджер меняет только публикации своих клиентов', () => {
+    const mine = { ...via, clientManagerId: 'me' }
+    assert.equal(changeDenied(mine, employee('manager')), null)
+    assert.equal(changeDenied(via, employee('manager')), NOT_YOUR_CLIENT)
+    assert.equal(changeDenied(via, employee('admin')), null)
   })
 
   it('бренд: свой договор — всё, договор агентства — без денег', () => {
@@ -57,7 +85,11 @@ describe('bookingAccess', () => {
   })
 
   it('учётка без бренда не видит ничего, даже бронь без бренда', () => {
-    const empty = { advertiserId: null, contractClientId: null }
+    const empty = {
+      advertiserId: null,
+      contractClientId: null,
+      clientManagerId: null,
+    }
     assert.equal(bookingAccess(empty, client(null)), 'none')
     assert.equal(bookingAccess(empty, client(null, true)), 'none')
     assert.equal(bookingAccess(empty, client('A', true)), 'none')
@@ -79,6 +111,7 @@ describe('forViewer', () => {
     ...slot,
     advertiserId: 'brand-1' as string | null,
     contractClientId: 'brand-1' as string | null,
+    clientManagerId: 'other' as string | null,
     advertiserName: secret,
     advertiserLogo: { name: secret },
     advertiserColor: secret,
@@ -112,12 +145,16 @@ describe('forViewer', () => {
     masked: false,
     moneyHidden: false,
     // Новое поле брони не пройдёт типы, пока его не добавят сюда.
-  } satisfies Record<keyof CalendarSlot | 'contractClientId', unknown>
+  } satisfies Record<
+    keyof CalendarSlot | 'contractClientId' | 'clientManagerId',
+    unknown
+  >
 
-  const { contractClientId, ...whole } = row
+  const { contractClientId, clientManagerId, ...whole } = row
 
   it('своя бронь не меняется, чей договор — в браузер не уходит', () => {
     assert.equal(contractClientId, 'brand-1')
+    assert.equal(clientManagerId, 'other')
     assert.deepEqual(forViewer(row, client('brand-1')), whole)
     assert.deepEqual(forViewer(row, staff), whole)
   })

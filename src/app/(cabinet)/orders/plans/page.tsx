@@ -5,6 +5,7 @@ import { NewOrder } from '@/components/orders/NewOrder'
 import { PlansView } from '@/components/orders/PlansView'
 import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
+import { placeable } from '@/lib/agencies'
 import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
@@ -49,7 +50,7 @@ async function CreateAction() {
     <NewOrder
       catalog={catalog}
       managers={managers}
-      advertisers={advertisers}
+      advertisers={placeable(advertisers, contracts)}
       contracts={contracts}
       currentUserId={user.id}
     />

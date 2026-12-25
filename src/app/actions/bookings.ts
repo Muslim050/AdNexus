@@ -33,7 +33,7 @@ import {
   lockChannels,
   type Placed,
 } from '@/lib/data/channels'
-import { writableBookings } from '@/lib/data/clientScope'
+import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
@@ -403,7 +403,10 @@ function refresh() {
   revalidatePath('/facts')
 }
 
-/** Бронь, которую пользователь вправе менять: admin — любую, рекламодатель — свою, по своему договору и пока «Отправлен». */
+/**
+ * Бронь, которую пользователь вправе менять: admin — любую, менеджер — своих
+ * клиентов, рекламодатель — свою, по своему договору и пока «Отправлен».
+ */
 async function editableBooking(id: string, user: SessionUser) {
   const [row] = await getDb()
     .select({
@@ -420,6 +423,7 @@ async function editableBooking(id: string, user: SessionUser) {
       status: bookings.status,
       advertiserId: bookings.advertiserId,
       contractClientId: contracts.advertiserId,
+      clientManagerId,
       hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
     })
     .from(bookings)
@@ -427,9 +431,9 @@ async function editableBooking(id: string, user: SessionUser) {
     .where(eq(bookings.id, id))
     .limit(1)
   if (!row) return { error: BOOKING_GONE }
+  const denied = changeDenied(row, user)
+  if (denied) return { error: denied }
   if (user.role === 'advertiser') {
-    const denied = changeDenied(row, user)
-    if (denied) return { error: denied }
     if (row.status !== 'sent' || row.orderItemId) {
       return {
         error:

@@ -24,6 +24,10 @@ export async function workday() {
   )
   return {
     today,
-    rows: rows.map((r) => ({ ...r, reasons: attentionReasons(r, now) })),
+    rows: rows.map((r) => ({
+      ...r,
+      // Чужую менеджер только смотрит: делать ему в ней нечего.
+      reasons: r.moneyHidden ? [] : attentionReasons(r, now),
+    })),
   }
 }

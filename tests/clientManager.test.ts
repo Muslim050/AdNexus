@@ -86,7 +86,7 @@ describe('новый клиент', () => {
 
 describe('правка', () => {
   it('admin назначает, меняет и снимает', async () => {
-    const client = await brand()
+    const client = await brand('brand', null)
     for (const [sent, saved] of [
       [manager.id, manager.id],
       [other.id, other.id],
@@ -98,26 +98,26 @@ describe('правка', () => {
   })
 
   it('менеджер чужого клиента себе не берёт и своего не отдаёт', async () => {
-    const client = await brand()
+    const client = await brand('brand', null)
     succeeded(await update(admin, client, { managerId: other.id }))
     for (const sent of [manager.id, 'none']) {
       succeeded(await update(manager, client, { managerId: sent }))
       assert.equal(await managerOf(client.id), other.id)
     }
-    const free = await brand()
+    const free = await brand('brand', null)
     succeeded(await update(manager, free, { managerId: manager.id }))
     assert.equal(await managerOf(free.id), null)
   })
 
   it('форма без поля ответственного не трогает', async () => {
-    const client = await brand()
+    const client = await brand('brand', null)
     succeeded(await update(admin, client, { managerId: manager.id }))
     succeeded(await update(admin, client))
     assert.equal(await managerOf(client.id), manager.id)
   })
 
   it('не назначить того, кто клиентов не ведёт', async () => {
-    const client = await brand()
+    const client = await brand('brand', null)
     const gone = await person('manager')
     await getDb()
       .update(users)
@@ -147,7 +147,7 @@ describe('правка', () => {
   })
 
   it('отключённый прежний не мешает править клиента', async () => {
-    const client = await brand()
+    const client = await brand('brand', null)
     const gone = await person('manager')
     succeeded(await update(admin, client, { managerId: gone.id }))
     await getDb()
@@ -171,7 +171,7 @@ describe('правка', () => {
   })
 
   it('viewer и клиент ничего не меняют', async () => {
-    const client = await brand()
+    const client = await brand('brand', null)
     for (const who of [await person('viewer'), client.user]) {
       await forbidden(who, () => update(who, client, { managerId: who.id }))
     }
@@ -179,7 +179,11 @@ describe('правка', () => {
 })
 
 it('один менеджер у нескольких клиентов виден у каждого', async () => {
-  const clients = [await brand(), await brand('agency'), await brand()]
+  const clients = [
+    await brand('brand', null),
+    await brand('agency', null),
+    await brand('brand', null),
+  ]
   for (const c of clients.slice(0, 2)) {
     succeeded(await update(admin, c, { managerId: manager.id }))
   }

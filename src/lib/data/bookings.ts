@@ -29,9 +29,9 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { advancesOf, partsOf } from './payments'
-import { EDITORS, ROLES, STAFF } from '@/lib/roles'
+import { EDITORS, ROLES, STAFF, isStaffRole } from '@/lib/roles'
 import { forViewer, visibleEvents } from '@/lib/visibility'
-import { visibleBookings } from './clientScope'
+import { clientManagerId, visibleBookings } from './clientScope'
 
 /** Сторона договора: сам бренд или его агентство. */
 const client = alias(advertisers, 'client')
@@ -72,6 +72,8 @@ export const bookingFields = {
   },
   /** Чей договор — по нему решаем, что показать. В браузер не уходит. */
   contractClientId: contracts.advertiserId,
+  /** Кто отвечает за этого клиента — туда же. */
+  clientManagerId,
   /** Чей договор, если он агентства; у своего договора бренда — null. */
   agencyName: sql<
     string | null
@@ -155,7 +157,7 @@ async function loadDetails(ids: string[]) {
  */
 export async function withDetails<T extends BookingRow>(rows: T[]) {
   const user = await requireRole(ROLES)
-  const internal = user.role !== 'advertiser'
+  const internal = isStaffRole(user.role)
   const [{ payments, parts, materials, events }, advances] = await Promise.all([
     loadDetails(rows.map((r) => r.id)),
     advancesOf([

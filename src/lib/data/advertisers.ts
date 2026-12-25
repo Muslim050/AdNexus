@@ -4,7 +4,8 @@ import { asc, count, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { ROLES, STAFF, type Role } from '@/lib/roles'
+import { ROLES, STAFF, isStaffRole, ownsClient, type Role } from '@/lib/roles'
+import { ownClient } from './clientScope'
 
 export interface AdvertiserAccount {
   id: string
@@ -37,6 +38,8 @@ export type AdvertiserRow = typeof advertisers.$inferSelect & {
   contractsCount: number
   /** null — не назначен. */
   manager: ClientManager | null
+  /** Клиент смотрящего: видны договоры и деньги, можно менять. */
+  own: boolean
   /** Бренды агентства или агентства бренда: новые сверху. */
   links: ClientLink[]
   /** Учётные записи бренда — доступ в кабинет. */
@@ -45,7 +48,7 @@ export type AdvertiserRow = typeof advertisers.$inferSelect & {
 
 /** Бренды и агентства для сотрудников. Один запрос на рендер. */
 export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
-  await requireRole(STAFF)
+  const user = await requireRole(STAFF)
   const db = getDb()
   const [rows, accounts, links, managers] = await Promise.all([
     db
@@ -87,6 +90,7 @@ export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
     ...r.advertiser,
     contractsCount: r.contractsCount,
     manager: managers.find((m) => m.id === r.advertiser.managerId) ?? null,
+    own: ownsClient(user, r.advertiser.managerId),
     links: links.flatMap(({ id, agencyId, brandId, startDate, endDate }) => {
       const other =
         agencyId === r.advertiser.id
@@ -112,10 +116,13 @@ export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
   }))
 })
 
-/** Короткий список для выбора в формах. Рекламодателю — только его бренд. */
+/**
+ * Короткий список для форм и фильтров. Рекламодателю — только его бренд;
+ * сотруднику — все, `own` — его ли это клиент.
+ */
 export const advertiserOptions = cache(async () => {
   const user = await requireRole(ROLES)
-  const query = getDb()
+  const rows = await getDb()
     .select({
       id: advertisers.id,
       kind: advertisers.kind,
@@ -123,10 +130,13 @@ export const advertiserOptions = cache(async () => {
       legalName: advertisers.legalName,
       status: advertisers.status,
       creativeRequired: advertisers.creativeRequired,
+      managerId: advertisers.managerId,
     })
     .from(advertisers)
+    .where(isStaffRole(user.role) ? undefined : ownClient(advertisers.id, user))
     .orderBy(asc(advertisers.name))
-  if (user.role !== 'advertiser') return query
-  if (!user.advertiserId) return []
-  return query.where(eq(advertisers.id, user.advertiserId))
+  return rows.map(({ managerId, ...a }) => ({
+    ...a,
+    own: !isStaffRole(user.role) || ownsClient(user, managerId),
+  }))
 })
