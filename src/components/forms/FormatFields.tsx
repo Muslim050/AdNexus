@@ -77,6 +77,18 @@ export function FormatFields({
   )
   const total = toNumber(impressions) * toNumber(price)
   const current = priceOn(initial?.prices ?? [], today)
+  const next = initial?.prices.find((p) => p.validFrom > today)
+  const nextPrice = next && priceOn(initial?.prices ?? [], next.validFrom)
+  const priceNow = [
+    current !== null || !nextPrice
+      ? `Сейчас: ${current === null ? 'не задана' : formatSum(current)}.`
+      : '',
+    next && nextPrice
+      ? `С ${formatDay(next.validFrom)}: ${formatSum(nextPrice)}.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <>
@@ -238,7 +250,7 @@ export function FormatFields({
           label={initial?.prices.length ? 'Новая цена, сум' : 'Цена, сум'}
           hint={
             initial?.prices.length
-              ? `Сейчас: ${current === null ? 'не задана' : formatSum(current)}. Пусто — прайс не меняется.`
+              ? `${priceNow} Пусто — прайс не меняется.`
               : 'За единицу, до скидки по договору.'
           }
           error={errors?.price}
@@ -380,11 +392,11 @@ function Fixed({
   )
 }
 
-/** Цены формата, новые сверху. */
+/** Цены формата, новые сверху. Исправленная той же датой — зачёркнута. */
 export function PriceHistory({ prices }: { prices: PriceRow[] }) {
   return (
     <ul className="divide-y divide-line border border-line text-sm">
-      {prices.toReversed().map((p, i) => (
+      {prices.toReversed().map((p, i, list) => (
         <li
           key={i}
           className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-2"
@@ -392,9 +404,15 @@ export function PriceHistory({ prices }: { prices: PriceRow[] }) {
           <span className="text-ink-muted tnum">
             с {formatDay(p.validFrom)}
           </span>
-          <span className="font-semibold text-ink tnum">
-            {formatSum(p.price)}
-          </span>
+          {i > 0 && list[i - 1].validFrom === p.validFrom ? (
+            <span className="text-ink-muted tnum">
+              <s>{formatSum(p.price)}</s> · заменена
+            </span>
+          ) : (
+            <span className="font-semibold text-ink tnum">
+              {formatSum(p.price)}
+            </span>
+          )}
         </li>
       ))}
     </ul>

@@ -20,6 +20,10 @@ import { todayTashkent } from '@/lib/week'
 
 export const metadata: Metadata = { title: 'Справочник' }
 
+/** Сумма, которую нельзя разорвать переносом перед «сум». */
+const solidSum = (value: number | string) =>
+  formatSum(value).replaceAll(' ', '\u00a0')
+
 const lines = (text: string) =>
   text
     .split('\n')
@@ -124,9 +128,9 @@ async function Formats({
               const nextPrice = next && basePrice(f, next.validFrom)
               const priceText =
                 now !== null
-                  ? formatSum(now)
+                  ? solidSum(now)
                   : next && nextPrice
-                    ? `с ${formatDay(next.validFrom)} — ${formatSum(nextPrice)}`
+                    ? `с ${formatDay(next.validFrom)} — ${solidSum(nextPrice)}`
                     : 'Цена не задана'
               return (
                 <article
@@ -193,7 +197,7 @@ async function Formats({
                       </div>
                     )}
 
-                    <dl className="mt-auto grid grid-cols-2 gap-px border border-line bg-line">
+                    <dl className="mt-auto grid grid-cols-2 gap-px border border-line bg-line [&>div:nth-last-child(2):nth-child(odd)]:col-span-2">
                       {f.channel && <Stat label="Канал" value={f.channel} />}
                       {f.unit && <Stat label="Единица" value={f.unit} />}
                       {f.slotsPerUnit > 1 && (
@@ -217,7 +221,7 @@ async function Formats({
                       {Number(f.pricePerImpression) > 0 && (
                         <Stat
                           label="Цена показа"
-                          value={formatSum(f.pricePerImpression)}
+                          value={solidSum(f.pricePerImpression)}
                         />
                       )}
                       <Stat
@@ -225,7 +229,7 @@ async function Formats({
                         value={priceText}
                         note={
                           now !== null && next && nextPrice
-                            ? `с ${formatDay(next.validFrom)} — ${formatSum(nextPrice)}`
+                            ? `с ${formatDay(next.validFrom)} — ${solidSum(nextPrice)}`
                             : undefined
                         }
                         wide

@@ -67,6 +67,8 @@ function readFormat(fd: FormData) {
   if (typedPrice) {
     if (!newPrice) errors.price = 'Цена больше нуля — или оставьте поле пустым'
     if (!validFrom) errors.validFrom = 'Укажите, с какой даты действует цена'
+  } else if (validFrom) {
+    errors.price = 'Впишите цену — или очистите дату'
   }
   if (
     Object.keys(errors).length ||
