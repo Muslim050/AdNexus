@@ -73,7 +73,8 @@ interface OrderParts {
   services: { dueDate: string; done: boolean }[]
 }
 
-const sum = (values: number[]) =>
+/** Сумма денег без ошибок округления: складываем тийины. */
+export const sumMoney = (values: number[]) =>
   values.reduce((s, v) => s + Math.round(v * 100), 0) / 100
 
 /**
@@ -114,12 +115,12 @@ export function orderSummary(
     services: services.length,
     nextDate: next,
     overdue: next !== null && next < today,
-    total: sum(items.map((i) => Number(i.amount))),
+    total: sumMoney(items.map((i) => Number(i.amount))),
     /** Сумма позиций без публикаций. */
-    servicesAmount: sum(separate.map((i) => Number(i.amount))),
-    paid: sum(charged.map((c) => Number(c.paid))),
+    servicesAmount: sumMoney(separate.map((i) => Number(i.amount))),
+    paid: sumMoney(charged.map((c) => Number(c.paid))),
     /** Переплата одной строки не гасит долг другой. */
-    left: sum(
+    left: sumMoney(
       charged.map((c) => Math.max(0, Number(c.amount) - Number(c.paid))),
     ),
   }

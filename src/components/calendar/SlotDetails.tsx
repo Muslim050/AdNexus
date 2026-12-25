@@ -44,7 +44,8 @@ export function SlotDetails({
   slot: CalendarSlot | null
   role: Role
   onClose: () => void
-  onEdit: (slot: CalendarSlot) => void
+  /** Без него карточка без кнопки «Изменить»: формы правки рядом нет. */
+  onEdit?: (slot: CalendarSlot) => void
 }) {
   const toast = useToast()
   // Бронь, снятие которой подтверждают. Именно id: карточка закрывается и сама,
@@ -181,17 +182,22 @@ export function SlotDetails({
                       {removeLabel}
                     </Button>
                   )}
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      const current = { ...slot, status: status ?? slot.status }
-                      close()
-                      onEdit(current)
-                    }}
-                  >
-                    <Pencil size={15} />
-                    Изменить
-                  </Button>
+                  {onEdit && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const current = {
+                          ...slot,
+                          status: status ?? slot.status,
+                        }
+                        close()
+                        onEdit(current)
+                      }}
+                    >
+                      <Pencil size={15} />
+                      Изменить
+                    </Button>
+                  )}
                 </>
               ))}
           </>

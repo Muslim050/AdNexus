@@ -1,0 +1,178 @@
+import 'server-only'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { getDb } from '@/db'
+import { advertisers, bookings, contracts, payments } from '@/db/schema'
+import { requireRole } from '@/lib/auth'
+import { addTotals, type ContractRow } from '@/lib/finance'
+import { isUuid } from '@/lib/packages'
+import { ROLES } from '@/lib/roles'
+import { bookingsQuery, withDetails } from './bookings'
+import { charges, listPayments } from './payments'
+
+/** Чей бренд видно: сотруднику — все (null), рекламодателю — только его. */
+async function visibleBrand() {
+  const user = await requireRole(ROLES)
+  if (user.role !== 'advertiser') return null
+  // Бренд не назначен — условие, под которое не подходит никто.
+  return user.advertiserId ?? '00000000-0000-0000-0000-000000000000'
+}
+
+const money = sql`
+  coalesce(sum(c.amount), 0) as total,
+  coalesce(sum(c.amount) filter (where c.status = 'sent'), 0) as requests,
+  coalesce(sum(c.paid), 0) as paid,
+  coalesce(sum(c.due), 0) as left`
+
+type MoneyRow = Record<'total' | 'requests' | 'paid' | 'left', string>
+const totalsOf = (row: MoneyRow | undefined) => ({
+  total: Number(row?.total ?? 0),
+  requests: Number(row?.requests ?? 0),
+  paid: Number(row?.paid ?? 0),
+  left: Number(row?.left ?? 0),
+})
+
+/**
+ * Договоры с деньгами: начислено, оплачено, осталось. Строки «без договора» —
+ * только если у таких броней есть сумма; закрытый договор — если по нему были
+ * деньги.
+ */
+export async function financeRows(): Promise<ContractRow[]> {
+  const brand = await visibleBrand()
+  const db = getDb()
+  const [listed, { rows: sums }, received] = await Promise.all([
+    db
+      .select({
+        contractId: contracts.id,
+        number: contracts.number,
+        campaignName: contracts.campaignName,
+        paymentDate: contracts.paymentDate,
+        status: contracts.status,
+        advertiserId: advertisers.id,
+        advertiserName: advertisers.name,
+        advertiserLogo: advertisers.logo,
+        advertiserColor: advertisers.color,
+      })
+      .from(contracts)
+      .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+      .where(brand ? eq(contracts.advertiserId, brand) : undefined)
+      .orderBy(asc(advertisers.name), asc(contracts.number)),
+    db.execute<
+      MoneyRow & { contract_id: string | null; advertiser_id: string | null }
+    >(sql`
+      select c.contract_id, c.advertiser_id, ${money}
+      from ${charges} c
+      ${brand ? sql`where c.advertiser_id = ${brand}::uuid` : sql``}
+      group by c.contract_id, c.advertiser_id`),
+    db.selectDistinct({ contractId: payments.contractId }).from(payments),
+  ])
+  const withMoney = new Set(received.map((r) => r.contractId))
+
+  const rows: ContractRow[] = listed.flatMap(({ status, ...contract }) => {
+    const totals = totalsOf(
+      sums.find((s) => s.contract_id === contract.contractId),
+    )
+    const shown =
+      status === 'active' ||
+      totals.total > 0 ||
+      withMoney.has(contract.contractId)
+    return shown ? [{ ...contract, ...totals }] : []
+  })
+
+  const loose = sums.filter((s) => !s.contract_id && Number(s.total) > 0)
+  if (!loose.length) return rows
+  const brands = await db
+    .select({
+      id: advertisers.id,
+      name: advertisers.name,
+      logo: advertisers.logo,
+      color: advertisers.color,
+    })
+    .from(advertisers)
+  return [
+    ...rows,
+    ...loose.map((s) => {
+      const owner = brands.find((b) => b.id === s.advertiser_id)
+      return {
+        contractId: null,
+        number: null,
+        campaignName: '',
+        paymentDate: null,
+        advertiserId: owner?.id ?? null,
+        advertiserName: owner?.name ?? null,
+        advertiserLogo: owner?.logo ?? null,
+        advertiserColor: owner?.color ?? null,
+        ...totalsOf(s),
+      }
+    }),
+  ]
+}
+
+/**
+ * Договор: заказы и одиночные брони с остатком, поступления и куда они ушли.
+ * null — договора нет или он чужой: рекламодателю разницы не показываем.
+ */
+export async function contractFinance(id: string) {
+  const brand = await visibleBrand()
+  if (!isUuid(id)) return null
+  const db = getDb()
+  const [contract] = await db
+    .select({
+      id: contracts.id,
+      number: contracts.number,
+      campaignName: contracts.campaignName,
+      paymentDate: contracts.paymentDate,
+      advertiserName: advertisers.name,
+    })
+    .from(contracts)
+    .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+    .where(
+      and(
+        eq(contracts.id, id),
+        brand ? eq(contracts.advertiserId, brand) : undefined,
+      ),
+    )
+  if (!contract) return null
+
+  const [{ rows }, slots, received] = await Promise.all([
+    db.execute<
+      MoneyRow & {
+        order_id: string | null
+        number: number
+        campaign_name: string
+      }
+    >(sql`
+      select c.order_id, o.number, o.campaign_name, ${money}
+      from ${charges} c left join orders o on o.id = c.order_id
+      where c.contract_id = ${id}::uuid
+      group by c.order_id, o.number, o.campaign_name
+      order by o.number desc`),
+    bookingsQuery(
+      and(eq(bookings.contractId, id), isNull(bookings.orderItemId)),
+    )
+      .orderBy(asc(bookings.date), asc(bookings.time), asc(bookings.id))
+      .then(withDetails),
+    listPayments(eq(payments.contractId, id)),
+  ])
+  return {
+    ...contract,
+    totals: addTotals(rows.map(totalsOf)),
+    orders: rows.flatMap((r) =>
+      r.order_id
+        ? [
+            {
+              id: r.order_id,
+              number: Number(r.number),
+              campaignName: r.campaign_name,
+              ...totalsOf(r),
+            },
+          ]
+        : [],
+    ),
+    slots,
+    payments: received,
+  }
+}
+
+export type ContractFinance = NonNullable<
+  Awaited<ReturnType<typeof contractFinance>>
+>
