@@ -135,6 +135,33 @@ export async function advancesOf(contractIds?: string[]) {
   return new Map(rows.map((r) => [r.contractId, r.advance]))
 }
 
+/** Куда ушли поступления: публикации и услуги по порядку выхода. */
+export async function partsOf(paymentIds: string[]) {
+  if (!paymentIds.length) return []
+  return getDb()
+    .select({
+      id: paymentAllocations.id,
+      paymentId: paymentAllocations.paymentId,
+      amount: paymentAllocations.amount,
+      bookingId: paymentAllocations.bookingId,
+      itemId: paymentAllocations.orderItemId,
+      name: sql<string>`coalesce(${placementFormats.name}, ${orderItems.name})`,
+      date: bookings.date,
+      orderId: orders.id,
+      orderNumber: orders.number,
+    })
+    .from(paymentAllocations)
+    .leftJoin(bookings, eq(bookings.id, paymentAllocations.bookingId))
+    .leftJoin(placementFormats, eq(placementFormats.id, bookings.formatId))
+    .leftJoin(
+      orderItems,
+      sql`${orderItems.id} = coalesce(${paymentAllocations.orderItemId}, ${bookings.orderItemId})`,
+    )
+    .leftJoin(orders, eq(orders.id, orderItems.orderId))
+    .where(inArray(paymentAllocations.paymentId, paymentIds))
+    .orderBy(asc(bookings.date), asc(bookings.time), asc(paymentAllocations.id))
+}
+
 /**
  * Поступления и куда они ушли. Рекламодателю — только по договорам его бренда.
  */
@@ -164,34 +191,7 @@ export async function listPayments(where: SQL | undefined) {
     .orderBy(asc(payments.paidAt), asc(payments.seq))
   if (!rows.length) return []
 
-  const parts = await db
-    .select({
-      id: paymentAllocations.id,
-      paymentId: paymentAllocations.paymentId,
-      amount: paymentAllocations.amount,
-      bookingId: paymentAllocations.bookingId,
-      itemId: paymentAllocations.orderItemId,
-      name: sql<string>`coalesce(${placementFormats.name}, ${orderItems.name})`,
-      date: bookings.date,
-      orderId: orders.id,
-      orderNumber: orders.number,
-    })
-    .from(paymentAllocations)
-    .leftJoin(bookings, eq(bookings.id, paymentAllocations.bookingId))
-    .leftJoin(placementFormats, eq(placementFormats.id, bookings.formatId))
-    .leftJoin(
-      orderItems,
-      sql`${orderItems.id} = coalesce(${paymentAllocations.orderItemId}, ${bookings.orderItemId})`,
-    )
-    .leftJoin(orders, eq(orders.id, orderItems.orderId))
-    .where(
-      inArray(
-        paymentAllocations.paymentId,
-        rows.map((r) => r.id),
-      ),
-    )
-    .orderBy(asc(bookings.date), asc(bookings.time), asc(paymentAllocations.id))
-
+  const parts = await partsOf(rows.map((r) => r.id))
   return rows.map((r) => ({
     ...r,
     paidAt: r.paidAt.toISOString(),

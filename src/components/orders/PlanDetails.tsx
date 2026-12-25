@@ -34,10 +34,7 @@ import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { MoneyAction } from '@/components/payments/MoneyAction'
 import { PaymentForm } from '@/components/payments/PaymentForm'
-import {
-  PaymentParts,
-  deletionWarning,
-} from '@/components/payments/PaymentParts'
+import { PaymentParts } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -50,7 +47,7 @@ import type { OrderPlan, PlanItem } from '@/lib/data/plans'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { VERDICT, checkFact } from '@/lib/facts'
 import { formatPercent, formatSum } from '@/lib/forms'
-import { sumMoney } from '@/lib/orderPlan'
+import { moneyOf, sumMoney } from '@/lib/orderPlan'
 import type { OrderCatalog } from '@/lib/orders'
 import { unitCount } from '@/lib/packages'
 import type { Role } from '@/lib/roles'
@@ -393,12 +390,11 @@ function OrderPayments({
             <PaymentRow
               key={p.id}
               index={i + 1}
-              paymentId={p.id}
+              whole={p}
               amount={p.amount}
               payment={p}
               canDelete={canEdit}
               onDeleted={() => heading.current?.focus()}
-              warning={deletionWarning(p)}
             >
               <PaymentParts
                 payment={p}
@@ -658,10 +654,7 @@ function RemoveDialog({
   const publications = items.reduce((n, i) => n + i.slots.length, 0)
   const services = items.flatMap((i) => i.services)
   const done = services.filter((s) => s.doneAt)
-  const ids = new Set(items.flatMap((i) => [i.id, ...i.slots.map((s) => s.id)]))
-  const money = plan.payments
-    .flatMap((p) => p.parts)
-    .filter((p) => ids.has(p.bookingId ?? p.itemId ?? ''))
+  const money = moneyOf(plan.payments, items)
   const returned = sumMoney(money.map((p) => Number(p.amount)))
 
   const close = () => {

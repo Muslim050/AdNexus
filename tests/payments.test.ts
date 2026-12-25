@@ -14,6 +14,7 @@ import {
   deletePayment,
   returnToAdvance,
 } from '@/app/actions/payments'
+import { moneyOf } from '@/lib/orderPlan'
 import { listedBookings } from '@/lib/data/bookings'
 import { contractFinance, financeRows } from '@/lib/data/finance'
 import { listOrders } from '@/lib/data/orders'
@@ -90,7 +91,18 @@ const paymentForm = (bookingId: string, changes: Record<string, string> = {}) =>
 
 const add = (bookingId: string, changes?: Record<string, string>) =>
   as(manager, () => addBookingPayment({}, paymentForm(bookingId, changes)))
-const remove = (id: string) => as(manager, () => deletePayment(id))
+/** Удаляет то, что показано: в карточке брони `id` строки — зачёт. */
+const remove = (p: {
+  id: string
+  paymentId?: string
+  parts: { id: string }[]
+}) =>
+  as(manager, () =>
+    deletePayment(
+      p.paymentId ?? p.id,
+      p.parts.map((part) => part.id),
+    ),
+  )
 
 /** Одиночная бронь за 500 000 сум. */
 const booked = async (
@@ -122,7 +134,14 @@ describe('внесение оплаты', () => {
     const { payments, paid } = await card(booking.id)
     assert.deepEqual(
       payments.map(
-        ({ id, paymentId, ...p }) => (assert.ok(id && paymentId), p),
+        ({ id, paymentId, parts, ...p }) => (
+          assert.ok(paymentId),
+          assert.deepEqual(
+            parts.map((part) => part.id),
+            [id],
+          ),
+          p
+        ),
       ),
       [
         {
@@ -196,21 +215,21 @@ describe('удаление оплаты', () => {
     succeeded(await add(booking.id, { comment: 'лишняя' }))
     succeeded(await add(booking.id, { comment: 'верная', amount: '200000' }))
     const [extra] = (await card(booking.id)).payments
-    succeeded(await remove(extra.paymentId))
+    succeeded(await remove(extra))
     const { payments, paid } = await card(booking.id)
     assert.deepEqual(
       [payments.map((p) => p.comment), paid],
       [['верная'], '200000.00'],
     )
-    const { error } = await changesNothing(() => remove(extra.paymentId))
+    const { error } = await changesNothing(() => remove(extra))
     assert.match(error ?? '', /уже удалено/)
   })
 
   it('два удаления сразу: второе — «уже удалено»', async () => {
     const booking = await booked()
     succeeded(await add(booking.id))
-    const [{ paymentId: id }] = (await card(booking.id)).payments
-    const states = await Promise.all([remove(id), remove(id)])
+    const [shown] = (await card(booking.id)).payments
+    const states = await Promise.all([remove(shown), remove(shown)])
     assert.equal(states.filter((s) => s.ok).length, 1)
     assert.match(states.find((s) => !s.ok)?.error ?? '', /уже удалено/)
   })
@@ -246,7 +265,7 @@ describe('итоги', () => {
     succeeded(await add(over.id, { amount: '700000' }))
     succeeded(await add(debt.id, { amount: '0,5' }))
     assert.deepEqual(await totals(own.user), [1_000_000, 500_000.5, 499_999.5])
-    await remove((await card(over.id)).payments[0].paymentId)
+    await remove((await card(over.id)).payments[0])
     assert.deepEqual(await totals(own.user), [1_000_000, 0.5, 999_999.5])
   })
 
@@ -267,7 +286,7 @@ describe('итоги', () => {
     succeeded(await add(plan.slots[0].id, { amount: '600000' }))
     succeeded(await add(plan.slots[1].id, { amount: '100000' }))
     assert.deepEqual(await shown(), [1_200_000, 600_000, 600_000])
-    await remove((await card(plan.slots[0].id)).payments[0].paymentId)
+    await remove((await card(plan.slots[0].id)).payments[0])
     assert.deepEqual(await shown(), [1_200_000, 100_000, 1_100_000])
   })
 })
@@ -436,7 +455,7 @@ describe('оплата заказа', () => {
     assert.deepEqual([part.amount, part.total], ['500000.00', '600000.00'])
     assert.equal(await as(client.user, () => orderPlan(plan.id)), null)
     // Удаление снимает деньги со всех строк сразу.
-    succeeded(await remove(payment.id))
+    succeeded(await remove(payment))
     assert.deepEqual(await spread(plan), [0, 0, 0])
   })
 
@@ -672,10 +691,13 @@ describe('аванс', () => {
       as(manager, () => cancelOrder(plan.id, plan.seen)),
     )
     assert.match(error ?? '', /Оплата изменилась/)
-    const { seen } = await orderRows(plan.id)
-    assert.equal(seen.paid.length, 2)
+    // Окно собирает зачёты из карточки заказа — так же и здесь.
+    const shown = await as(manager, () => orderPlan(plan.id))
+    assert.ok(shown)
+    const paid = moneyOf(shown.payments, shown.items).map((p) => p.id)
+    assert.equal(paid.length, 2)
     const { message } = succeeded(
-      await as(manager, () => cancelOrder(plan.id, seen)),
+      await as(manager, () => cancelOrder(plan.id, { ...plan.seen, paid })),
     )
     assert.match(message ?? '', /600\s000 сум — в авансе/)
     assert.equal(await advance(own), 600_000)
@@ -736,6 +758,43 @@ describe('аванс', () => {
     assert.match(message ?? '', /снята, 100 сум — в авансе/)
     assert.equal(await advance(own), 100)
     assert.equal((await orderRows(plan.id)).items.length, 1)
+  })
+
+  it('аванс зачли, пока подтверждали удаление, — переспросит', async () => {
+    const own = await brand()
+    const plan = await ordered(own)
+    await deposit(own, '900000')
+    const shown = async () =>
+      (await as(manager, () => contractFinance(own.contract.id)))!.payments[0]
+    const before = await shown()
+    succeeded(await credit(plan.id))
+    const { error } = await changesNothing(() => remove(before))
+    assert.match(error ?? '', /успели зачесть/)
+    assert.equal(await paidOf(plan.id), 700_000)
+    succeeded(await remove(await shown()))
+    assert.equal(await paidOf(plan.id), 0)
+  })
+
+  it('договор брони сменили посреди зачёта и оплаты — чужих денег нет', async () => {
+    const [own, other] = [await brand(), await brand()]
+    await deposit(own, '100000')
+    for (const [act, refusal] of [
+      [bookingCredit, /договор сменили/],
+      [add, /Договор брони сменили/],
+    ] as const) {
+      const booking = await booked({}, own)
+      const { error } = await during(
+        (tx) =>
+          tx.query('update bookings set contract_id = $1 where id = $2', [
+            other.contract.id,
+            booking.id,
+          ]),
+        () => act(booking.id),
+      )
+      assert.match(error ?? '', refusal)
+      assert.equal((await card(booking.id)).paid, '0.00')
+    }
+    assert.equal(await advance(own), 100_000)
   })
 
   it('чужой бренд поступлений не видит', async () => {

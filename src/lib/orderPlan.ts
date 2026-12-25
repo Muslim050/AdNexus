@@ -127,3 +127,16 @@ export function orderSummary(
 }
 
 export type OrderSummary = ReturnType<typeof orderSummary>
+
+/** Зачёты этих позиций: вернутся в аванс, если их снять. */
+export function moneyOf<
+  P extends { bookingId: string | null; itemId: string | null },
+>(
+  payments: { parts: P[] }[],
+  items: { id: string; slots: { id: string }[] }[],
+): P[] {
+  const ids = new Set(items.flatMap((i) => [i.id, ...i.slots.map((s) => s.id)]))
+  return payments
+    .flatMap((p) => p.parts)
+    .filter((p) => ids.has(p.bookingId ?? p.itemId ?? ''))
+}

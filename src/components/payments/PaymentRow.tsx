@@ -4,8 +4,10 @@ import { useState, useTransition, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { deletePayment } from '@/app/actions/payments'
 import { useToast } from '@/components/ui/Toast'
+import type { PaymentEntry } from '@/lib/data/payments'
 import { formatSum } from '@/lib/forms'
 import { safeAction } from '@/lib/safeAction'
+import { deletionWarning } from './PaymentParts'
 
 const momentFmt = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Asia/Tashkent',
@@ -19,20 +21,19 @@ const momentFmt = new Intl.DateTimeFormat('ru-RU', {
 /** Строка истории поступлений. */
 export function PaymentRow({
   index,
-  paymentId,
+  whole,
   amount,
   payment,
-  warning,
   canDelete,
   onDeleted,
   children,
 }: {
   index: number
-  paymentId: string
+  /** Всё поступление: его и удаляют. */
+  whole: Pick<PaymentEntry, 'id' | 'amount' | 'parts'>
+  /** Сумма строки: в карточке брони — только её доля. */
   amount: string
   payment: { paidAt: string; createdBy: string; comment: string }
-  /** Перед удалением: что ещё пропадёт. */
-  warning: string
   canDelete: boolean
   /** Строка исчезает — фокус переводит список. */
   onDeleted: () => void
@@ -46,7 +47,11 @@ export function PaymentRow({
   const remove = () =>
     start(async () => {
       const result = await safeAction(
-        deletePayment(paymentId),
+        deletePayment(
+          whole.id,
+          // Ровно те зачёты, что названы в предупреждении.
+          whole.parts.map((p) => p.id),
+        ),
         'Не удалось удалить поступление. Попробуйте ещё раз.',
       )
       if (result.ok) {
@@ -69,7 +74,7 @@ export function PaymentRow({
         {children}
         {confirm && (
           <p role="alert" className="mt-1 text-xs text-danger">
-            {warning}
+            {deletionWarning(whole)}
           </p>
         )}
       </div>

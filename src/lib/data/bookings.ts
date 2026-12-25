@@ -27,7 +27,7 @@ import {
   payments,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { advancesOf } from './payments'
+import { advancesOf, partsOf } from './payments'
 import { EDITORS, ROLES, STAFF } from '@/lib/roles'
 import { maskForeign, visibleEvents } from '@/lib/visibility'
 
@@ -98,7 +98,7 @@ type BookingRow = Awaited<ReturnType<typeof bookingsQuery>>[number]
 
 /** Выплаты, версии материала и переносы — по запросу на все брони сразу. */
 async function loadDetails(ids: string[]) {
-  if (!ids.length) return { payments: [], materials: [], events: [] }
+  if (!ids.length) return { payments: [], parts: [], materials: [], events: [] }
   const db = getDb()
   const [paid, materials, events] = await Promise.all([
     db
@@ -131,7 +131,8 @@ async function loadDetails(ids: string[]) {
       .where(inArray(bookingEvents.bookingId, ids))
       .orderBy(desc(bookingEvents.createdAt)),
   ])
-  return { payments: paid, materials, events }
+  const parts = await partsOf([...new Set(paid.map((p) => p.paymentId))])
+  return { payments: paid, parts, materials, events }
 }
 
 /**
@@ -142,7 +143,7 @@ async function loadDetails(ids: string[]) {
 export async function withDetails<T extends BookingRow>(rows: T[]) {
   const user = await requireRole(ROLES)
   const internal = user.role !== 'advertiser'
-  const [{ payments, materials, events }, advances] = await Promise.all([
+  const [{ payments, parts, materials, events }, advances] = await Promise.all([
     loadDetails(rows.map((r) => r.id)),
     advancesOf([
       ...new Set(rows.flatMap((r) => (r.contractId ? [r.contractId] : []))),
@@ -156,6 +157,7 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
         paymentId: p.paymentId,
         amount: p.amount,
         total: p.total,
+        parts: parts.filter((part) => part.paymentId === p.paymentId),
         paidAt: p.paidAt.toISOString(),
         comment: p.comment,
         createdBy: p.createdBy,

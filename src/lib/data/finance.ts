@@ -23,6 +23,9 @@ const money = sql`
   coalesce(sum(c.paid), 0) as paid,
   coalesce(sum(c.due), 0) as left`
 
+/** Чьи деньги: бренд договора, а без договора — бренд брони. */
+const owner = sql`coalesce(k.advertiser_id, c.advertiser_id)`
+
 type MoneyRow = Record<'total' | 'requests' | 'paid' | 'left', string>
 const totalsOf = (row: MoneyRow | undefined, advance = 0) => ({
   total: Number(row?.total ?? 0),
@@ -60,10 +63,11 @@ export async function financeRows(): Promise<ContractRow[]> {
     db.execute<
       MoneyRow & { contract_id: string | null; advertiser_id: string | null }
     >(sql`
-      select c.contract_id, c.advertiser_id, ${money}
+      select c.contract_id, ${owner} as advertiser_id, ${money}
       from ${charges} c
-      ${brand ? sql`where c.advertiser_id = ${brand}::uuid` : sql``}
-      group by c.contract_id, c.advertiser_id`),
+      left join contracts k on k.id = c.contract_id
+      ${brand ? sql`where ${owner} = ${brand}::uuid` : sql``}
+      group by 1, 2`),
     advancesOf(),
   ])
 
@@ -92,16 +96,16 @@ export async function financeRows(): Promise<ContractRow[]> {
   return [
     ...rows,
     ...loose.map((s) => {
-      const owner = brands.find((b) => b.id === s.advertiser_id)
+      const client = brands.find((b) => b.id === s.advertiser_id)
       return {
         contractId: null,
         number: null,
         campaignName: '',
         paymentDate: null,
-        advertiserId: owner?.id ?? null,
-        advertiserName: owner?.name ?? null,
-        advertiserLogo: owner?.logo ?? null,
-        advertiserColor: owner?.color ?? null,
+        advertiserId: client?.id ?? null,
+        advertiserName: client?.name ?? null,
+        advertiserLogo: client?.logo ?? null,
+        advertiserColor: client?.color ?? null,
         ...totalsOf(s),
       }
     }),

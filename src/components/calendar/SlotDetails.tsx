@@ -286,7 +286,7 @@ export function SlotDetails({
             {!canManage && (
               <>
                 <StatusSteps status={status} />
-                {status === 'sent' && (
+                {status === 'sent' && slot.payments.length === 0 && (
                   <p className="text-xs text-ink-muted">
                     Заявку можно изменить или отменить, пока менеджер её не
                     принял.

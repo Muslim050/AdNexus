@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { asc, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   PAYMENT_REQUEST_INDEX,
@@ -15,7 +15,13 @@ import {
 import { requireRole } from '@/lib/auth'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking } from '@/lib/data/materials'
-import { allocate, charges, lockContract, lockOrder } from '@/lib/data/payments'
+import {
+  allocate,
+  charges,
+  lockContract,
+  lockOrder,
+  noUnseenMoney,
+} from '@/lib/data/payments'
 import {
   dateField,
   formatSum,
@@ -30,6 +36,7 @@ import { EDITORS, type SessionUser } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
+const PAYMENT_GONE = 'Поступление уже удалено'
 const ORDER_GONE = 'Заказ не найден — возможно, его уже отменили'
 
 function refresh() {
@@ -290,7 +297,10 @@ const credited = (rows: { amount: string }[]): FormState => {
   const amount = sumMoney(rows.map((r) => Number(r.amount)))
   return amount
     ? { ok: true, message: `Из аванса зачтено ${formatSum(amount)}` }
-    : { error: 'Зачитывать нечего: аванс уже потрачен или долга нет' }
+    : {
+        error:
+          'Зачитывать нечего: аванс потрачен, долга нет или договор сменили. Проверьте карточку',
+      }
 }
 
 /**
@@ -352,20 +362,38 @@ export async function returnToAdvance(id: string): Promise<FormState> {
     : { error: 'Зачёт уже возвращён в аванс или удалён' }
 }
 
-/** Удалить ошибочное поступление вместе со всеми его зачётами. */
-export async function deletePayment(id: string): Promise<FormState> {
+/**
+ * Удалить ошибочное поступление вместе со всеми его зачётами. `seen` — зачёты,
+ * которые перечислило предупреждение: появились другие — просим подтвердить
+ * заново.
+ */
+export async function deletePayment(
+  id: string,
+  seen: string[] = [],
+): Promise<FormState> {
   await requireRole(EDITORS)
-  if (!isUuid(id)) return { error: 'Поступление уже удалено' }
+  if (!isUuid(id)) return { error: PAYMENT_GONE }
   const db = getDb()
-  const [, removed] = await db.batch([
+  const [, removed, left] = await db.batch([
     lockContract(
       sql`(select p.contract_id from ${payments} p where p.id = ${id}::uuid)`,
     ),
-    db.delete(payments).where(eq(payments.id, id)).returning({
-      id: payments.id,
-    }),
+    db
+      .delete(payments)
+      .where(
+        and(
+          eq(payments.id, id),
+          noUnseenMoney(sql`a.payment_id = ${id}::uuid`, seen),
+        ),
+      )
+      .returning({ id: payments.id }),
+    db.select({ id: payments.id }).from(payments).where(eq(payments.id, id)),
   ])
-  if (!removed.length) return { error: 'Поступление уже удалено' }
   refresh()
-  return { ok: true, message: 'Поступление удалено' }
+  if (removed.length) return { ok: true, message: 'Поступление удалено' }
+  return {
+    error: left.length
+      ? 'Деньги успели зачесть в другое место. Проверьте, откуда они уйдут, и подтвердите ещё раз'
+      : PAYMENT_GONE,
+  }
 }

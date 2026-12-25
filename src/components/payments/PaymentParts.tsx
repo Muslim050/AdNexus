@@ -16,13 +16,15 @@ const partName = (p: PaymentEntry['parts'][number]) =>
     .filter(Boolean)
     .join(' · ')
 
+type Whole = Pick<PaymentEntry, 'amount' | 'parts'>
+
 /** Сколько из поступления ещё не зачтено. */
-const unspent = (p: PaymentEntry) =>
+const unspent = (p: Whole) =>
   sumMoney([Number(p.amount), ...p.parts.map((part) => -Number(part.amount))])
 
 /** Перед удалением: откуда уйдут деньги. */
-export const deletionWarning = (p: PaymentEntry) =>
-  `Удалится всё поступление. Деньги уйдут: ${[
+export const deletionWarning = (p: Whole) =>
+  `Удалится всё поступление ${formatSum(p.amount)}. Деньги уйдут: ${[
     ...p.parts.map((part) => `${partName(part)} (${formatSum(part.amount)})`),
     ...(unspent(p) > 0 ? [`аванс (${formatSum(unspent(p))})`] : []),
   ].join('; ')}`

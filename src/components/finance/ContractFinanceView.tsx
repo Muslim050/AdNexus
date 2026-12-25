@@ -9,10 +9,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { shortDay } from '@/components/orders/shortDay'
 import { PaymentForm } from '@/components/payments/PaymentForm'
-import {
-  PaymentParts,
-  deletionWarning,
-} from '@/components/payments/PaymentParts'
+import { PaymentParts } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Button } from '@/components/ui/Button'
 import type { ContractFinance } from '@/lib/data/finance'
@@ -157,12 +154,11 @@ export function ContractFinanceView({
                 <PaymentRow
                   key={p.id}
                   index={i + 1}
-                  paymentId={p.id}
+                  whole={p}
                   amount={p.amount}
                   payment={p}
                   canDelete={canEdit}
                   onDeleted={() => heading.current?.focus()}
-                  warning={deletionWarning(p)}
                 >
                   <PaymentParts
                     payment={p}

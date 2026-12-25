@@ -126,16 +126,11 @@ export function PaymentsBlock({
               <PaymentRow
                 key={p.id}
                 index={i + 1}
-                paymentId={p.paymentId}
+                whole={{ id: p.paymentId, amount: p.total, parts: p.parts }}
                 amount={p.amount}
                 payment={p}
                 canDelete={canEdit}
                 onDeleted={() => heading.current?.focus()}
-                warning={
-                  Number(p.total) > Number(p.amount)
-                    ? `Удалится всё поступление ${formatSum(p.total)}, а не только эта часть`
-                    : `Поступление ${formatSum(p.total)} удалится совсем`
-                }
               >
                 <span className="flex flex-wrap gap-x-2 text-xs text-ink-muted">
                   {Number(p.total) > Number(p.amount) && (

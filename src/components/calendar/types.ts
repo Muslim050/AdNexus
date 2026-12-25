@@ -1,5 +1,6 @@
 import type { BookingEventKind } from '@/db/schema'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
+import type { PaymentEntry } from '@/lib/data/payments'
 import type { BookingFact } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
 import type { MaterialVersion } from '@/lib/materials'
@@ -60,6 +61,8 @@ export interface BookingPayment {
   amount: string
   /** Всё поступление: остальное — на другие строки. */
   total: string
+  /** Куда ушло всё поступление, вместе с этой публикацией. */
+  parts: PaymentEntry['parts']
   /** ISO-время оплаты. */
   paidAt: string
   comment: string

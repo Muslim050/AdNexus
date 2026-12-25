@@ -116,6 +116,24 @@ describe('financeRows', () => {
   })
 })
 
+it('бренд брони разошёлся с договором — деньги у договора целиком', async () => {
+  const own = await brand()
+  await single(own, (await format()).id, { amount: '300000' })
+  await single(own, (await format()).id, {
+    amount: '200000',
+    advertiserId: null,
+  })
+  for (const who of [manager, own.user]) {
+    const found = (await rowsFor(who)).filter(
+      (r) => r.contractId === own.contract.id,
+    )
+    assert.deepEqual(
+      found.map((r) => r.total),
+      [500_000],
+    )
+  }
+})
+
 describe('contractFinance', () => {
   it('те же итоги, что в сводке; заказ, брони и поступления', async () => {
     for (const who of [manager, viewer, mine.user]) {
