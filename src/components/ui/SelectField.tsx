@@ -266,7 +266,10 @@ function OptionText({ option: o }: { option: SelectOption }) {
         />
       )}
       <span className="min-w-0">
-        <span className="block truncate">{o.label}</span>
+        {/* Длинное название переносим: форматы различаются его концом. */}
+        <span className="line-clamp-2 whitespace-normal break-words">
+          {o.label}
+        </span>
         {o.hint && (
           <span className="block truncate text-xs font-normal text-ink-muted">
             {o.hint}

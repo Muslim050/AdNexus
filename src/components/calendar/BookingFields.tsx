@@ -324,7 +324,17 @@ export function BookingFields({
         </div>
       )}
 
-      <Field label="Формат публикации" required error={errors?.formatId}>
+      <Field
+        label="Формат публикации"
+        required
+        // На телефоне название в поле обрезано, а отличается оно концом.
+        hint={
+          format && format.name.length > 34 ? (
+            <span className="sm:hidden">{format.name}</span>
+          ) : undefined
+        }
+        error={errors?.formatId}
+      >
         <SelectField
           name="formatId"
           placeholder="Выберите формат"
@@ -435,7 +445,9 @@ export function BookingFields({
             <span className="text-xs text-ink-muted">
               {request === null
                 ? 'Сумму назначит менеджер'
-                : 'Цена на дату публикации за вычетом скидки по договору'}
+                : base === null
+                  ? 'Цена на эту дату не задана — сумма останется прежней'
+                  : 'Цена на дату публикации за вычетом скидки по договору'}
             </span>
           </span>
           <span className="shrink-0 font-display text-lg font-bold text-ink tnum">

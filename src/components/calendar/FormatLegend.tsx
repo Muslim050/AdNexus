@@ -194,7 +194,12 @@ function Check({
         )}
         {mixed && <span className="h-2 w-2" style={{ background: color }} />}
       </span>
-      <span className={cn('truncate', strike && 'line-through')}>
+      <span
+        className={cn(
+          'min-w-0 break-words leading-tight',
+          strike && 'line-through',
+        )}
+      >
         {children}
       </span>
     </label>

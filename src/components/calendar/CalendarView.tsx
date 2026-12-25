@@ -138,7 +138,7 @@ export function CalendarView({
   return (
     <div
       className={cn(
-        'grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
+        'grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[220px_minmax(0,1fr)] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
         !panelHidden && 'wide:grid-cols-[220px_minmax(0,1fr)_264px]',
       )}
     >
