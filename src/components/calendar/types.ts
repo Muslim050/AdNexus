@@ -41,6 +41,13 @@ export interface CalendarSlot {
   contractStart: string | null
   contractEnd: string | null
   contractFile: AttachedFile | null
+  /** Заказ и его позиция («START»); у одиночной брони — null. */
+  orderId: string | null
+  orderNumber: number | null
+  orderItemId: string | null
+  orderItemName: string | null
+  /** Позиция — пакет: у публикации без своей цены доля нулевая. */
+  inPackage: boolean
 }
 
 export interface BookingPayment {

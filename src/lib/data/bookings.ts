@@ -20,6 +20,8 @@ import {
   bookingPayments,
   bookings,
   contracts,
+  orderItems,
+  orders,
   placementFormats,
   users,
 } from '@/db/schema'
@@ -66,6 +68,13 @@ export const bookingFields = {
   contractStart: contracts.startDate,
   contractEnd: contracts.endDate,
   contractFile: contracts.file,
+  /** Заказ и его позиция; у одиночной брони пусто. */
+  orderId: orders.id,
+  orderNumber: orders.number,
+  orderItemId: bookings.orderItemId,
+  orderItemName: orderItems.name,
+  /** Позиция — пакет: скидка договора не действует, доля бывает нулевой. */
+  inPackage: sql<boolean>`${orderItems.packageId} is not null`,
 }
 
 /** Брони с присоединёнными форматом, менеджером, брендом и договором. */
@@ -78,6 +87,8 @@ export function bookingsQuery(where: SQL | undefined) {
     .leftJoin(advertisers, eq(advertisers.id, bookings.advertiserId))
     .leftJoin(contracts, eq(contracts.id, bookings.contractId))
     .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
+    .leftJoin(orderItems, eq(orderItems.id, bookings.orderItemId))
+    .leftJoin(orders, eq(orders.id, orderItems.orderId))
     .where(where)
 }
 

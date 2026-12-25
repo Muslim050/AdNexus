@@ -48,6 +48,11 @@ describe('maskForeign', () => {
     contractStart: secret,
     contractEnd: secret,
     contractFile: { name: secret },
+    orderId: secret,
+    orderNumber: 777,
+    orderItemId: secret,
+    orderItemName: secret,
+    inPackage: true,
     status: 'sent',
     amount: '777',
     paid: '777',
@@ -78,6 +83,7 @@ describe('maskForeign', () => {
       assert.ok(!json.includes('brand-1'))
       assert.equal(masked.status, 'active')
       assert.equal(masked.masked, true)
+      assert.equal(masked.inPackage, false)
       const kept = Object.fromEntries(
         Object.keys(slot).map((k) => [k, masked[k as keyof typeof slot]]),
       )

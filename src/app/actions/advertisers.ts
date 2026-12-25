@@ -46,6 +46,8 @@ function refresh() {
   revalidatePath('/advertisers/contracts')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
 }
 
 export async function createAdvertiser(

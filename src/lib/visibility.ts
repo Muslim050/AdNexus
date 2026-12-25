@@ -40,6 +40,11 @@ const HIDDEN = {
   contractStart: null,
   contractEnd: null,
   contractFile: null,
+  orderId: null,
+  orderNumber: null,
+  orderItemId: null,
+  orderItemName: null,
+  inPackage: false,
 } as const
 
 /** Чужая бронь для рекламодателя — только занятый слот формата. */

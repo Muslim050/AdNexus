@@ -495,9 +495,13 @@ export const orderTotal = (quotes: (Quote | null)[]) =>
  * Итог из формы — не цена, а сверка: сотрудник назвал клиенту то, что видел.
  * Разошёлся с расчётом сервера — заказ не пишем.
  */
-export function totalRefusal(seen: string, quotes: Quote[]) {
+export function totalRefusal(
+  seen: string,
+  quotes: Quote[],
+  what: 'заказ' | 'позиция' = 'заказ',
+) {
   const total = orderTotal(quotes)
   return seen === total
     ? null
-    : `Прайс или скидка договора изменились, пока форма была открыта: теперь заказ стоит ${formatSum(total)}. Проверьте суммы и отправьте ещё раз`
+    : `Прайс или скидка договора изменились, пока форма была открыта: теперь ${what} стоит ${formatSum(total)}. Проверьте суммы и отправьте ещё раз`
 }

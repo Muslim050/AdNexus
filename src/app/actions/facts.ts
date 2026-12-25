@@ -25,6 +25,8 @@ function refresh() {
   revalidatePath('/facts')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
 }
 
 /** Ссылка на публикацию: только http(s), иначе false. Пусто — можно. */

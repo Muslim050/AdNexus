@@ -34,7 +34,7 @@ export interface OrdersQuery {
 export const ORDERS_PAGE_SIZE = 20
 
 /** Оплачено по брони — сумма поступлений. */
-const paidSql = sql<string>`coalesce((select sum(p.amount) from booking_payments p where p.booking_id = ${bookings.id}), 0)`
+export const paidSql = sql<string>`coalesce((select sum(p.amount) from booking_payments p where p.booking_id = ${bookings.id}), 0)`
 
 /**
  * Список публикаций для «Заказов и медиапланов»: страница, счётчики по

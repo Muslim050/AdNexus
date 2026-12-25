@@ -32,10 +32,15 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { formatRefusal } from '@/lib/formats'
+import { termErrors } from '@/lib/orderPlan'
 import { requestAmount } from '@/lib/pricing'
 import { BOOKERS, EDITORS, isEditor, type SessionUser } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/** «Отправлен» — заявка: её правит и отменяет рекламодатель. */
+const NOT_A_REQUEST =
+  'Публикация входит в заказ — вернуть её в «Отправлен» нельзя'
 
 interface BookingValues {
   date: string
@@ -65,10 +70,13 @@ async function readBooking(
     advertiserId: string | null
     contractId: string | null
     managerId: string | null
+    campaignName: string
     date: string
     time: string
     amount: string
     file: AttachedFile | null
+    /** Позиция заказа: у его публикации условия не меняются. */
+    orderItemId: string | null
   },
 ): Promise<
   | {
@@ -85,6 +93,7 @@ async function readBooking(
   | { ok: false; state: FormState }
 > {
   const isAdvertiser = user.role === 'advertiser'
+  const terms = current?.orderItemId ? current : null
   const date = dateField(fd, 'date')
   const values = {
     time: text(fd, 'time', 5),
@@ -101,10 +110,20 @@ async function readBooking(
     file: current
       ? current.file
       : parseAttachedFile(fd.get('file'), 'bookings'),
+    // Публикация заказа: что бы ни прислала форма, условия прежние.
+    ...(terms && {
+      formatId: terms.formatId,
+      advertiserId: terms.advertiserId ?? '',
+      contractId: terms.contractId ?? '',
+      campaignName: terms.campaignName,
+    }),
   }
   const reason = text(fd, 'reason', 500)
 
-  const errors: Record<string, string> = {}
+  const errors: Record<string, string> = terms
+    ? termErrors(terms, (key) => (fd.has(key) ? text(fd, key, 300) : null))
+    : {}
+  if (terms && text(fd, 'status', 20) === 'sent') errors.status = NOT_A_REQUEST
   if (!date) errors.date = 'Укажите дату'
   if (!TIME.test(values.time)) errors.time = 'Укажите время'
   if (!isAdvertiser && !values.managerId)
@@ -117,7 +136,11 @@ async function readBooking(
   }
   if (!values.contractId) errors.contractId = 'Выберите договор'
   if (!values.campaignName) errors.campaignName = 'Укажите рекламную кампанию'
-  const typedAmount = isAdvertiser ? 0 : numberField(fd, 'amount')
+  const typedAmount = terms
+    ? Number(terms.amount)
+    : isAdvertiser
+      ? 0
+      : numberField(fd, 'amount')
   if (typedAmount === false) errors.amount = 'Сумма — число, например 1 500 000'
   if (Object.keys(errors).length || !date || typedAmount === false) {
     return { ok: false, state: { errors } }
@@ -302,6 +325,8 @@ function refresh() {
   revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
   revalidatePath('/directory')
   revalidatePath('/facts')
 }
@@ -313,6 +338,8 @@ async function editableBooking(id: string, user: SessionUser) {
       formatId: bookings.formatId,
       contractId: bookings.contractId,
       managerId: bookings.managerId,
+      campaignName: bookings.campaignName,
+      orderItemId: bookings.orderItemId,
       date: bookings.date,
       time: bookings.time,
       amount: bookings.amount,
@@ -328,7 +355,7 @@ async function editableBooking(id: string, user: SessionUser) {
     if (!user.advertiserId || row.advertiserId !== user.advertiserId) {
       return { error: 'Нет доступа к этой брони' }
     }
-    if (row.status !== 'sent') {
+    if (row.status !== 'sent' || row.orderItemId) {
       return {
         error: 'Бронь уже принята в работу — изменить её может только менеджер',
       }
@@ -450,6 +477,14 @@ export async function updateBooking(
     file: undefined,
     status,
     channel: channelOf(values.formatId),
+    // Из условий публикации сложилась цена позиции заказа: их не пишем вовсе.
+    ...(existing.orderItemId && {
+      formatId: undefined,
+      advertiserId: undefined,
+      contractId: undefined,
+      campaignName: undefined,
+      amount: undefined,
+    }),
   }
   const db = getDb()
   try {
@@ -473,6 +508,9 @@ export async function updateBooking(
         .where(
           and(
             eq(bookings.id, id),
+            // Условия проверили по этой позиции заказа — или по одиночной
+            // брони.
+            sql`${bookings.orderItemId} is not distinct from ${existing.orderItemId}::uuid`,
             // Пока форма открыта, бронь могли передать другому бренду или
             // приложить к ней его материал.
             sql`${bookings.advertiserId} is not distinct from ${existing.advertiserId}::uuid`,
@@ -559,12 +597,24 @@ export async function setBookingStatus(
 ): Promise<FormState> {
   await requireRole(EDITORS)
   if (!isBookingStatus(status)) return { error: 'Неизвестный статус' }
-  const updated = await getDb()
+  const db = getDb()
+  const updated = await db
     .update(bookings)
     .set({ status })
-    .where(eq(bookings.id, id))
+    .where(
+      and(
+        eq(bookings.id, id),
+        status === 'sent' ? isNull(bookings.orderItemId) : undefined,
+      ),
+    )
     .returning({ id: bookings.id })
-  if (!updated.length) return { error: 'Бронь не найдена' }
+  if (!updated.length) {
+    const [kept] = await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(eq(bookings.id, id))
+    return { error: kept ? NOT_A_REQUEST : 'Бронь не найдена' }
+  }
   refresh()
   return { ok: true }
 }
@@ -574,6 +624,12 @@ export async function deleteBooking(id: string): Promise<FormState> {
   const user = await requireRole(BOOKERS)
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
+  if (found.row.orderItemId) {
+    return {
+      error:
+        'Публикация входит в заказ — снимите позицию целиком в карточке заказа',
+    }
+  }
   // Версии материала уйдут вместе с бронью — запоминаем их файлы заранее.
   const versions = await getDb()
     .select({ file: bookingMaterials.file })
@@ -588,6 +644,8 @@ export async function deleteBooking(id: string): Promise<FormState> {
     .where(
       and(
         eq(bookings.id, id),
+        // Публикацию заказа снимают только вместе с позицией.
+        isNull(bookings.orderItemId),
         user.role === 'advertiser'
           ? and(
               eq(bookings.status, 'sent'),

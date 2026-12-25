@@ -73,6 +73,8 @@ function refresh() {
   revalidatePath('/advertisers')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
   revalidatePath('/facts')
 }
 
