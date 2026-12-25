@@ -221,9 +221,11 @@ describe('createReport', () => {
     )
     both.forEach(succeeded)
     succeeded(await create(form(target, { from: '2020-01-01' })))
+    // Тот же договор, id прописными — версия продолжает счёт.
+    succeeded(await create(form({ contractId: own.contract.id.toUpperCase() })))
     assert.deepEqual(
       (await list(own)).map((r) => r.version).sort(),
-      [1, 1, 2, 3],
+      [1, 1, 2, 3, 4],
     )
   })
 

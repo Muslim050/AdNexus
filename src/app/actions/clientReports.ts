@@ -89,7 +89,9 @@ async function shotsInPlace(data: ReportData) {
   const paths = data.publications.flatMap((p) => p.screenshot?.pathname ?? [])
   if (!paths.length) return true
   const [{ n }] = await getDb()
-    .select({ n: sql<number>`count(*)::int` })
+    .select({
+      n: sql<number>`count(distinct ${bookingFacts.screenshot}->>'pathname')::int`,
+    })
     .from(bookingFacts)
     .where(inArray(sql`${bookingFacts.screenshot}->>'pathname'`, paths))
   return n >= new Set(paths).size
@@ -105,8 +107,9 @@ export async function createReport(
   if (!isUuid(requestKey)) {
     return { error: 'Форма устарела — закройте её и откройте заново' }
   }
-  const orderId = text(fd, 'orderId', 36)
-  const contractId = text(fd, 'contractId', 36)
+  // Регистр один: по id считаются версии.
+  const orderId = text(fd, 'orderId', 36).toLowerCase()
+  const contractId = text(fd, 'contractId', 36).toLowerCase()
   // У заказа период не спрашивают: в отчёте он весь.
   const from = orderId ? '' : text(fd, 'from', 10)
   const to = orderId ? '' : text(fd, 'to', 10)
