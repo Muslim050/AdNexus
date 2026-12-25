@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ClipboardList,
   GitCompareArrows,
+  ListTodo,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -23,6 +24,13 @@ export interface NavItem {
 }
 
 export const NAV: NavItem[] = [
+  {
+    href: '/today',
+    label: 'Рабочий день',
+    description: 'Публикации на сегодня и что требует внимания',
+    icon: ListTodo,
+    roles: STAFF,
+  },
   {
     href: '/calendar',
     label: 'Календарь публикаций',

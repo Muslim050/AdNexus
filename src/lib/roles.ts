@@ -51,6 +51,12 @@ export const PERMISSIONS: {
     roles: EDITORS,
     own: ['advertiser'],
   },
+  {
+    label: 'Загружать материалы брони',
+    roles: EDITORS,
+    own: ['advertiser'],
+  },
+  { label: 'Согласовывать материалы', roles: EDITORS },
   { label: 'Менять статусы броней', roles: EDITORS },
   { label: 'Вносить и удалять выплаты', roles: EDITORS },
   { label: 'Смотреть стыковку публикаций', roles: STAFF, own: ['advertiser'] },

@@ -58,7 +58,8 @@ export function Bell({ items }: { items: AttentionItem[] }) {
         </p>
         {waiting.length === 0 ? (
           <p className="px-4 py-5 text-sm text-ink-muted">
-            Всё разобрано: новых заявок нет, факты внесены.
+            Всё разобрано: новых заявок нет, материалы согласованы, факты
+            внесены.
           </p>
         ) : (
           <ul>

@@ -1,9 +1,11 @@
 import 'server-only'
-import { and, count, eq, isNull, sql } from 'drizzle-orm'
+import { and, between, count, eq, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, bookings } from '@/db/schema'
+import { bookingFacts, bookingMaterials, bookings } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { EDITORS } from '@/lib/roles'
+import { AHEAD_DAYS } from '@/lib/today'
+import { addDays, todayTashkent } from '@/lib/week'
 import { planned } from './facts'
 
 export interface AttentionItem {
@@ -13,14 +15,30 @@ export interface AttentionItem {
 }
 
 /**
- * Что ждёт сотрудника: новые заявки и вышедшие публикации без факта.
- * Это колокольчик в шапке — два счётчика, без выборки строк.
+ * Что ждёт сотрудника: новые заявки, материалы ближайших публикаций и
+ * вышедшие без факта. Это колокольчик в шапке — счётчики без выборки строк.
  */
 export async function attentionItems(): Promise<AttentionItem[]> {
   await requireRole(EDITORS)
   const db = getDb()
-  const [[sent], [noFact]] = await Promise.all([
+  const today = todayTashkent()
+  const [[sent], [materials], [noFact]] = await Promise.all([
     db.select({ n: count() }).from(bookings).where(eq(bookings.status, 'sent')),
+    // Тот же срок, что на «Рабочем дне»: счётчик ведёт туда.
+    db
+      .select({ n: count() })
+      .from(bookings)
+      .innerJoin(bookingMaterials, eq(bookingMaterials.bookingId, bookings.id))
+      .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
+      .where(
+        and(
+          between(bookings.date, today, addDays(today, AHEAD_DAYS)),
+          sql`${planned} > now()`,
+          isNull(bookingFacts.bookingId),
+          eq(bookingMaterials.status, 'pending'),
+          sql`not exists (select 1 from ${bookingMaterials} newer where newer.booking_id = ${bookings.id} and newer.version > ${bookingMaterials.version})`,
+        ),
+      ),
     db
       .select({ n: count() })
       .from(bookings)
@@ -32,6 +50,11 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       label: 'Новые заявки — статус «Отправлен»',
       count: sent?.n ?? 0,
       href: '/orders?status=sent&month=all',
+    },
+    {
+      label: 'Материалы ждут согласования — сегодня и 3 дня вперёд',
+      count: materials?.n ?? 0,
+      href: '/today',
     },
     {
       label: 'Вышли, а факт не внесён',
