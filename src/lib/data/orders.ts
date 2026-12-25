@@ -16,7 +16,7 @@ import { advertisers, bookings, contracts, placementFormats } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { BOOKING_STATUSES, type BookingStatus } from '@/lib/bookings'
 import { todayTashkent } from '@/lib/week'
-import { bookingsQuery, withPayments } from './bookings'
+import { bookingsQuery, withDetails } from './bookings'
 import { ROLES } from '@/lib/roles'
 
 /** Фильтр списка: статус, «Предстоящие» (с сегодняшнего дня) или «Все». */
@@ -143,7 +143,7 @@ export async function listOrders(query: OrdersQuery) {
   const paid = Number(statsRow[0]?.paid ?? 0)
 
   return {
-    rows: await withPayments(rows),
+    rows: await withDetails(rows),
     total: totalRow[0]?.n ?? 0,
     counts,
     stats: {

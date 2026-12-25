@@ -4,7 +4,7 @@ import { bookings } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { VERDICTS, checkFact, type Verdict } from '@/lib/facts'
 import { STAFF } from '@/lib/roles'
-import { bookingsQuery, withPayments } from './bookings'
+import { bookingsQuery, withDetails } from './bookings'
 
 export interface FactsQuery {
   /** 'YYYY-MM' или undefined — за всё время. */
@@ -83,7 +83,7 @@ export async function listFacts({ page, ...query }: FactsQuery) {
   const { inPeriod, found, olderWaiting } = await loadFacts(query)
   const start = (page - 1) * FACTS_PAGE_SIZE
   return {
-    rows: await withPayments(found.slice(start, start + FACTS_PAGE_SIZE)),
+    rows: await withDetails(found.slice(start, start + FACTS_PAGE_SIZE)),
     total: found.length,
     all: inPeriod.length,
     ...totalsOf(inPeriod),

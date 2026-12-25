@@ -12,7 +12,9 @@ import type { AdvertiserStatus } from '@/lib/advertisers'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import { CONTRACT_STATUS } from '@/lib/contracts'
 import { useNow } from '@/lib/useNow'
-import { formatPeriod } from '@/lib/dates'
+import { formatMoment, formatPeriod } from '@/lib/dates'
+import { LEAD_MINUTES, bookingRule, deadlineAt } from '@/lib/deadline'
+import { plannedAt } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
 import { formatPercent, formatSum, type FormState } from '@/lib/forms'
 import { suggestedAmount } from '@/lib/pricing'
@@ -63,7 +65,6 @@ export interface BookingInitial {
   contractId: string | null
   campaignName: string
   comment: string
-  file: AttachedFile | null
   /** Чтобы прежний менеджер остался в списке, даже если его там уже нет. */
   managerName?: string | null
 }
@@ -136,11 +137,9 @@ export function BookingFields({
       (a.status === 'active' || a.id === initial?.advertiserId) &&
       contracts.some((c) => c.advertiserId === a.id),
   )
-  // Ролик обязателен для новой брони бренда; у старой брони без файла — нет.
+  // Файл — только у новой брони: дальше материал меняют версиями в карточке.
   const brand = advertisers.find((a) => a.id === advertiserId)
-  const fileRequired =
-    !!brand?.creativeRequired &&
-    (!initial || !!initial.file || initial.advertiserId !== advertiserId)
+  const fileRequired = !!brand?.creativeRequired
   const brandContracts = contracts.filter(
     (c) => c.advertiserId === advertiserId,
   )
@@ -156,11 +155,28 @@ export function BookingFields({
   // Предупреждения: сохранить можно, но лучше проверить. Рекламодателю
   // сервер такое не пропустит — подсказка объясняет почему заранее.
   const now = useNow()
-  const moved = !initial || when.date !== date || when.time !== time
-  const inPast =
-    moved &&
-    now != null &&
-    `${when.date} ${when.time}` < `${now.date} ${now.time}`
+  const rule = now
+    ? bookingRule({
+        slot: when,
+        previous: initial ? { date, time } : null,
+        staff: !isAdvertiser,
+        now: plannedAt(now.date, now.time),
+      })
+    : null
+  // Дедлайн мог пройти, пока форму заполняли: тогда о причине просит сервер.
+  const askReason = !!rule?.needsReason || !!errors?.reason
+  const checked = rule && (!initial || rule.moved)
+  const whenWarning = !checked
+    ? undefined
+    : rule.window === 'past'
+      ? isAdvertiser
+        ? 'Это время уже прошло — выберите другое.'
+        : 'Это время уже прошло: бронь будет задним числом.'
+      : rule.window === 'late'
+        ? isAdvertiser
+          ? `Бронь закрывается за ${LEAD_MINUTES / 60} часа до выхода — выберите другое время или обратитесь к менеджеру.`
+          : `Дедлайн брони прошёл: ${formatMoment(deadlineAt(when))}.`
+        : undefined
   const outOfTerm =
     contract &&
     ((contract.startDate && when.date < contract.startDate) ||
@@ -211,11 +227,10 @@ export function BookingFields({
           label="Дата"
           required
           error={errors?.date}
-          warning={
-            inPast
-              ? isAdvertiser
-                ? 'Это время уже прошло — выберите другое.'
-                : 'Это время уже прошло: бронь будет задним числом.'
+          warning={whenWarning}
+          hint={
+            checked
+              ? `Обычная бронь — до ${formatMoment(deadlineAt(when))}.`
               : undefined
           }
         >
@@ -233,6 +248,23 @@ export function BookingFields({
           />
         </Field>
       </div>
+
+      {askReason && (
+        <Field
+          label={
+            rule?.moved
+              ? 'Причина переноса'
+              : rule?.window === 'past'
+                ? 'Почему бронь задним числом'
+                : 'Причина поздней брони'
+          }
+          required
+          hint="Останется в истории брони. Рекламодатель её не видит."
+          error={errors?.reason}
+        >
+          <Textarea name="reason" rows={2} maxLength={500} />
+        </Field>
+      )}
 
       {!isAdvertiser && (
         <div className="grid gap-5 sm:grid-cols-2">
@@ -416,23 +448,21 @@ export function BookingFields({
         </Field>
       )}
 
-      <Field
-        group
-        label={fileRequired ? 'Рекламный ролик' : 'Файл'}
-        required={fileRequired}
-        hint={
-          fileRequired
-            ? 'Для этого рекламодателя ролик обязателен.'
-            : 'Креатив, ТЗ или другие материалы слота.'
-        }
-        error={errors?.file}
-      >
-        <FileDrop
-          name="file"
-          folder="bookings"
-          defaultValue={initial?.file ?? null}
-        />
-      </Field>
+      {!initial && (
+        <Field
+          group
+          label={fileRequired ? 'Рекламный ролик' : 'Материал'}
+          required={fileRequired}
+          hint={
+            fileRequired
+              ? 'Для этого рекламодателя ролик обязателен.'
+              : 'Креатив или ТЗ. Можно загрузить позже в карточке брони.'
+          }
+          error={errors?.file}
+        >
+          <FileDrop name="file" folder="bookings" />
+        </Field>
+      )}
 
       <Field label="Комментарий" error={errors?.comment}>
         <Textarea name="comment" rows={3} defaultValue={initial?.comment} />

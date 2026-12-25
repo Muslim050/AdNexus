@@ -20,6 +20,7 @@ import { EDITORS } from '@/lib/roles'
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 function refresh() {
+  revalidatePath('/today')
   revalidatePath('/facts')
   revalidatePath('/calendar')
   revalidatePath('/orders')

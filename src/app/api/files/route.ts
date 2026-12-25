@@ -1,7 +1,12 @@
 import { get } from '@vercel/blob'
 import { and, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, bookings, contracts } from '@/db/schema'
+import {
+  bookingFacts,
+  bookingMaterials,
+  bookings,
+  contracts,
+} from '@/db/schema'
 import { getCurrentUser } from '@/lib/auth'
 import { FILE_FOLDERS, isShowcase, opensInline } from '@/lib/files'
 
@@ -100,6 +105,19 @@ async function ownsFile(advertiserId: string | null, path: string) {
     )
     .limit(1)
   if (booking) return true
+  // Прошлые версии материала его броней.
+  const [material] = await db
+    .select({ id: bookingMaterials.id })
+    .from(bookingMaterials)
+    .innerJoin(bookings, eq(bookings.id, bookingMaterials.bookingId))
+    .where(
+      and(
+        eq(bookings.advertiserId, advertiserId),
+        sql`${bookingMaterials.file}->>'pathname' = ${path}`,
+      ),
+    )
+    .limit(1)
+  if (material) return true
   const [fact] = await db
     .select({ id: bookingFacts.bookingId })
     .from(bookingFacts)

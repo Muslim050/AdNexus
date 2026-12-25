@@ -5,7 +5,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   advertisers,
+  bookingEvents,
   bookingFacts,
+  bookingMaterials,
   bookingPayments,
   bookings,
   contracts,
@@ -16,7 +18,7 @@ import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
-import { plannedAt } from '@/lib/facts'
+import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
@@ -63,7 +65,13 @@ async function readBooking(
     file: AttachedFile | null
   },
 ): Promise<
-  | { ok: true; values: BookingValues; formatName: string }
+  | {
+      ok: true
+      values: BookingValues
+      formatName: string
+      rule: ReturnType<typeof bookingRule>
+      reason: string
+    }
   | { ok: false; state: FormState }
 > {
   const isAdvertiser = user.role === 'advertiser'
@@ -79,8 +87,12 @@ async function readBooking(
     contractId: text(fd, 'contractId', 36),
     campaignName: text(fd, 'campaignName', 300),
     comment: text(fd, 'comment', 1000),
-    file: parseAttachedFile(fd.get('file'), 'bookings'),
+    // У брони файл меняют версиями в карточке, форма правки его не трогает.
+    file: current
+      ? current.file
+      : parseAttachedFile(fd.get('file'), 'bookings'),
   }
+  const reason = text(fd, 'reason', 500)
 
   const errors: Record<string, string> = {}
   if (!date) errors.date = 'Укажите дату'
@@ -99,6 +111,33 @@ async function readBooking(
   if (typedAmount === false) errors.amount = 'Сумма — число, например 1 500 000'
   if (Object.keys(errors).length || !date || typedAmount === false) {
     return { ok: false, state: { errors } }
+  }
+
+  // Дедлайн — по часам сервера: время на устройстве могут сдвинуть.
+  const rule = bookingRule({
+    slot: { date, time: values.time },
+    previous: current ? { date: current.date, time: current.time } : null,
+    staff: !isAdvertiser,
+    now: new Date(),
+  })
+  if (rule.blocked) {
+    const message =
+      rule.window === 'past'
+        ? 'Это время уже прошло — выберите другое'
+        : `Бронь закрывается за ${LEAD_MINUTES / 60} часа до выхода — выберите другое время или обратитесь к менеджеру`
+    return { ok: false, state: { errors: { date: message } } }
+  }
+  if (rule.needsReason && !reason) {
+    return {
+      ok: false,
+      state: {
+        errors: {
+          reason: rule.moved
+            ? 'Напишите, почему переносите бронь'
+            : 'Напишите, почему бронь после дедлайна',
+        },
+      },
+    }
   }
 
   const db = getDb()
@@ -168,8 +207,8 @@ async function readBooking(
       },
     }
   }
-  // Рекламодатель не бронирует прошлое и вне договора. Сотрудник может —
-  // задним числом бывает нужно; форма его об этом предупреждает. Правку
+  // Рекламодатель не бронирует вне договора; сотрудника форма предупреждает.
+  // Правку
   // старой заявки проверяем, только если сдвинули время или сменили договор.
   if (
     isAdvertiser &&
@@ -178,14 +217,6 @@ async function readBooking(
       current.time !== values.time ||
       current.contractId !== values.contractId)
   ) {
-    if (plannedAt(date, values.time) <= new Date()) {
-      return {
-        ok: false,
-        state: {
-          errors: { date: 'Это время уже прошло — выберите другое' },
-        },
-      }
-    }
     if (contract.status !== 'active') {
       return {
         ok: false,
@@ -220,17 +251,22 @@ async function readBooking(
       state: { errors: { advertiserId: 'Рекламодатель отключён' } },
     }
   }
-  // «Рекламный ролик обязателен»: у новой брони файл нужен, а у старой его
-  // нельзя убрать. Брони, созданные до включения флага, правятся как раньше.
+  // «Рекламный ролик обязателен»: файл нужен новой брони и брони, которую
+  // передают такому бренду. Созданные до включения флага правятся как раньше.
   if (
     brand?.creativeRequired &&
     !values.file &&
-    (!current || current.file || current.advertiserId !== values.advertiserId)
+    (!current || current.advertiserId !== values.advertiserId)
   ) {
     return {
       ok: false,
       state: {
-        errors: { file: 'Для этого рекламодателя ролик обязателен' },
+        errors: current
+          ? {
+              advertiserId:
+                'Для этого рекламодателя ролик обязателен — сначала загрузите материал в карточке брони',
+            }
+          : { file: 'Для этого рекламодателя ролик обязателен' },
       },
     }
   }
@@ -242,6 +278,8 @@ async function readBooking(
     ok: true,
     values: { ...values, date, amount: amount.toFixed(2) },
     formatName: format.name,
+    rule,
+    reason,
   }
 }
 
@@ -252,6 +290,7 @@ const slotTaken = (v: BookingValues, formatName: string): FormState => ({
 })
 
 function refresh() {
+  revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
   revalidatePath('/directory')
@@ -300,16 +339,45 @@ export async function createBooking(
   const user = await requireRole(BOOKERS)
   const read = await readBooking(fd, user)
   if (!read.ok) return read.state
-  const { values, formatName } = read
+  const { values, formatName, rule, reason } = read
 
   const requested = text(fd, 'status', 20)
   const status: BookingStatus =
     isEditor(user.role) && isBookingStatus(requested) ? requested : 'sent'
 
+  const db = getDb()
+  const id = crypto.randomUUID()
   try {
-    await getDb()
-      .insert(bookings)
-      .values({ ...values, status, createdBy: user.name })
+    // Одной транзакцией: бронь без версии материала или причины не появится.
+    await db.batch([
+      db
+        .insert(bookings)
+        .values({ ...values, id, status, createdBy: user.name }),
+      ...(values.file
+        ? [
+            db.insert(bookingMaterials).values({
+              bookingId: id,
+              version: 1,
+              file: values.file,
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+      ...(rule.window !== 'open'
+        ? [
+            db.insert(bookingEvents).values({
+              bookingId: id,
+              kind: 'late',
+              toDate: values.date,
+              toTime: values.time,
+              late: true,
+              leadMinutes: LEAD_MINUTES,
+              reason,
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return slotTaken(values, formatName)
     throw err
@@ -325,7 +393,7 @@ export async function createBooking(
   }
 }
 
-/** Правка брони; заменённый или убранный файл удаляем из Blob. */
+/** Правка брони. Сдвиг даты или времени попадает в историю переносов. */
 export async function updateBooking(
   _prev: FormState,
   fd: FormData,
@@ -338,7 +406,7 @@ export async function updateBooking(
 
   const read = await readBooking(fd, user, existing)
   if (!read.ok) return read.state
-  const { values, formatName } = read
+  const { values, formatName, rule, reason } = read
 
   const requested = text(fd, 'status', 20)
   const status =
@@ -352,29 +420,47 @@ export async function updateBooking(
     values.formatId === existing.formatId &&
     values.contractId === existing.contractId
 
+  // Файл правкой не пишем: пока форма открыта, могли загрузить новую версию.
+  const kept = { ...values, file: undefined, status }
+  const db = getDb()
   try {
-    await getDb()
-      .update(bookings)
-      // Менеджера, назначенного площадкой, рекламодатель не сбрасывает.
-      .set(
-        user.role === 'advertiser'
-          ? {
-              ...values,
-              managerId: undefined,
-              amount: samePrice ? existing.amount : values.amount,
-              status,
-            }
-          : { ...values, status },
-      )
-      .where(eq(bookings.id, id))
+    // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
+    await db.batch([
+      db
+        .update(bookings)
+        // Менеджера, назначенного площадкой, рекламодатель не сбрасывает.
+        .set(
+          user.role === 'advertiser'
+            ? {
+                ...kept,
+                managerId: undefined,
+                amount: samePrice ? existing.amount : values.amount,
+              }
+            : kept,
+        )
+        .where(eq(bookings.id, id)),
+      ...(rule.moved
+        ? [
+            db.insert(bookingEvents).values({
+              bookingId: id,
+              kind: 'moved',
+              fromDate: existing.date,
+              fromTime: existing.time,
+              toDate: values.date,
+              toTime: values.time,
+              late: rule.window !== 'open',
+              leadMinutes: LEAD_MINUTES,
+              reason,
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return slotTaken(values, formatName)
     throw err
   }
 
-  if (existing.file && existing.file.pathname !== values.file?.pathname) {
-    await dropFile(existing.file)
-  }
   refresh()
   return {
     ok: true,
@@ -404,6 +490,11 @@ export async function deleteBooking(id: string): Promise<FormState> {
   const user = await requireRole(BOOKERS)
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
+  // Версии материала уйдут вместе с бронью — запоминаем их файлы заранее.
+  const versions = await getDb()
+    .select({ file: bookingMaterials.file })
+    .from(bookingMaterials)
+    .where(eq(bookingMaterials.bookingId, id))
   // Бронь с поступлениями или фактом не снимаем: вместе с ней пропала бы
   // история выплат и стыковка.
   // Условие — в самом запросе, чтобы выплата не проскочила между проверкой
@@ -424,7 +515,12 @@ export async function deleteBooking(id: string): Promise<FormState> {
         'По брони есть поступления или факт публикации — сначала удалите их',
     }
   }
-  await dropFile(removed[0].file)
+  const files = new Map(
+    [removed[0].file, ...versions.map((v) => v.file)]
+      .filter((f) => f !== null)
+      .map((f) => [f.pathname, f]),
+  )
+  await Promise.all([...files.values()].map(dropFile))
   refresh()
   return {
     ok: true,

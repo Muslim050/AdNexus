@@ -1,6 +1,8 @@
+import type { BookingEventKind } from '@/db/schema'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import type { BookingFact } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
+import type { MaterialVersion } from '@/lib/materials'
 
 export interface CalendarSlot {
   id: string
@@ -11,6 +13,10 @@ export interface CalendarSlot {
   amount: string
   paid: string
   payments: BookingPayment[]
+  /** Версии материала, новые сверху. */
+  materials: MaterialVersion[]
+  /** Переносы и поздние брони, новые сверху. */
+  events: BookingEvent[]
   /** Чужой слот для рекламодателя: видно только, что он занят. */
   masked: boolean
   campaignName: string
@@ -44,6 +50,20 @@ export interface BookingPayment {
   paidAt: string
   comment: string
   createdBy: string
+}
+
+export interface BookingEvent {
+  id: string
+  kind: BookingEventKind
+  fromDate: string | null
+  fromTime: string | null
+  toDate: string
+  toTime: string
+  /** Новое время было уже за дедлайном. */
+  late: boolean
+  reason: string
+  createdBy: string
+  createdAt: string
 }
 
 export type CalendarView = 'week' | 'day'
