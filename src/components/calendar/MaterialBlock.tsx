@@ -215,10 +215,11 @@ function ApproveButton({
 }) {
   const [state, action, pending] = useMaterialAction(reviewMaterial, onDone)
   // Кнопка на время запроса гаснет и теряет фокус — при отказе ведём к ошибке.
-  const formRef = useRef<HTMLFormElement>(null)
-  useFocusFirstError(formRef, state)
-  const approve = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
+  // Не <form>: окно ставит фокус на первое поле формы, и Enter согласовал бы
+  // материал сразу после открытия карточки.
+  const boxRef = useRef<HTMLDivElement>(null)
+  useFocusFirstError(boxRef, state)
+  const approve = () => {
     const fd = new FormData()
     fd.set('materialId', version.id)
     fd.set('seen', version.status)
@@ -226,17 +227,17 @@ function ApproveButton({
     startTransition(() => action(fd))
   }
   return (
-    <form ref={formRef} onSubmit={approve} className="contents">
+    <div ref={boxRef} className="contents">
       {state.error && (
         <div className="basis-full">
           <FormError>{state.error}</FormError>
         </div>
       )}
-      <Button size="sm" type="submit" disabled={pending}>
+      <Button size="sm" onClick={approve} disabled={pending}>
         <Check size={15} />
         {pending ? 'Согласуем…' : 'Согласовать'}
       </Button>
-    </form>
+    </div>
   )
 }
 

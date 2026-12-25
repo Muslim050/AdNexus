@@ -39,7 +39,7 @@ export function hasDraft(form: HTMLFormElement) {
  * общую ошибку формы: так её прочитает и экранный диктор.
  */
 export function useFocusFirstError(
-  ref: RefObject<HTMLFormElement | null>,
+  ref: RefObject<HTMLElement | null>,
   state: { error?: string; errors?: Record<string, string> },
 ) {
   useEffect(() => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import type { CalendarSlot } from '@/components/calendar/types'
 import { maskForeign, visibleEvents } from './visibility'
 
 const events = [
@@ -57,7 +58,8 @@ describe('maskForeign', () => {
     materials: [{ reviewComment: secret }],
     events: [{ reason: secret }],
     masked: false,
-  }
+    // Новое поле брони не пройдёт типы, пока его не добавят сюда.
+  } satisfies Record<keyof CalendarSlot, unknown>
 
   it('своя бронь не меняется', () => {
     assert.equal(maskForeign(row, 'brand-1'), row)

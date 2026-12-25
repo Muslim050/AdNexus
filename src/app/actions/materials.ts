@@ -73,7 +73,8 @@ export async function uploadMaterial(
   // Повтор той же отправки после обрыва связи: версия уже есть, даже если
   // время выхода с тех пор наступило.
   const own =
-    user.role !== 'advertiser' || booking.advertiserId === user.advertiserId
+    user.role !== 'advertiser' ||
+    (!!user.advertiserId && booking.advertiserId === user.advertiserId)
   if (own && latest?.file.pathname === file.pathname) {
     refresh()
     return { ok: true, message: `Версия ${latest.version} загружена` }

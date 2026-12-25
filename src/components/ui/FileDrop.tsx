@@ -8,6 +8,7 @@ import {
   MAX_FILE_BYTES,
   fileHref,
   formatBytes,
+  isShowcase,
   opensInline,
   safeName,
   type AttachedFile,
@@ -47,15 +48,22 @@ export function FileDrop({
   const [file, setFile] = useState<AttachedFile | null>(defaultValue)
   // Только что выбранный файл показываем с устройства: пока форма не
   // отправлена, сервер не отдаёт его рекламодателю.
-  const [local, setLocal] = useState<{ url: string; inline: boolean } | null>(
+  const [local, setLocal] = useState<{ blob: Blob; inline: boolean } | null>(
     null,
   )
-  useEffect(
-    () => () => {
-      if (local) URL.revokeObjectURL(local.url)
-    },
-    [local],
-  )
+  const [localUrl, setLocalUrl] = useState<string | null>(null)
+  // Ссылка живёт вместе с эффектом: скрытая и снова показанная страница
+  // («Назад» и «Вперёд») получает новую вместо отозванной.
+  useEffect(() => {
+    if (!local) return
+    const url = URL.createObjectURL(local.blob)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- ссылку создаёт браузер, при рендере её нет
+    setLocalUrl(url)
+    return () => {
+      URL.revokeObjectURL(url)
+      setLocalUrl(null)
+    }
+  }, [local])
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -93,10 +101,12 @@ export function FileDrop({
       // blob: живёт на нашем домене, поэтому то, что может выполнить скрипт
       // (SVG), отдаём безликим файлом — его можно только скачать.
       const inline = opensInline(picked.type)
-      const shown = inline
-        ? picked
-        : new Blob([picked], { type: 'application/octet-stream' })
-      setLocal({ url: URL.createObjectURL(shown), inline })
+      setLocal({
+        blob: inline
+          ? picked
+          : new Blob([picked], { type: 'application/octet-stream' }),
+        inline,
+      })
       setFile({
         name: picked.name,
         pathname: blob.pathname,
@@ -163,10 +173,10 @@ export function FileDrop({
           {/* На узком экране кнопки уходят вниз, а имя остаётся читаемым. */}
           <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
             {file.contentType.startsWith('image/') &&
-            local?.inline !== false ? (
+            (local?.inline !== false || isShowcase(file.pathname)) ? (
               // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
               <img
-                src={local?.url ?? fileHref(file)}
+                src={local?.inline ? (localUrl ?? undefined) : fileHref(file)}
                 alt=""
                 className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
               />
@@ -177,7 +187,7 @@ export function FileDrop({
             )}
             <div className="min-w-0 flex-1">
               <a
-                href={local?.url ?? fileHref(file)}
+                href={local ? (localUrl ?? undefined) : fileHref(file)}
                 download={local?.inline === false ? file.name : undefined}
                 title={file.name}
                 target="_blank"
