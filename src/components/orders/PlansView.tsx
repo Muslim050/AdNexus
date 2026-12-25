@@ -246,6 +246,11 @@ const Client = ({ row }: { row: PlanRow }) => (
       <span className="block truncate text-xs text-ink-muted">
         {row.campaignName}
       </span>
+      {row.agencyName && (
+        <span className="block truncate text-xs text-ink-muted">
+          через агентство {row.agencyName}
+        </span>
+      )}
     </span>
   </span>
 )

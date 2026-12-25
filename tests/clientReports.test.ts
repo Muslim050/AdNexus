@@ -2,16 +2,21 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, clientReports } from '@/db/schema'
+import { agencyBrands, bookingFacts, clientReports } from '@/db/schema'
 import { createReport, revokeReport } from '@/app/actions/clientReports'
 import { deleteFact, saveFact } from '@/app/actions/facts'
 import { cancelOrder } from '@/app/actions/orders'
 import { GET } from '@/app/api/report/[id]/[key]/[file]/route'
 import { MAX_REPORT_ROWS } from '@/lib/clientReport'
-import { publicReport, reportsOf } from '@/lib/data/clientReports'
+import {
+  publicReport,
+  reportsOf,
+  type ReportTarget,
+} from '@/lib/data/clientReports'
 import { contractFinance } from '@/lib/data/finance'
 import { encodeSession, sign } from '@/lib/token'
 import {
+  agency,
   as,
   brand,
   changesNothing,
@@ -241,6 +246,67 @@ describe('createReport', () => {
     const target = { contractId: own.contract.id }
     assert.equal((await as(viewer, () => reportsOf(target))).length, 1)
     await forbidden(own.user, () => reportsOf(target))
+  })
+})
+
+describe('отчёт агентству', () => {
+  const read = async (target: ReportTarget) => {
+    succeeded(await create(form({ ...target })))
+    const [report] = await as(manager, () => reportsOf(target))
+    return (await openHref(report.href))!.data
+  }
+
+  it('по договору — бренд у каждой строки, по заказу — бренд и агентство', async () => {
+    const [media, cola, fanta] = [await agency(), await brand(), await brand()]
+    await getDb()
+      .insert(agencyBrands)
+      .values(
+        [cola, fanta].map((b) => ({
+          agencyId: media.id,
+          brandId: b.id,
+          startDate: '2020-01-01',
+          createdBy: 'тест',
+        })),
+      )
+    const plan = await placed(
+      { id: cola.id, contract: media.contract },
+      manager,
+      [slot(await format(), day(1))],
+    )
+    await placed({ id: fanta.id, contract: media.contract }, manager, [
+      service(await format({ kind: 'service' }), day(2)),
+    ])
+
+    const whole = await read({ contractId: media.contract.id })
+    assert.equal(whole.advertiser, media.name)
+    assert.equal(whole.agency, undefined)
+    assert.deepEqual(
+      whole.publications.map((p) => p.brand),
+      [cola.name],
+    )
+    assert.deepEqual(
+      whole.services.map((s) => s.brand),
+      [fanta.name],
+    )
+
+    const order = await read({ orderId: plan.id })
+    assert.equal(order.advertiser, cola.name)
+    assert.equal(order.agency, media.name)
+    assert.ok(!('brand' in order.publications[0]))
+  })
+
+  it('у бренда со своим договором ни агентства, ни подписей', async () => {
+    const own = await brand()
+    const plan = await placed(own, manager, [slot(await format(), day(1))])
+    const targets: ReportTarget[] = [
+      { contractId: own.contract.id },
+      { orderId: plan.id },
+    ]
+    for (const target of targets) {
+      const data = await read(target)
+      assert.equal(data.advertiser, own.name)
+      assert.ok(!('agency' in data) && !('brand' in data.publications[0]))
+    }
   })
 })
 

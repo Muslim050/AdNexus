@@ -44,6 +44,7 @@ export async function createAdvertiserUser(
   }
 
   revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   return {
     ok: true,
     message: `Доступ для ${advertiser.name} создан: логин ${read.values.login}`,
@@ -76,5 +77,6 @@ export async function updateAdvertiserUser(
   }
 
   revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   return { ok: true, message: `Пользователь ${read.values.login} сохранён` }
 }

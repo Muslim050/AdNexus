@@ -4,6 +4,8 @@ import { addTotals, groupByClient, type ContractRow } from './finance'
 
 const row = (over: Partial<ContractRow>): ContractRow => ({
   contractId: 'c1',
+  isAgency: false,
+  brands: '',
   number: '1',
   campaignName: '',
   paymentDate: null,

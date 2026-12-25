@@ -65,6 +65,7 @@ const NO_MONEY = {
   advance: '0',
   comment: '',
   contractId: null,
+  agencyName: null,
   contractNumber: null,
   contractDiscount: null,
   contractStart: null,

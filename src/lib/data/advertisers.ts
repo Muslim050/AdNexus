@@ -1,8 +1,8 @@
 import 'server-only'
 import { cache } from 'react'
-import { asc, count, eq, sql } from 'drizzle-orm'
+import { asc, count, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { advertisers, contracts, users } from '@/db/schema'
+import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { ROLES, STAFF } from '@/lib/roles'
 
@@ -16,17 +16,28 @@ export interface AdvertiserAccount {
   isActive: boolean
 }
 
+/** Связь глазами одной стороны: у агентства — бренд, у бренда — агентство. */
+export interface ClientLink {
+  id: string
+  name: string
+  startDate: string
+  /** Последний день; null — действует. */
+  endDate: string | null
+}
+
 export type AdvertiserRow = typeof advertisers.$inferSelect & {
   contractsCount: number
+  /** Бренды агентства или агентства бренда: новые сверху. */
+  links: ClientLink[]
   /** Учётные записи бренда — доступ в кабинет. */
   accounts: AdvertiserAccount[]
 }
 
-/** Рекламодатели для площадки: admin и viewer. Один запрос на рендер. */
+/** Бренды и агентства для сотрудников. Один запрос на рендер. */
 export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
   await requireRole(STAFF)
   const db = getDb()
-  const [rows, accounts] = await Promise.all([
+  const [rows, accounts, links] = await Promise.all([
     db
       .select({ advertiser: advertisers, contractsCount: count(contracts.id) })
       .from(advertisers)
@@ -47,10 +58,26 @@ export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
       .from(users)
       .where(sql`${users.advertiserId} is not null`)
       .orderBy(asc(users.login)),
+    db
+      .select()
+      .from(agencyBrands)
+      .orderBy(desc(agencyBrands.startDate), desc(agencyBrands.createdAt)),
   ])
+  const names = new Map(rows.map((r) => [r.advertiser.id, r.advertiser.name]))
   return rows.map((r) => ({
     ...r.advertiser,
     contractsCount: r.contractsCount,
+    links: links.flatMap(({ id, agencyId, brandId, startDate, endDate }) => {
+      const other =
+        agencyId === r.advertiser.id
+          ? brandId
+          : brandId === r.advertiser.id
+            ? agencyId
+            : null
+      return other
+        ? [{ id, name: names.get(other) ?? '', startDate, endDate }]
+        : []
+    }),
     accounts: accounts
       .filter((a) => a.advertiserId === r.advertiser.id)
       .map(({ id, login, firstName, lastName, email, phone, isActive }) => ({
@@ -71,6 +98,7 @@ export const advertiserOptions = cache(async () => {
   const query = getDb()
     .select({
       id: advertisers.id,
+      kind: advertisers.kind,
       name: advertisers.name,
       legalName: advertisers.legalName,
       status: advertisers.status,

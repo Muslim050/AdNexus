@@ -41,6 +41,10 @@ export const addTotals = (rows: Totals[]): Totals => ({
 export interface ContractRow extends Totals {
   /** null — брони без договора. */
   contractId: string | null
+  /** Договор агентства: бренды в нём чужие. */
+  isAgency: boolean
+  /** Бренды с деньгами по договору агентства, через запятую. */
+  brands: string
   number: string | null
   campaignName: string
   paymentDate: string | null
@@ -61,6 +65,7 @@ export function groupByClient(rows: ContractRow[]) {
   return [...clients.values()].map((contracts) => ({
     id: contracts[0].advertiserId,
     name: contracts[0].advertiserName,
+    isAgency: contracts[0].isAgency,
     logo: contracts[0].advertiserLogo,
     color: contracts[0].advertiserColor,
     totals: addTotals(contracts),

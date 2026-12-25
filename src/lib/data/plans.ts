@@ -11,6 +11,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { getDb } from '@/db'
 import {
   advertisers,
@@ -34,6 +35,9 @@ import { advancesOf, itemPaidSql, listPayments, paidSql } from './payments'
 
 export const PLANS_PAGE_SIZE = 20
 
+/** Сторона договора: сам бренд или его агентство. */
+const client = alias(advertisers, 'client')
+
 /** Заказы с клиентом и договором. Ключ формы (`request_key`) не отдаём. */
 const ordersQuery = (where: SQL | undefined) =>
   getDb()
@@ -51,11 +55,15 @@ const ordersQuery = (where: SQL | undefined) =>
       contractId: orders.contractId,
       paymentDue: orders.paymentDue,
       contractNumber: contracts.number,
+      agencyName: sql<
+        string | null
+      >`case when ${client.kind} = 'agency' then ${client.name} end`,
       managerName: users.name,
     })
     .from(orders)
     .innerJoin(advertisers, eq(advertisers.id, orders.advertiserId))
     .innerJoin(contracts, eq(contracts.id, orders.contractId))
+    .innerJoin(client, eq(client.id, contracts.advertiserId))
     .innerJoin(users, eq(users.id, orders.managerId))
     .where(where)
 
@@ -176,6 +184,7 @@ export async function listPlans({
         advertiserName: o.advertiserName,
         advertiserLogo: o.advertiserLogo,
         advertiserColor: o.advertiserColor,
+        agencyName: o.agencyName,
         items: own(items).map(({ id, name, quantity, isPackage }) => ({
           id,
           name,

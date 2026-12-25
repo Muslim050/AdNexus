@@ -1,6 +1,6 @@
 import 'server-only'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
-import { bookings } from '@/db/schema'
+import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { bookings, contracts } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { VERDICTS, checkFact, type Verdict } from '@/lib/facts'
 import { STAFF } from '@/lib/roles'
@@ -10,6 +10,7 @@ export interface FactsQuery {
   /** 'YYYY-MM' или undefined — за всё время. */
   month?: string
   verdict?: Verdict
+  /** Бренд или агентство: у агентства — всё, что идёт по его договорам. */
   advertiserId?: string
   contractId?: string
   page: number
@@ -34,7 +35,14 @@ async function loadFacts({
 }: Omit<FactsQuery, 'page'>) {
   await requireRole(STAFF)
   const scope: SQL[] = [sql`${planned} <= now()`]
-  if (advertiserId) scope.push(eq(bookings.advertiserId, advertiserId))
+  if (advertiserId) {
+    scope.push(
+      or(
+        eq(bookings.advertiserId, advertiserId),
+        eq(contracts.advertiserId, advertiserId),
+      )!,
+    )
+  }
   if (contractId) scope.push(eq(bookings.contractId, contractId))
 
   const all = await bookingsQuery(and(...scope))

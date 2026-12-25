@@ -13,6 +13,7 @@ type Service = ReportSource['services'][number]
 
 const slot = (over: Partial<Slot> = {}): Slot => ({
   name: 'Пост',
+  brand: 'Кола',
   campaign: 'Весна',
   date: '2027-01-05',
   time: '10:00',
@@ -35,6 +36,7 @@ const fact = (over: object = {}) => ({
 const service = (over: Partial<Service> = {}): Service => ({
   itemId: 'a',
   name: 'Съёмка',
+  brand: 'Фанта',
   pack: '',
   quantity: 1,
   unit: '',
@@ -60,11 +62,26 @@ const build = (
       to: null,
       note: '',
       withMoney: false,
+      withBrands: false,
       ...header,
     },
     { publications, services },
     NOW,
   )
+
+describe('агентство', () => {
+  it('по его договору у каждой строки свой бренд', () => {
+    const r = build([slot()], [service()], { withBrands: true })
+    assert.equal(r.publications[0].brand, 'Кола')
+    assert.equal(r.services[0].brand, 'Фанта')
+  })
+
+  it('в обычном отчёте бренд не повторяется и агентства нет', () => {
+    const r = build([slot()], [service()])
+    assert.ok(!('brand' in r.publications[0]) && !('brand' in r.services[0]))
+    assert.ok(!('agency' in r))
+  })
+})
 
 describe('что попадает в отчёт', () => {
   it('обе границы периода включительно, у услуг — по сроку', () => {

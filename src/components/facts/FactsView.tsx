@@ -21,6 +21,7 @@ import { BrandAvatar } from '@/components/ui/BrandAvatar'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SelectField } from '@/components/ui/SelectField'
+import type { AdvertiserKind } from '@/lib/advertisers'
 import { cn } from '@/lib/cn'
 import type { FactRow } from '@/lib/data/facts'
 import { formatMoment } from '@/lib/dates'
@@ -46,8 +47,15 @@ interface Props {
     contractId: string
   }
   currentMonth: string
-  advertisers: { id: string; name: string }[]
-  contracts: { id: string; advertiserId: string; number: string }[]
+  advertisers: { id: string; kind: AdvertiserKind; name: string }[]
+  contracts: {
+    id: string
+    advertiserId: string
+    number: string
+    agencyName: string | null
+    /** Все бренды агентства, и прежние: стыкуют прошлое. */
+    ledBrandIds: string[]
+  }[]
   canEdit: boolean
 }
 
@@ -99,7 +107,10 @@ export function FactsView({
   }
 
   const brandContracts = contracts.filter(
-    (c) => !query.advertiserId || c.advertiserId === query.advertiserId,
+    (c) =>
+      !query.advertiserId ||
+      c.advertiserId === query.advertiserId ||
+      c.ledBrandIds.includes(query.advertiserId),
   )
 
   return (
@@ -191,14 +202,18 @@ export function FactsView({
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] lg:w-[560px]">
           <SelectField
             name="brandFilter"
-            label="Бренд"
+            label="Бренд или агентство"
             value={query.advertiserId || 'all'}
             onChange={(v) =>
               go({ brand: v === 'all' ? null : v, contract: null })
             }
             options={[
               { value: 'all', label: 'Все бренды' },
-              ...advertisers.map((a) => ({ value: a.id, label: a.name })),
+              ...advertisers.map((a) => ({
+                value: a.id,
+                label: a.name,
+                hint: a.kind === 'agency' ? 'Агентство' : undefined,
+              })),
             ]}
           />
           <SelectField
@@ -211,6 +226,7 @@ export function FactsView({
               ...brandContracts.map((c) => ({
                 value: c.id,
                 label: `№ ${c.number}`,
+                hint: c.agencyName ? `агентство ${c.agencyName}` : undefined,
               })),
             ]}
           />
@@ -292,6 +308,7 @@ export function FactsView({
           opened
             ? [
                 opened.advertiserName,
+                opened.agencyName && `через агентство ${opened.agencyName}`,
                 opened.formatName,
                 `${longDay(opened.date)}, ${opened.time}`,
               ]

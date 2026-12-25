@@ -24,10 +24,13 @@ const STATE: Record<ReportState, { label: string; tone: BadgeTone }> = {
 /** «Отчёты клиенту» договора или заказа: версии и ссылки на них. */
 export function ReportsBlock({
   target,
+  agencyName,
   reports,
   canEdit,
 }: {
   target: ReportTarget
+  /** Заказ оформлен по договору этого агентства. */
+  agencyName?: string | null
   reports: ReportRow[]
   canEdit: boolean
 }) {
@@ -80,6 +83,7 @@ export function ReportsBlock({
       {canEdit && creating && (
         <ReportForm
           target={target}
+          agencyName={agencyName}
           onCancel={cancel}
           onDone={() => {
             before.current = newest

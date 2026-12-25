@@ -12,7 +12,8 @@ import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Input, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
 import { SelectField } from '@/components/ui/SelectField'
-import { CONTRACT_STATUS } from '@/lib/contracts'
+import { contractsFor } from '@/lib/agencies'
+import { CONTRACT_STATUS, contractHint } from '@/lib/contracts'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { formatPercent, solidSum, type FormState } from '@/lib/forms'
 import { MAX_POSITIONS, orderTotal, type OrderCatalog } from '@/lib/orders'
@@ -78,9 +79,9 @@ export function OrderFields({
   }
   const pickAdvertiser = (id: string) => {
     setAdvertiserId(id)
-    const own = contracts.filter((c) => c.advertiserId === id)
+    const list = contractsFor(id, contracts)
     // Прежний договор — чужой. Единственный у нового бренда выбираем сами.
-    pickContract(own.length === 1 ? own[0].id : '')
+    pickContract(list.length === 1 ? list[0].id : '')
   }
 
   const list = useRef<HTMLUListElement>(null)
@@ -141,12 +142,14 @@ export function OrderFields({
             value={advertiserId}
             onChange={pickAdvertiser}
             emptyText="Нет рекламодателей с договорами"
-            // Без договора заказ не оформить, отключённым не продаём.
+            // Без договора заказ не оформить, отключённым не продаём, а
+            // агентство — сторона договора, не бренд.
             options={advertisers
               .filter(
                 (a) =>
+                  a.kind === 'brand' &&
                   a.status === 'active' &&
-                  contracts.some((c) => c.advertiserId === a.id),
+                  contractsFor(a.id, contracts).length > 0,
               )
               .map((a) => ({ value: a.id, label: a.name }))}
           />
@@ -167,9 +170,16 @@ export function OrderFields({
           hint={
             !advertiserId
               ? 'Сначала выберите рекламодателя.'
-              : discount
-                ? `Скидка ${formatPercent(discount)} — на отдельные позиции, на пакеты не действует.`
-                : contract && 'Без скидки.'
+              : contract &&
+                [
+                  contract.agencyName &&
+                    `Договор агентства ${contract.agencyName}.`,
+                  discount
+                    ? `Скидка ${formatPercent(discount)} — на отдельные позиции, на пакеты не действует.`
+                    : 'Без скидки.',
+                ]
+                  .filter(Boolean)
+                  .join(' ')
           }
         >
           <SelectField
@@ -179,18 +189,11 @@ export function OrderFields({
             onChange={pickContract}
             disabled={!advertiserId}
             emptyText="Договоров пока нет"
-            options={contracts
-              .filter((c) => c.advertiserId === advertiserId)
-              .map((c) => ({
-                value: c.id,
-                label: `№ ${c.number}`,
-                hint: [
-                  c.campaignName,
-                  c.status !== 'active' && CONTRACT_STATUS[c.status].label,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              }))}
+            options={contractsFor(advertiserId, contracts).map((c) => ({
+              value: c.id,
+              label: `№ ${c.number}`,
+              hint: contractHint(c),
+            }))}
           />
         </Field>
         <Field

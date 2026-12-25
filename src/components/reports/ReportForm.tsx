@@ -26,10 +26,12 @@ import { safeAction } from '@/lib/safeAction'
 /** Новый отчёт клиенту. Ключ живёт, пока форма открыта: повтор второй не создаст. */
 export function ReportForm({
   target,
+  agencyName,
   onDone,
   onCancel,
 }: {
   target: ReportTarget
+  agencyName?: string | null
   onDone: () => void
   onCancel: () => void
 }) {
@@ -120,7 +122,11 @@ export function ReportForm({
       <SwitchRow
         name="withMoney"
         label="Показать суммы"
-        hint="Стоимость, оплачено и остаток увидит каждый, у кого есть ссылка."
+        hint={`Стоимость, оплачено и остаток увидит каждый, у кого есть ссылка.${
+          agencyName
+            ? ` Это условия агентства ${agencyName}: бренду такую ссылку не отправляйте.`
+            : ''
+        }`}
       />
       {state.error && <FormError>{state.error}</FormError>}
       <div className="flex justify-end gap-2">

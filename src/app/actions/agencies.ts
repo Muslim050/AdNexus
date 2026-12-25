@@ -15,6 +15,8 @@ function refresh() {
   revalidatePath('/advertisers')
   revalidatePath('/advertisers/agencies')
   revalidatePath('/calendar')
+  revalidatePath('/today')
+  revalidatePath('/facts')
   revalidatePath('/orders')
   revalidatePath('/orders/plans')
   revalidatePath('/orders/plans/[id]', 'page')

@@ -15,6 +15,7 @@ import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { formatMoment, formatPeriod } from '@/lib/dates'
 import type { AttachedFile } from '@/lib/files'
 import { formatPercent } from '@/lib/forms'
+import { AgencyLinks, type BrandOption } from './AgencyLinks'
 
 export interface BrandContract {
   id: string
@@ -28,15 +29,19 @@ export interface BrandContract {
   file: AttachedFile | null
 }
 
-/** Карточка бренда: данные, реквизиты, договоры и доступы. */
+/** Карточка бренда или агентства: данные, связи, договоры и доступы. */
 export function AdvertiserDetails({
   advertiser,
   contracts,
+  brands,
+  today,
   onClose,
   onEdit,
 }: {
   advertiser: AdvertiserRow | null
   contracts: BrandContract[]
+  brands: BrandOption[]
+  today: string
   onClose: () => void
   /** Без права правки кнопки нет. */
   onEdit?: (id: string) => void
@@ -82,12 +87,20 @@ export function AdvertiserDetails({
           {a.creativeRequired && <Badge tone="warning">Ролик обязателен</Badge>}
         </div>
 
-        <Block title="Рекламодатель">
+        <Block title={a.kind === 'agency' ? 'Агентство' : 'Рекламодатель'}>
           <Item label="Юр. лицо" value={a.legalName || '—'} />
           <Item label="Контакт" value={a.contact || '—'} />
           <Item label="Почта" value={a.email || '—'} />
           <Item label="Договоров" value={String(list.length)} />
         </Block>
+
+        <AgencyLinks
+          key={a.id}
+          client={a}
+          brands={brands}
+          today={today}
+          canEdit={!!onEdit}
+        />
 
         <Block title="Реквизиты" plain>
           <p className="whitespace-pre-line text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">

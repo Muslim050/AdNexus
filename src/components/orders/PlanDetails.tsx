@@ -178,6 +178,9 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
         <Block title="Заказ">
           <Item label="Рекламодатель" value={plan.advertiserName} />
           <Item label="Договор" value={`№ ${plan.contractNumber}`} mono />
+          {plan.agencyName && (
+            <Item label="Агентство" value={plan.agencyName} wide />
+          )}
           <Item label="Рекламная кампания" value={plan.campaignName} />
           <Item label="Менеджер" value={plan.managerName} />
           <PaymentDue
@@ -252,6 +255,7 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
         {reports && (
           <ReportsBlock
             target={{ orderId: plan.id }}
+            agencyName={plan.agencyName}
             reports={reports}
             canEdit={!!editing}
           />

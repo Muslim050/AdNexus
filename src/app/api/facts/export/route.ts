@@ -32,7 +32,8 @@ export async function GET(request: Request) {
     contractOptions(),
   ])
 
-  const brand = advertisers.find((a) => a.id === advertiserId)?.name
+  const client = advertisers.find((a) => a.id === advertiserId)
+  const brand = client?.name
   const contract = contracts.find((c) => c.id === contractId)?.number
   const periodLabel =
     period === 'all'
@@ -45,7 +46,9 @@ export async function GET(request: Request) {
     subtitle: [
       `Период: ${periodLabel}`,
       [
-        brand ? `Рекламодатель: ${brand}` : 'Все рекламодатели',
+        client
+          ? `${client.kind === 'agency' ? 'Агентство' : 'Рекламодатель'}: ${client.name}`
+          : 'Все рекламодатели',
         contract && `Договор № ${contract}`,
         verdict && `Итог: ${VERDICT[verdict].many.toLowerCase()}`,
       ]

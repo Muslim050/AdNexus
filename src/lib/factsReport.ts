@@ -205,7 +205,16 @@ export async function buildFactsReport({
       { ...numberCell(i + 1, '0'), align: 'left' },
       textCell(r.advertiserName),
       textCell(r.campaignName),
-      textCell(r.contractNumber ? `№ ${r.contractNumber}` : null),
+      textCell(
+        r.contractNumber
+          ? [
+              `№ ${r.contractNumber}`,
+              r.agencyName && `агентство ${r.agencyName}`,
+            ]
+              .filter(Boolean)
+              .join(', ')
+          : null,
+      ),
       textCell(r.formatName),
       momentCell(plannedAt(r.date, r.time)),
       momentCell(publishedAt),

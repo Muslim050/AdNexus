@@ -7,6 +7,7 @@ import { EditAdvertiser } from '@/components/forms/NewAdvertiser'
 import { Badge } from '@/components/ui/Badge'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
 import { ADVERTISER_STATUS } from '@/lib/advertisers'
+import { linkActive } from '@/lib/agencies'
 import { cn } from '@/lib/cn'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 
@@ -53,7 +54,14 @@ export function Brand({
   )
 }
 
-/** Учётные записи бренда и выдача новой. */
+/** С кем клиент связан сегодня, через запятую. */
+export const activeLinks = (a: AdvertiserRow, today: string) =>
+  a.links
+    .filter((l) => linkActive(l, today))
+    .map((l) => l.name)
+    .join(', ')
+
+/** Учётные записи клиента и выдача новой. */
 export function Access({
   advertiser: a,
   canEdit,
@@ -72,7 +80,11 @@ export function Access({
         />
       ))}
       {canEdit && (
-        <NewAdvertiserAccess advertiserId={a.id} advertiserName={a.name} />
+        <NewAdvertiserAccess
+          advertiserId={a.id}
+          advertiserName={a.name}
+          receiver={a.kind === 'agency' ? 'агентству' : 'рекламодателю'}
+        />
       )}
       {!canEdit && a.accounts.length === 0 && '—'}
     </div>

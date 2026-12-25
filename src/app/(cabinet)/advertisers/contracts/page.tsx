@@ -21,7 +21,7 @@ export default function Page() {
     <>
       <PageHeader
         title="Рекламодатели и бренды"
-        subtitle="Договоры брендов: номер, срок, сроки оплаты и статус."
+        subtitle="Договоры брендов и агентств: номер, срок, сроки оплаты и статус."
       >
         <Suspense>
           <CreateAction />
@@ -47,7 +47,7 @@ async function load() {
     canCreate ? advertiserOptions() : Promise.resolve([]),
   ])
   const create = canCreate && (
-    // С отключённым брендом новый договор не заводим.
+    // С отключённым клиентом новый договор не заводим.
     <NewContract
       advertisers={advertisers.filter((a) => a.status === 'active')}
     />
@@ -82,8 +82,8 @@ async function Contracts() {
           title="Договоров пока нет"
           description={
             canCreate && advertisers.length === 0
-              ? 'Сначала добавьте рекламодателя на соседней вкладке.'
-              : 'Договор заключается с рекламодателем — из него создаются кампании.'
+              ? 'Сначала добавьте рекламодателя или агентство на соседней вкладке.'
+              : 'Договор заключается с рекламодателем или агентством — из него создаются кампании.'
           }
           action={create}
         />

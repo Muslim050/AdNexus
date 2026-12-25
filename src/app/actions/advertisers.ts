@@ -26,7 +26,7 @@ function readAdvertiser(fd: FormData) {
   }
 
   const errors: Record<string, string> = {}
-  if (!values.name) errors.name = 'Укажите название бренда'
+  if (!values.name) errors.name = 'Укажите название'
   if (values.email && !isEmail(values.email)) {
     errors.email = 'Проверьте адрес почты'
   }
@@ -83,7 +83,7 @@ export async function updateAdvertiser(
 
   const db = getDb()
   const [existing] = await db
-    .select({ logo: advertisers.logo })
+    .select({ logo: advertisers.logo, kind: advertisers.kind })
     .from(advertisers)
     .where(eq(advertisers.id, id))
     .limit(1)
@@ -99,5 +99,11 @@ export async function updateAdvertiser(
     }
   }
   refresh()
-  return { ok: true, message: `Рекламодатель ${read.values.name} сохранён` }
+  return {
+    ok: true,
+    message:
+      existing.kind === 'agency'
+        ? `Агентство ${read.values.name} сохранено`
+        : `Рекламодатель ${read.values.name} сохранён`,
+  }
 }

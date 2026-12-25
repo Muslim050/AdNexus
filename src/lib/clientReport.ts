@@ -28,7 +28,10 @@ export const CLIENT_STATUS: Record<
 export interface ReportData {
   /** Когда сняли данные, ISO. */
   takenAt: string
+  /** Бренд, а в отчёте по договору агентства — агентство. */
   advertiser: string
+  /** Заказ бренда через агентство; в прежних снимках поля нет. */
+  agency?: string
   contract: string
   /** Номер заказа; null — отчёт по всему договору. */
   order: number | null
@@ -47,6 +50,8 @@ export interface ReportData {
 
 export interface ReportPublication {
   name: string
+  /** Есть только в отчёте по договору агентства. */
+  brand?: string
   campaign: string
   date: string
   time: string
@@ -63,6 +68,8 @@ export interface ReportPublication {
 
 export interface ReportService {
   name: string
+  /** Есть только в отчёте по договору агентства. */
+  brand?: string
   /** Пакет, в который входит услуга. */
   pack: string
   quantity: number
@@ -88,6 +95,7 @@ export interface ReportTotals {
 export interface ReportSource {
   publications: {
     name: string
+    brand: string
     campaign: string
     date: string
     time: string
@@ -108,6 +116,7 @@ export interface ReportSource {
   services: {
     itemId: string
     name: string
+    brand: string
     /** Имя позиции-пакета; у отдельной услуги пусто. */
     pack: string
     quantity: number
@@ -124,8 +133,19 @@ export interface ReportSource {
 
 export type ReportHeader = Pick<
   ReportData,
-  'advertiser' | 'contract' | 'order' | 'campaign' | 'from' | 'to' | 'note'
-> & { withMoney: boolean }
+  | 'advertiser'
+  | 'agency'
+  | 'contract'
+  | 'order'
+  | 'campaign'
+  | 'from'
+  | 'to'
+  | 'note'
+> & {
+  withMoney: boolean
+  /** Договор агентства: у каждой строки пишем, чья она. */
+  withBrands: boolean
+}
 
 function clientStatus(
   plan: { date: string; time: string },
@@ -146,7 +166,9 @@ export function buildReport(
   source: ReportSource,
   now: Date,
 ): ReportData {
-  const { withMoney, ...head } = header
+  const { withMoney, withBrands, ...head } = header
+  const brandOf = (row: { brand: string }) =>
+    withBrands && row.brand ? { brand: row.brand } : {}
   const inPeriod = (day: string) =>
     (!head.from || day >= head.from) && (!head.to || day <= head.to)
   const slots = source.publications
@@ -169,6 +191,7 @@ export function buildReport(
     const released = p.fact?.outcome === 'published' ? p.fact : null
     return {
       name: p.name,
+      ...brandOf(p),
       campaign: p.campaign,
       date: p.date,
       time: p.time,
@@ -217,6 +240,7 @@ export function buildReport(
     publications,
     services: services.map((s) => ({
       name: s.name,
+      ...brandOf(s),
       pack: s.pack,
       quantity: s.quantity,
       unit: s.unit,

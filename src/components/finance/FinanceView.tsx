@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Coins } from 'lucide-react'
 import { ListSearch, matches } from '@/components/advertisers/ListSearch'
+import { Badge } from '@/components/ui/Badge'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/lib/cn'
@@ -19,7 +20,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
   // Поиск — среди тех, что показал переключатель: их число и видит диктор.
   const shown = lateOnly ? rows.filter((r) => r.late > 0) : rows
   const found = shown.filter((r) =>
-    matches(q, [r.advertiserName, r.number, r.campaignName]),
+    matches(q, [r.advertiserName, r.number, r.campaignName, r.brands]),
   )
   if (!rows.length) {
     return (
@@ -51,7 +52,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
         <ListSearch
           value={q}
           onChange={setQ}
-          placeholder="Рекламодатель, номер договора или кампания"
+          placeholder="Рекламодатель, агентство, договор или кампания"
           found={found.length}
           total={shown.length}
         />
@@ -76,6 +77,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {client.name ?? 'Без рекламодателя'}
                   </span>
+                  {client.isAgency && <Badge tone="info">Агентство</Badge>}
                 </h2>
                 {client.contracts.length > 1 && (
                   <MoneyCells totals={client.totals} strong withAdvance />
@@ -125,6 +127,7 @@ function Contract({ row }: { row: ContractRow }) {
         <span className="block text-xs text-ink-muted [overflow-wrap:anywhere]">
           {[
             row.campaignName,
+            row.brands && `бренды: ${row.brands}`,
             row.paymentDate && `оплата до ${formatDay(row.paymentDate)}`,
           ]
             .filter(Boolean)

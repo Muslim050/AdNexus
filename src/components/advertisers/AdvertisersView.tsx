@@ -3,19 +3,28 @@
 import { useState } from 'react'
 import { EditAdvertiserDrawer } from '@/components/forms/NewAdvertiser'
 import { ListOrGrid } from '@/components/ui/ListOrGrid'
+import type { AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { AdvertiserDetails, type BrandContract } from './AdvertiserDetails'
 import { AdvertiserGrid } from './AdvertiserGrid'
 import { AdvertiserTable } from './AdvertiserTable'
+import type { BrandOption } from './AgencyLinks'
 import { ListSearch, matches } from './ListSearch'
 
-/** Бренды таблицей или карточками; клик открывает карточку бренда. */
+/** Бренды или агентства таблицей или карточками; клик открывает карточку. */
 export function AdvertisersView({
+  kind,
   rows,
+  brands,
+  today,
   contracts,
   canEdit,
 }: {
+  kind: AdvertiserKind
   rows: AdvertiserRow[]
+  /** Кого можно отдать агентству. */
+  brands: BrandOption[]
+  today: string
   contracts: BrandContract[]
   canEdit: boolean
 }) {
@@ -31,16 +40,21 @@ export function AdvertisersView({
       a.contact,
       a.email,
       ...a.accounts.map((u) => u.login),
+      ...a.links.map((l) => l.name),
     ]),
   )
-  const list = { rows: found, canEdit, onOpen: setOpenId }
+  const list = { kind, rows: found, today, canEdit, onOpen: setOpenId }
 
   return (
     <>
       <ListSearch
         value={query}
         onChange={setQuery}
-        placeholder="Бренд, юр. лицо, контакт или логин"
+        placeholder={
+          kind === 'agency'
+            ? 'Агентство, бренд, контакт или логин'
+            : 'Бренд, агентство, контакт или логин'
+        }
         found={found.length}
         total={rows.length}
       />
@@ -54,6 +68,8 @@ export function AdvertisersView({
       <AdvertiserDetails
         advertiser={rows.find((a) => a.id === openId) ?? null}
         contracts={contracts.filter((c) => c.advertiserId === openId)}
+        brands={brands}
+        today={today}
         onClose={() => setOpenId(null)}
         onEdit={
           canEdit

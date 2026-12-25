@@ -9,9 +9,10 @@ import { FileDrop, FileLink } from '@/components/ui/FileDrop'
 import { SelectField } from '@/components/ui/SelectField'
 import { TimePicker } from '@/components/ui/TimePicker'
 import type { ContractStatus } from '@/db/schema'
-import type { AdvertiserStatus } from '@/lib/advertisers'
+import type { AdvertiserKind, AdvertiserStatus } from '@/lib/advertisers'
+import { contractsFor } from '@/lib/agencies'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
-import { CONTRACT_STATUS } from '@/lib/contracts'
+import { CONTRACT_STATUS, contractHint } from '@/lib/contracts'
 import { useNow } from '@/lib/useNow'
 import { formatDay, formatMoment, formatPeriod } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule, deadlineAt } from '@/lib/deadline'
@@ -51,6 +52,7 @@ export interface ManagerChoice {
 
 export interface AdvertiserChoice {
   id: string
+  kind: AdvertiserKind
   name: string
   status: AdvertiserStatus
   creativeRequired: boolean
@@ -68,6 +70,10 @@ export interface ContractChoice {
   status: ContractStatus
   discount: string
   file: AttachedFile | null
+  /** Агентство, чей это договор; у договора бренда — null. */
+  agencyName: string | null
+  /** Бренды, которые агентство размещает по нему сегодня. */
+  brandIds: string[]
 }
 
 /** Значения брони при правке. */
@@ -133,10 +139,18 @@ export function BookingFields({
   const [advertiserId, setAdvertiserId] = useState(
     initial?.advertiserId ?? (isAdvertiser ? (advertisers[0]?.id ?? '') : ''),
   )
+  // Договоры бренда и его агентств. Прежний договор брони остаётся в списке,
+  // даже если агентство бренд уже не ведёт: сервер его тоже примет.
+  const contractsOf = (id: string) =>
+    contractsFor(
+      id,
+      contracts,
+      id === initial?.advertiserId ? initial.contractId : null,
+    )
   // Единственный договор бренда выбираем сразу — и у рекламодателя тоже.
   const soleContract = (() => {
-    const own = contracts.filter((c) => c.advertiserId === advertiserId)
-    return own.length === 1 ? own[0] : undefined
+    const list = contractsOf(advertiserId)
+    return list.length === 1 ? list[0] : undefined
   })()
   const [contractId, setContractId] = useState(
     initial?.contractId ?? soleContract?.id ?? '',
@@ -154,18 +168,18 @@ export function BookingFields({
   const [amountTouched, setAmountTouched] = useState(!!initial)
 
   // Только действующие бренды с договорами: без договора слот не забронировать.
+  // Агентство брендом не бывает: его договор выбирают ниже.
   // Отключённый остаётся в списке у брони, которая за ним стоит.
   const withContracts = advertisers.filter(
     (a) =>
-      (a.status === 'active' || a.id === initial?.advertiserId) &&
-      contracts.some((c) => c.advertiserId === a.id),
+      (a.id === initial?.advertiserId ||
+        (a.status === 'active' && a.kind === 'brand')) &&
+      contractsOf(a.id).length > 0,
   )
   // Файл — только у новой брони: дальше материал меняют версиями в карточке.
   const brand = advertisers.find((a) => a.id === advertiserId)
   const fileRequired = !!brand?.creativeRequired
-  const brandContracts = contracts.filter(
-    (c) => c.advertiserId === advertiserId,
-  )
+  const brandContracts = contractsOf(advertiserId)
   const contract = contracts.find((c) => c.id === contractId)
   const format = formats.find((f) => f.id === formatId)
   // Цена — на дату публикации; null — прайса на неё нет.
@@ -257,9 +271,9 @@ export function BookingFields({
 
   const pickAdvertiser = (id: string) => {
     setAdvertiserId(id)
-    const own = contracts.filter((c) => c.advertiserId === id)
-    // Единственный договор бренда выбираем сами.
-    pickContract(own.length === 1 ? own[0].id : '')
+    const list = contractsOf(id)
+    // Единственный подходящий договор выбираем сами.
+    pickContract(list.length === 1 ? list[0].id : '')
   }
 
   return (
@@ -409,12 +423,7 @@ export function BookingFields({
               options={brandContracts.map((c) => ({
                 value: c.id,
                 label: `№ ${c.number}`,
-                hint: [
-                  c.campaignName,
-                  c.status !== 'active' ? CONTRACT_STATUS[c.status].label : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
+                hint: contractHint(c),
               }))}
             />
           </Field>
@@ -428,6 +437,13 @@ export function BookingFields({
                 mono
               />
               <Info label="Скидка" value={formatPercent(contract.discount)} />
+              {contract.agencyName && (
+                <Info
+                  label="Договор агентства"
+                  value={contract.agencyName}
+                  wide
+                />
+              )}
               <Info
                 label="Срок договора"
                 value={formatPeriod(contract.startDate, contract.endDate)}

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { contractFits, linkActive, linksOverlap } from './agencies'
+import {
+  contractFits,
+  contractsFor,
+  linkActive,
+  linkState,
+  linksOverlap,
+} from './agencies'
+import { contractHint } from './contracts'
 
 const period = (startDate: string, endDate: string | null = null) => ({
   startDate,
@@ -49,5 +56,57 @@ describe('связь агентства с брендом', () => {
     assert.equal(fits('fanta', 'А'), false)
     // Договор бренда самому агентству не подходит.
     assert.equal(fits('А', 'cola'), false)
+  })
+})
+
+it('связь ещё не началась, действует и закрыта', () => {
+  const link = period('2027-01-10', '2027-01-20')
+  assert.equal(linkState(link, '2027-01-09'), 'future')
+  assert.equal(linkState(link, '2027-01-10'), 'active')
+  assert.equal(linkState(link, '2027-01-20'), 'active')
+  assert.equal(linkState(link, '2027-01-21'), 'past')
+})
+
+describe('договоры в форме', () => {
+  const contract = (
+    id: string,
+    advertiserId: string,
+    brandIds: string[] = [],
+  ) => ({
+    id,
+    advertiserId,
+    brandIds,
+  })
+  const all = [
+    contract('агентский', 'A', ['cola']),
+    contract('чужой', 'fanta'),
+    contract('свой', 'cola'),
+    contract('закрытый', 'B'),
+  ]
+  const offered = (brandId: string, keptId?: string | null) =>
+    contractsFor(brandId, all, keptId).map((c) => c.id)
+
+  it('свои, потом агентств; чужих и закрытых нет', () => {
+    assert.deepEqual(offered('cola'), ['свой', 'агентский'])
+    assert.deepEqual(offered('fanta'), ['чужой'])
+    assert.deepEqual(offered(''), [])
+  })
+
+  it('договор правимой брони остаётся и не двоится', () => {
+    assert.deepEqual(offered('cola', 'закрытый'), [
+      'свой',
+      'агентский',
+      'закрытый',
+    ])
+    assert.deepEqual(offered('cola', 'свой'), ['свой', 'агентский'])
+  })
+
+  it('подпись называет агентство и недействующий договор', () => {
+    const base = { agencyName: null, campaignName: 'Весна' }
+    assert.equal(contractHint({ ...base, status: 'active' }), 'Весна')
+    assert.equal(
+      contractHint({ ...base, agencyName: 'Медиа', status: 'terminated' }),
+      'через агентство Медиа · Весна · Расторгнут',
+    )
   })
 })

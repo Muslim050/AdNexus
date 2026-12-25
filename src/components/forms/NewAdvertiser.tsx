@@ -11,6 +11,7 @@ import { SwitchRow } from '@/components/ui/Switch'
 import {
   ADVERTISER_STATUS,
   BRAND_COLORS,
+  type AdvertiserKind,
   type AdvertiserStatus,
 } from '@/lib/advertisers'
 import type { AttachedFile } from '@/lib/files'
@@ -19,6 +20,7 @@ import { CreateDrawer, FormDrawer } from './CreateDrawer'
 
 export interface AdvertiserInitial {
   id: string
+  kind: AdvertiserKind
   name: string
   legalName: string
   contact: string
@@ -30,17 +32,22 @@ export interface AdvertiserInitial {
   logo: AttachedFile | null
 }
 
-export function NewAdvertiser() {
+export function NewAdvertiser({ kind }: { kind: AdvertiserKind }) {
+  const agency = kind === 'agency'
   return (
     <CreateDrawer
-      label="Добавить рекламодателя"
-      title="Новый рекламодатель"
-      description="Бренд, с которым заключаются договоры."
+      label={agency ? 'Добавить агентство' : 'Добавить рекламодателя'}
+      title={agency ? 'Новое агентство' : 'Новый рекламодатель'}
+      description={
+        agency
+          ? 'Размещает бренды по своему договору. Бренды добавите в его карточке.'
+          : 'Бренд, с которым заключаются договоры.'
+      }
       icon={Building2}
       action={createAdvertiser}
       submitLabel="Добавить"
     >
-      {(state) => <AdvertiserFields state={state} />}
+      {(state) => <AdvertiserFields state={state} kind={kind} />}
     </CreateDrawer>
   )
 }
@@ -94,30 +101,52 @@ export function EditAdvertiserDrawer({
       open={open}
       onClose={onClose}
       round={round}
-      title="Изменить рекламодателя"
+      title={
+        advertiser.kind === 'agency'
+          ? 'Изменить агентство'
+          : 'Изменить рекламодателя'
+      }
       description={advertiser.name}
       icon={Pencil}
       action={updateAdvertiser}
       submitLabel="Сохранить"
     >
-      {(state) => <AdvertiserFields state={state} initial={advertiser} />}
+      {(state) => (
+        <AdvertiserFields
+          state={state}
+          kind={advertiser.kind}
+          initial={advertiser}
+        />
+      )}
     </FormDrawer>
   )
 }
 
 function AdvertiserFields({
   state,
+  kind,
   initial,
 }: {
   state: FormState
+  kind: AdvertiserKind
   initial?: AdvertiserInitial
 }) {
   const { errors } = state
+  const agency = kind === 'agency'
   return (
     <>
-      {initial && <input type="hidden" name="id" value={initial.id} />}
+      {initial ? (
+        <input type="hidden" name="id" value={initial.id} />
+      ) : (
+        // Вид задаётся один раз: к нему привязаны договоры.
+        <input type="hidden" name="kind" value={kind} />
+      )}
 
-      <Field label="Название бренда" required error={errors?.name}>
+      <Field
+        label={agency ? 'Название агентства' : 'Название бренда'}
+        required
+        error={errors?.name}
+      >
         <Input name="name" defaultValue={initial?.name} autoFocus={!initial} />
       </Field>
 
@@ -138,7 +167,7 @@ function AdvertiserFields({
       <div className="grid gap-5 sm:grid-cols-2">
         <Field
           label="Наименование юр. лица"
-          hint="Подставляется в договоры бренда."
+          hint={`Подставляется в договоры ${agency ? 'агентства' : 'бренда'}.`}
           error={errors?.legalName}
         >
           <Input
@@ -149,7 +178,11 @@ function AdvertiserFields({
         </Field>
         <Field
           label="Статус"
-          hint="Отключённый не бронирует и не входит в кабинет."
+          hint={
+            agency
+              ? 'Отключённое не получает новых заказов и не входит в кабинет.'
+              : 'Отключённый не бронирует и не входит в кабинет.'
+          }
           error={errors?.status}
         >
           <SelectField
@@ -164,12 +197,15 @@ function AdvertiserFields({
         </Field>
       </div>
 
-      <SwitchRow
-        name="creativeRequired"
-        label="Рекламный ролик обязателен"
-        hint="Без файла новую бронь этого рекламодателя не создать."
-        defaultChecked={initial?.creativeRequired}
-      />
+      {/* Правило бренда: у агентства ролик требует тот, кого оно размещает. */}
+      {!agency && (
+        <SwitchRow
+          name="creativeRequired"
+          label="Рекламный ролик обязателен"
+          hint="Без файла новую бронь этого рекламодателя не создать."
+          defaultChecked={initial?.creativeRequired}
+        />
+      )}
 
       <Field
         label="Реквизиты"
@@ -187,7 +223,7 @@ function AdvertiserFields({
 
       <fieldset className="space-y-2">
         <legend className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-ink-soft">
-          Цвет бренда
+          {agency ? 'Цвет агентства' : 'Цвет бренда'}
         </legend>
         <div className="flex flex-wrap gap-2.5 pt-1">
           {BRAND_COLORS.map((c) => (
@@ -212,7 +248,11 @@ function AdvertiserFields({
         {errors?.color && <p className="text-xs text-danger">{errors.color}</p>}
       </fieldset>
 
-      <Field group label="Логотип рекламодателя" error={errors?.logo}>
+      <Field
+        group
+        label={agency ? 'Логотип агентства' : 'Логотип рекламодателя'}
+        error={errors?.logo}
+      >
         <FileDrop
           name="logo"
           folder="logos"

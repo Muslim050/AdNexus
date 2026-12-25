@@ -11,6 +11,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { getDb } from '@/db'
 import {
   advertisers,
@@ -31,6 +32,9 @@ import { advancesOf, partsOf } from './payments'
 import { EDITORS, ROLES, STAFF } from '@/lib/roles'
 import { forViewer, visibleEvents } from '@/lib/visibility'
 import { visibleBookings } from './clientScope'
+
+/** Сторона договора: сам бренд или его агентство. */
+const client = alias(advertisers, 'client')
 
 /** Поля брони для календаря, списка и карточки — один набор везде. */
 export const bookingFields = {
@@ -68,6 +72,10 @@ export const bookingFields = {
   },
   /** Чей договор — по нему решаем, что показать. В браузер не уходит. */
   contractClientId: contracts.advertiserId,
+  /** Чей договор, если он агентства; у своего договора бренда — null. */
+  agencyName: sql<
+    string | null
+  >`case when ${client.kind} = 'agency' then ${client.name} end`,
   contractNumber: contracts.number,
   contractDiscount: contracts.discount,
   contractStart: contracts.startDate,
@@ -91,6 +99,7 @@ export function bookingsQuery(where: SQL | undefined) {
     .leftJoin(users, eq(users.id, bookings.managerId))
     .leftJoin(advertisers, eq(advertisers.id, bookings.advertiserId))
     .leftJoin(contracts, eq(contracts.id, bookings.contractId))
+    .leftJoin(client, eq(client.id, contracts.advertiserId))
     .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
     .leftJoin(orderItems, eq(orderItems.id, bookings.orderItemId))
     .leftJoin(orders, eq(orders.id, orderItems.orderId))

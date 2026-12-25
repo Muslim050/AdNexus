@@ -2,6 +2,7 @@ import 'server-only'
 import { desc, eq, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
+  advertisers,
   bookings,
   clientReports,
   orderItems,
@@ -47,6 +48,7 @@ export async function reportSource(
       .select({
         itemId: orderItems.id,
         name: orderServices.name,
+        brand: advertisers.name,
         pack: sql<string>`case when ${orderItems.packageId} is null then '' else ${orderItems.name} end`,
         quantity: orderServices.quantity,
         unit: orderServices.unit,
@@ -59,6 +61,7 @@ export async function reportSource(
       .from(orderServices)
       .innerJoin(orderItems, eq(orderItems.id, orderServices.orderItemId))
       .innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .innerJoin(advertisers, eq(advertisers.id, orders.advertiserId))
       .where(
         byOrder
           ? eq(orders.id, target.orderId)
@@ -70,6 +73,7 @@ export async function reportSource(
   return {
     publications: slots.map((s) => ({
       name: s.formatName,
+      brand: s.advertiserName ?? '',
       campaign: s.campaignName,
       date: s.date,
       time: s.time,

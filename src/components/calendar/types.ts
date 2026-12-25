@@ -41,6 +41,8 @@ export interface CalendarSlot {
   /** Показы по плану — из формата. */
   planImpressions: number
   fact: BookingFact | null
+  /** Агентство, по договору которого размещён бренд. */
+  agencyName: string | null
   contractNumber: string | null
   contractDiscount: string | null
   contractStart: string | null

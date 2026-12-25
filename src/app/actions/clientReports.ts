@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { getDb } from '@/db'
 import {
   REPORT_REQUEST_INDEX,
@@ -136,6 +137,8 @@ export async function createReport(
   if (before) return before
 
   const db = getDb()
+  // Сторона договора: сам бренд или его агентство.
+  const client = alias(advertisers, 'client')
   const [target] = orderId
     ? await db
         .select({
@@ -144,10 +147,13 @@ export async function createReport(
           order: orders.number,
           campaign: orders.campaignName,
           advertiser: advertisers.name,
+          clientKind: client.kind,
+          clientName: client.name,
         })
         .from(orders)
         .innerJoin(contracts, eq(contracts.id, orders.contractId))
-        .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+        .innerJoin(client, eq(client.id, contracts.advertiserId))
+        .innerJoin(advertisers, eq(advertisers.id, orders.advertiserId))
         .where(eq(orders.id, orderId))
     : await db
         .select({
@@ -155,17 +161,21 @@ export async function createReport(
           contract: contracts.number,
           order: sql<null>`null`,
           campaign: contracts.campaignName,
-          advertiser: advertisers.name,
+          advertiser: client.name,
+          clientKind: client.kind,
+          clientName: client.name,
         })
         .from(contracts)
-        .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+        .innerJoin(client, eq(client.id, contracts.advertiserId))
         .where(eq(contracts.id, contractId))
   if (!target) return { error: TARGET_GONE }
 
   const now = new Date()
+  const viaAgency = target.clientKind === 'agency'
   const data = buildReport(
     {
       advertiser: target.advertiser,
+      ...(viaAgency && orderId ? { agency: target.clientName } : {}),
       contract: target.contract,
       order: target.order,
       campaign: target.campaign,
@@ -173,6 +183,7 @@ export async function createReport(
       to: to || null,
       note: asked.note,
       withMoney: asked.withMoney,
+      withBrands: viaAgency && !orderId,
     },
     await reportSource(
       orderId ? { orderId } : { contractId: target.contractId },

@@ -1,14 +1,19 @@
 import { Table, Td, Th, Tr } from '@/components/ui/Table'
+import type { AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { formatMoment } from '@/lib/dates'
-import { Access, Brand, Edit, opensCard } from './parts'
+import { Access, Brand, Edit, activeLinks, opensCard } from './parts'
 
 export function AdvertiserTable({
+  kind,
   rows,
+  today,
   canEdit,
   onOpen,
 }: {
+  kind: AdvertiserKind
   rows: AdvertiserRow[]
+  today: string
   canEdit: boolean
   onOpen: (id: string) => void
 }) {
@@ -17,7 +22,8 @@ export function AdvertiserTable({
       <thead>
         <tr>
           <Th className="w-px">№</Th>
-          <Th>Бренд</Th>
+          <Th>{kind === 'agency' ? 'Агентство' : 'Бренд'}</Th>
+          {kind === 'agency' && <Th>Ведёт бренды</Th>}
           <Th>Юр. лицо</Th>
           <Th>Контакт</Th>
           <Th className="text-right">Договоров</Th>
@@ -37,6 +43,9 @@ export function AdvertiserTable({
             <Td>
               <Brand advertiser={a} onOpen={() => onOpen(a.id)} />
             </Td>
+            {kind === 'agency' && (
+              <Td className="max-w-[220px]">{activeLinks(a, today) || '—'}</Td>
+            )}
             <Td>{a.legalName || '—'}</Td>
             <Td>
               {a.contact || '—'}

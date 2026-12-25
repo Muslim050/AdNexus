@@ -56,6 +56,7 @@ export function ClientReport({
               {reportSubject(d)}
               {d.order !== null && `, договор № ${d.contract}`}
             </Fact>
+            {d.agency && <Fact label="Агентство">{d.agency}</Fact>}
             {d.campaign && <Fact label="Кампания">{d.campaign}</Fact>}
             {(d.from || d.to) && (
               <Fact label="Период">{formatPeriod(d.from, d.to)}</Fact>
@@ -121,7 +122,9 @@ export function ClientReport({
                 key={i}
                 p={p}
                 shot={p.screenshot && `${filesHref}/${i}`}
-                campaign={p.campaign === d.campaign ? '' : p.campaign}
+                about={[p.brand, p.campaign !== d.campaign && p.campaign]
+                  .filter(Boolean)
+                  .join(' · ')}
               />
             ))}
           </Section>
@@ -138,6 +141,11 @@ export function ClientReport({
                   <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">
                     {s.name}
                   </h3>
+                  {s.brand && (
+                    <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">
+                      {s.brand}
+                    </p>
+                  )}
                   <p className="mt-1 text-ink-soft">
                     {num(s.quantity)} {s.unit || 'шт.'} · срок{' '}
                     {formatDay(s.dueDate)}
@@ -166,11 +174,12 @@ export function ClientReport({
 function Publication({
   p,
   shot,
-  campaign,
+  about,
 }: {
   p: ReportPublication
   shot: string | null
-  campaign: string
+  /** Бренд и кампания, если они не те, что в шапке. */
+  about: string
 }) {
   const status = CLIENT_STATUS[p.status]
   const short =
@@ -185,9 +194,9 @@ function Publication({
             </h3>
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
-          {campaign && (
+          {about && (
             <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">
-              {campaign}
+              {about}
             </p>
           )}
           <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">

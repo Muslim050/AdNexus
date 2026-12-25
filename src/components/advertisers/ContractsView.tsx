@@ -34,7 +34,7 @@ export function ContractsView({
       <ListSearch
         value={query}
         onChange={setQuery}
-        placeholder="Номер договора, бренд или кампания"
+        placeholder="Номер договора, клиент или кампания"
         found={found.length}
         total={rows.length}
       />
@@ -61,6 +61,7 @@ export function ContractsView({
         <EditContractDrawer
           contract={{
             ...edited.contract,
+            advertiserKind: edited.advertiserKind,
             advertiserName: edited.advertiserName,
           }}
           open={editing.open}

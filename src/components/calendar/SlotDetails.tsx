@@ -369,6 +369,9 @@ export function SlotDetails({
                   value={slot.contractNumber ? `№ ${slot.contractNumber}` : '—'}
                   mono
                 />
+                {slot.agencyName && (
+                  <Item label="Агентство" value={slot.agencyName} />
+                )}
                 <Item
                   label="Скидка"
                   value={

@@ -28,7 +28,9 @@ import {
   feedBookings,
   listedBookings,
 } from '@/lib/data/bookings'
+import { advertiserOptions, listAdvertisers } from '@/lib/data/advertisers'
 import { contractOptions } from '@/lib/data/contracts'
+import { listFacts } from '@/lib/data/facts'
 import { contractFinance, financeRows } from '@/lib/data/finance'
 import { listOrders } from '@/lib/data/orders'
 import { listPayments } from '@/lib/data/payments'
@@ -460,10 +462,18 @@ const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort()
 
 describe('кабинет', () => {
   it('бренд видит публикации агентств, но не их условия', async () => {
-    const { cola, own, viaA, viaB } = await market()
+    const { a, b, cola, own, viaA, viaB } = await market()
     const sales = [own, viaA, viaB]
     const seen = await cabinet(cola.user, sales)
-    hides(seen, [...viaA.terms, ...viaB.terms])
+    hides(seen, [
+      ...viaA.terms,
+      ...viaB.terms,
+      // Имя в кавычках: «Бренд 5» — ещё и начало «Бренд 55».
+      JSON.stringify(a.name),
+      JSON.stringify(b.name),
+      a.id,
+      b.id,
+    ])
 
     const mine = sales.flatMap((s) => s.slots).sort()
     assert.deepEqual(ids(seen.list.rows), mine)
@@ -490,9 +500,11 @@ describe('кабинет', () => {
   })
 
   it('агентство видит всё по своим договорам и ничего чужого', async () => {
-    const { a, own, viaA, viaB } = await market()
+    const { a, b, own, viaA, viaB } = await market()
     const seen = await cabinet(a.user, [own, viaA, viaB])
     hides(seen, [
+      JSON.stringify(b.name),
+      b.id,
       ...own.terms,
       ...viaB.terms,
       own.post.campaignName,
@@ -660,5 +672,129 @@ describe('менять публикацию через агентство', () =
     const refused = await ask(media.user)
     assert.equal(refused.status, 400)
     assert.match((await refused.json()).error, /Нет прав/)
+  })
+})
+
+/* ------------------------------ экраны сотрудников ------------------------------ */
+
+describe('экраны сотрудников', () => {
+  const contractRow = async (id: string) =>
+    (await as(manager, contractOptions)).find((c) => c.id === id)
+
+  it('договор агентства предлагают брендам, которые оно ведёт сегодня', async () => {
+    const { media, client, link: open } = await linked()
+    const [later, past] = [await brand(), await brand()]
+    await getDb()
+      .insert(agencyBrands)
+      .values([
+        {
+          agencyId: media.id,
+          brandId: later.id,
+          startDate: addDays(today, 1),
+          createdBy: 'тест',
+        },
+        {
+          agencyId: media.id,
+          brandId: past.id,
+          startDate: addDays(today, -9),
+          endDate: addDays(today, -1),
+          createdBy: 'тест',
+        },
+      ])
+    const row = await contractRow(media.contract.id)
+    assert.equal(row?.agencyName, media.name)
+    assert.deepEqual(row?.brandIds, [client.id])
+    assert.deepEqual(
+      row?.ledBrandIds.toSorted(),
+      [client.id, later.id, past.id].sort(),
+    )
+    const own = await contractRow(client.contract.id)
+    assert.deepEqual([own?.agencyName, own?.brandIds], [null, []])
+
+    // Закрыли вчерашним днём — из форм договор ушёл, в фильтрах остался.
+    succeeded(await close(open.id, addDays(today, -1)))
+    const closed = await contractRow(media.contract.id)
+    assert.deepEqual(closed?.brandIds, [])
+    assert.equal(closed?.ledBrandIds.length, 3)
+  })
+
+  it('договор отключённого агентства в формах не предлагают', async () => {
+    const { media, client } = await linked()
+    await getDb()
+      .update(advertisers)
+      .set({ status: 'paused' })
+      .where(eq(advertisers.id, media.id))
+    const row = await contractRow(media.contract.id)
+    assert.deepEqual([row?.brandIds, row?.ledBrandIds], [[], [client.id]])
+  })
+
+  it('в списках видно, кто агентство и с кем связан', async () => {
+    const { media, client, link: open } = await linked()
+    const [options, rows] = await as(manager, () =>
+      Promise.all([advertiserOptions(), listAdvertisers()]),
+    )
+    const kind = (id: string) => options.find((o) => o.id === id)?.kind
+    assert.deepEqual([kind(media.id), kind(client.id)], ['agency', 'brand'])
+    const links = (id: string) => rows.find((r) => r.id === id)?.links
+    const { id, startDate, endDate } = open
+    assert.deepEqual(links(media.id), [
+      { id, name: client.name, startDate, endDate },
+    ])
+    assert.deepEqual(links(client.id), [
+      { id, name: media.name, startDate, endDate },
+    ])
+  })
+
+  it('заказ, бронь и «Финансы» называют агентство и бренд', async () => {
+    const { a, cola, own, viaA } = await market()
+    await as(manager, async () => {
+      const names = async (s: Sale) => [
+        (await orderPlan(s.plan.id))?.agencyName,
+        (await orderPlan(s.plan.id))?.items[0].slots[0].agencyName,
+        (
+          await listPlans({ q: String(s.plan.order.number), page: 1 })
+        ).rows.find((r) => r.id === s.plan.id)?.agencyName,
+      ]
+      assert.deepEqual(await names(viaA), [a.name, a.name, a.name])
+      assert.deepEqual(await names(own), [null, null, null])
+
+      const rows = await financeRows()
+      const money = (id: string) => {
+        const row = rows.find((r) => r.contractId === id)
+        return [row?.advertiserName, row?.isAgency, row?.brands]
+      }
+      assert.deepEqual(money(viaA.contractId), [a.name, true, cola.name])
+      assert.deepEqual(money(own.contractId), [cola.name, false, ''])
+      // Подпись бренда строк не размножает: сумма прежняя.
+      const total = rows.find((r) => r.contractId === viaA.contractId)?.total
+      assert.equal(total, 7_654_321 + 500_000)
+
+      const finance = await contractFinance(viaA.contractId)
+      assert.equal(finance?.isAgency, true)
+      assert.deepEqual(
+        finance?.orders.map((o) => o.brand),
+        [cola.name],
+      )
+      assert.equal(finance?.slots[0].advertiserName, cola.name)
+    })
+  })
+
+  it('«Стыковка» по агентству — все его бренды, но не их прямые брони', async () => {
+    const { media, client, buyer } = await linked()
+    const second = await brand()
+    const past = { date: addDays(today, -2) }
+    const post = async (to: typeof buyer) =>
+      (await single(to, (await format()).id, past)).id
+    const via = [
+      await post(buyer),
+      await post({ id: second.id, contract: media.contract }),
+    ]
+    const direct = await post(client)
+    const found = (advertiserId: string) =>
+      as(manager, async () =>
+        ids((await listFacts({ advertiserId, page: 1 })).rows),
+      )
+    assert.deepEqual(await found(media.id), via.toSorted())
+    assert.deepEqual(await found(client.id), [via[0], direct].sort())
   })
 })

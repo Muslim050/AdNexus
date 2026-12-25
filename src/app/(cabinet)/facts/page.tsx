@@ -64,12 +64,20 @@ async function Facts({
       olderWaiting={list.olderWaiting}
       query={{ period, verdict: verdict ?? '', advertiserId, contractId }}
       currentMonth={currentMonth}
-      advertisers={advertisers.map(({ id, name }) => ({ id, name }))}
-      contracts={contracts.map(({ id, advertiserId, number }) => ({
+      advertisers={advertisers.map(({ id, kind, name }) => ({
         id,
-        advertiserId,
-        number,
+        kind,
+        name,
       }))}
+      contracts={contracts.map(
+        ({ id, advertiserId, number, agencyName, ledBrandIds }) => ({
+          id,
+          advertiserId,
+          number,
+          agencyName,
+          ledBrandIds,
+        }),
+      )}
       canEdit={isEditor(user.role)}
     />
   )

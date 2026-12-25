@@ -1,15 +1,20 @@
+import type { AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { formatMoment } from '@/lib/dates'
 import { CardItem } from './CardItem'
-import { Access, Brand, Edit, opensCard } from './parts'
+import { Access, Brand, Edit, activeLinks, opensCard } from './parts'
 
 /** Бренды карточками: те же данные и действия, что в таблице. */
 export function AdvertiserGrid({
+  kind,
   rows,
+  today,
   canEdit,
   onOpen,
 }: {
+  kind: AdvertiserKind
   rows: AdvertiserRow[]
+  today: string
   canEdit: boolean
   onOpen: (id: string) => void
 }) {
@@ -26,6 +31,11 @@ export function AdvertiserGrid({
           </div>
 
           <dl className="grid flex-1 grid-cols-2 content-start gap-x-4 gap-y-3.5 p-4">
+            {kind === 'agency' && (
+              <CardItem label="Ведёт бренды" wide>
+                {activeLinks(a, today) || '—'}
+              </CardItem>
+            )}
             <CardItem label="Юр. лицо">{a.legalName || '—'}</CardItem>
             <CardItem label="Контакт">
               {a.contact || '—'}

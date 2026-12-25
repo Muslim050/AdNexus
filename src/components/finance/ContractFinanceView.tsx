@@ -56,7 +56,7 @@ export function ContractFinanceView({
       <PageHeader
         title={`Договор № ${f.number}`}
         subtitle={[
-          f.advertiserName,
+          f.isAgency ? `Агентство ${f.advertiserName}` : f.advertiserName,
           f.campaignName,
           f.paymentDate && `оплата до ${formatDay(f.paymentDate)}`,
         ]
@@ -77,6 +77,7 @@ export function ContractFinanceView({
                     <Name
                       title={`Заказ № ${o.number}`}
                       note={[
+                        ...(f.isAgency ? [o.brand] : []),
                         o.campaignName,
                         o.paymentDue
                           ? `оплатить до ${formatDay(o.paymentDue)}`
@@ -105,7 +106,11 @@ export function ContractFinanceView({
                   >
                     <Name
                       title={`${shortDay(slot.date)} · ${slot.time}`}
-                      note={[slot.formatName, slot.campaignName]
+                      note={[
+                        f.isAgency && slot.advertiserName,
+                        slot.formatName,
+                        slot.campaignName,
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     />

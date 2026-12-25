@@ -10,6 +10,7 @@ import type {
 import { CreateDrawer } from '@/components/forms/CreateDrawer'
 import { Field, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
+import { contractsFor } from '@/lib/agencies'
 import { CONTRACT_STATUS } from '@/lib/contracts'
 import { formatPeriod } from '@/lib/dates'
 import type { FormState } from '@/lib/forms'
@@ -75,6 +76,10 @@ function PositionFields({
     contract,
   )
 
+  // Связь с агентством закрыли или его отключили: сервер откажет — говорим заранее.
+  const notLed =
+    !!brand && !!contract && !contractsFor(brand.id, [contract]).length
+
   return (
     <>
       <input type="hidden" name="orderId" value={orderId} />
@@ -86,6 +91,15 @@ function PositionFields({
         name="positions"
         value={JSON.stringify([toRequest(position, catalog)])}
       />
+
+      {(notLed || errors?.contractId) && (
+        <div data-invalid tabIndex={-1} className="outline-none">
+          <FormError>
+            {errors?.contractId ??
+              `Агентство ${contract?.agencyName ?? ''} сейчас не ведёт этот бренд: новую позицию по его договору не добавить.`}
+          </FormError>
+        </div>
+      )}
 
       <ul>
         <OrderPositionRow

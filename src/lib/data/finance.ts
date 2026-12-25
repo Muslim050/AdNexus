@@ -62,6 +62,7 @@ export async function financeRows(): Promise<ContractRow[]> {
         paymentDate: contracts.paymentDate,
         status: contracts.status,
         advertiserId: advertisers.id,
+        kind: advertisers.kind,
         advertiserName: advertisers.name,
         advertiserLogo: advertisers.logo,
         advertiserColor: advertisers.color,
@@ -71,27 +72,45 @@ export async function financeRows(): Promise<ContractRow[]> {
       .where(brand ? eq(contracts.advertiserId, brand) : undefined)
       .orderBy(asc(advertisers.name), asc(contracts.number)),
     db.execute<
-      MoneyRow & { contract_id: string | null; advertiser_id: string | null }
+      MoneyRow & {
+        contract_id: string | null
+        advertiser_id: string | null
+        brands: string | null
+      }
     >(sql`
-      select c.contract_id, ${owner} as advertiser_id, ${money(todayTashkent())}
+      select c.contract_id, ${owner} as advertiser_id,
+        string_agg(distinct b.name, ', ') as brands, ${money(todayTashkent())}
       from ${charges} c
       left join contracts k on k.id = c.contract_id
+      left join advertisers b on b.id = c.advertiser_id and b.id <> k.advertiser_id
       ${brand ? sql`where ${owner} = ${brand}::uuid` : sql``}
       group by 1, 2`),
     advancesOf(),
   ])
 
-  const rows: ContractRow[] = listed.flatMap(({ status, ...contract }) => {
-    const totals = totalsOf(
-      sums.find((s) => s.contract_id === contract.contractId),
-      Number(advances.get(contract.contractId) ?? 0),
-    )
-    const shown =
-      status === 'active' ||
-      totals.total > 0 ||
-      advances.has(contract.contractId)
-    return shown ? [{ ...contract, ...totals }] : []
-  })
+  const rows: ContractRow[] = listed.flatMap(
+    ({ status, kind, ...contract }) => {
+      const sum = sums.find((s) => s.contract_id === contract.contractId)
+      const totals = totalsOf(
+        sum,
+        Number(advances.get(contract.contractId) ?? 0),
+      )
+      const shown =
+        status === 'active' ||
+        totals.total > 0 ||
+        advances.has(contract.contractId)
+      return shown
+        ? [
+            {
+              ...contract,
+              isAgency: kind === 'agency',
+              brands: sum?.brands ?? '',
+              ...totals,
+            },
+          ]
+        : []
+    },
+  )
 
   const loose = sums.filter((s) => !s.contract_id && Number(s.total) > 0)
   if (!loose.length) return rows
@@ -109,6 +128,8 @@ export async function financeRows(): Promise<ContractRow[]> {
       const client = brands.find((b) => b.id === s.advertiser_id)
       return {
         contractId: null,
+        isAgency: false,
+        brands: '',
         number: null,
         campaignName: '',
         paymentDate: null,
@@ -136,6 +157,7 @@ export async function contractFinance(id: string) {
       number: contracts.number,
       campaignName: contracts.campaignName,
       paymentDate: contracts.paymentDate,
+      kind: advertisers.kind,
       advertiserName: advertisers.name,
     })
     .from(contracts)
@@ -156,14 +178,17 @@ export async function contractFinance(id: string) {
         booking_id: string | null
         number: number
         campaign_name: string
+        brand: string | null
         payment_due: string | null
       }
     >(sql`
       select c.order_id, case when c.order_id is null then c.booking_id end as booking_id,
-        o.number, o.campaign_name, o.payment_due::text as payment_due, ${money(todayTashkent())}
-      from ${charges} c left join orders o on o.id = c.order_id
+        o.number, o.campaign_name, o.payment_due::text as payment_due, b.name as brand, ${money(todayTashkent())}
+      from ${charges} c
+      left join orders o on o.id = c.order_id
+      left join advertisers b on b.id = o.advertiser_id
       where c.contract_id = ${id}::uuid
-      group by 1, 2, 3, 4, 5
+      group by 1, 2, 3, 4, 5, 6
       order by o.number desc`),
     bookingsQuery(
       and(eq(bookings.contractId, id), isNull(bookings.orderItemId)),
@@ -173,8 +198,10 @@ export async function contractFinance(id: string) {
     listPayments(eq(payments.contractId, id)),
     advancesOf([id]),
   ])
+  const { kind, ...head } = contract
   return {
-    ...contract,
+    ...head,
+    isAgency: kind === 'agency',
     totals: {
       ...addTotals(rows.map((r) => totalsOf(r))),
       advance: Number(advances.get(id) ?? 0),
@@ -186,6 +213,7 @@ export async function contractFinance(id: string) {
               id: r.order_id,
               number: Number(r.number),
               campaignName: r.campaign_name,
+              brand: r.brand ?? '',
               paymentDue: r.payment_due,
               ...totalsOf(r),
             },

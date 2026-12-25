@@ -71,6 +71,7 @@ const NUMBER_TAKEN = { errors: { number: 'Договор с таким номе�
 function refresh() {
   revalidatePath('/advertisers/contracts')
   revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   revalidatePath('/calendar')
   revalidatePath('/orders')
   revalidatePath('/orders/plans')
