@@ -3,6 +3,7 @@
 import {
   startTransition,
   useActionState,
+  useEffect,
   useState,
   type FormEvent,
 } from 'react'
@@ -51,6 +52,14 @@ export function ReportForm({
   )
   useFocusFirstError(formRef, state)
   const errors = state.errors
+
+  // Кнопка, открывшая форму, исчезла — фокус на первое поле.
+  useEffect(() => {
+    formRef.current
+      ?.querySelector<HTMLElement>('button, select, textarea')
+      ?.focus()
+  }, [formRef])
+
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)

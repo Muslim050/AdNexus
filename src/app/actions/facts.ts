@@ -56,7 +56,17 @@ function linkField(fd: FormData): string | false {
 
 /** Скриншот из отчёта клиенту оставляем: снимок не меняется. */
 async function dropScreenshot(file: AttachedFile | null) {
-  if (file && !(await isInReport(file.pathname))) await dropFile(file)
+  if (!file) return
+  try {
+    if (!(await isInReport(file.pathname))) await dropFile(file)
+  } catch (err) {
+    // Факт уже записан: лишний файл в хранилище лучше ошибки в форме.
+    console.error(
+      'Не удалось проверить скриншот, оставляем',
+      file.pathname,
+      err,
+    )
+  }
 }
 
 /**

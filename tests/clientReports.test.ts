@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingFacts, clientReports } from '@/db/schema'
 import { createReport, revokeReport } from '@/app/actions/clientReports'
-import { deleteFact } from '@/app/actions/facts'
+import { deleteFact, saveFact } from '@/app/actions/facts'
 import { cancelOrder } from '@/app/actions/orders'
 import { GET } from '@/app/api/report/[id]/[key]/[file]/route'
 import { MAX_REPORT_ROWS } from '@/lib/clientReport'
@@ -93,6 +93,28 @@ describe('createReport', () => {
     assert.deepEqual([data.publications.length, data.services.length], [2, 1])
   })
 
+  it('заявка в суммы не входит: «Начислено» минус заявки', async () => {
+    const own = await brand()
+    await single(own, (await format()).id, { amount: '300000' })
+    await single(own, (await format()).id, { amount: '7', status: 'sent' })
+    const target = { contractId: own.contract.id }
+    succeeded(await create(form(target, { withMoney: 'on' })))
+    const { data } = (await openHref((await list(own))[0].href))!
+    const { totals } = (await as(manager, () =>
+      contractFinance(own.contract.id),
+    ))!
+    assert.equal(data.money?.total, totals.total - totals.requests)
+    assert.equal(data.money?.left, 300_000)
+  })
+
+  it('без галочки сумм нет ни в снимке, ни в списке', async () => {
+    const { report } = await reported()
+    const { data } = (await openHref(report.href))!
+    assert.doesNotMatch(JSON.stringify(data), /money|amount|500000/)
+    assert.equal(report.withMoney, false)
+    assert.equal((await reported({ withMoney: 'on' })).report.withMoney, true)
+  })
+
   it('отчёт по заказу — только его строки, без чужих броней', async () => {
     const own = await brand()
     await single(own, (await format()).id)
@@ -164,6 +186,26 @@ describe('createReport', () => {
     both.forEach(succeeded)
     succeeded(await create(fd))
     assert.equal((await list(own)).length, 2)
+  })
+
+  it('тот же ключ, но другие поля — не успех: в отчёте прежние', async () => {
+    const own = await brand()
+    await single(own, (await format()).id)
+    const target = {
+      contractId: own.contract.id,
+      requestKey: crypto.randomUUID(),
+    }
+    succeeded(await create(form(target, { withMoney: 'on' })))
+    for (const more of [
+      {},
+      { withMoney: 'on', from: '2020-01-01' },
+      { withMoney: 'on', note: 'новое' },
+      { withMoney: 'on', days: '30' },
+    ]) {
+      const { error } = await changesNothing(() => create(form(target, more)))
+      assert.match(error ?? '', /уже создан/)
+    }
+    succeeded(await create(form(target, { withMoney: 'on' })))
   })
 
   it('двое сразу получают разные версии; у периода счёт свой', async () => {
@@ -283,6 +325,68 @@ describe('снимок и скриншоты', () => {
 
     const n = was!.data.publications.findIndex((p) => p.screenshot)
     assert.equal(await read(report.href, String(n)), path)
+  })
+
+  it('замена скриншота: из отчёта остаётся, прочий удаляется', async () => {
+    const own = await brand()
+    const booking = await single(own, (await format()).id)
+    const first = await shot(booking.id)
+    const replace = async () => {
+      const screenshot = {
+        ...file(),
+        pathname: `facts/${crypto.randomUUID()}.png`,
+      }
+      const fd = formData({
+        bookingId: booking.id,
+        outcome: 'published',
+        date: '2026-03-10',
+        time: '12:00',
+        screenshot: JSON.stringify(screenshot),
+      })
+      succeeded(await as(manager, () => saveFact({}, fd)))
+      return screenshot.pathname
+    }
+    succeeded(await create(form({ contractId: own.contract.id })))
+    const second = await replace()
+    assert.deepEqual(deleted, [], first)
+    await replace()
+    assert.deepEqual(deleted, [second])
+  })
+
+  it('факт удалили, пока отчёт записывали, — отчёта с битым файлом нет', async () => {
+    const own = await brand()
+    const booking = await single(own, (await format()).id)
+    const path = await shot(booking.id)
+    const fd = form({ contractId: own.contract.id })
+    const result = await during(
+      (tx) =>
+        tx.query('select 1 from contracts where id = $1 for update', [
+          own.contract.id,
+        ]),
+      () => create(fd),
+      1,
+      async () => succeeded(await as(manager, () => deleteFact(booking.id))),
+    )
+    assert.match(result.error ?? '', /ещё раз/)
+    assert.deepEqual(deleted, [path])
+    assert.deepEqual(await list(own), [])
+    // Та же форма отправляется снова.
+    succeeded(await create(fd))
+  })
+
+  it('проверка файла упала — факт удалён, файл остался', async () => {
+    const own = await brand()
+    const booking = await single(own, (await format()).id)
+    await shot(booking.id)
+    const rename = (from: string, to: string) =>
+      getDb().execute(sql.raw(`alter table ${from} rename to ${to}`))
+    await rename('client_reports', 'away')
+    try {
+      succeeded(await as(manager, () => deleteFact(booking.id)))
+    } finally {
+      await rename('away', 'client_reports')
+    }
+    assert.deepEqual(deleted, [])
   })
 
   it('чужой номер, путь вместо номера и закрытая ссылка — 404', async () => {

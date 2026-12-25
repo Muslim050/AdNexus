@@ -347,3 +347,8 @@
   size: A4;
   margin: 14mm;
 }
+@media print {
+  body {
+    background: #fff;
+  }
+}

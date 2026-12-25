@@ -33,6 +33,7 @@ export function ReportsBlock({
 }) {
   const [creating, setCreating] = useState(false)
   const createButton = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLUListElement>(null)
   /** Верхний отчёт до создания; null — новый отчёт не ждём. */
   const before = useRef<string | null>(null)
@@ -57,7 +58,11 @@ export function ReportsBlock({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-bold text-ink">
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="font-display text-lg font-bold text-ink outline-none"
+        >
           Отчёты клиенту: {reports.length}
         </h2>
         {canEdit && !creating && (
@@ -78,7 +83,9 @@ export function ReportsBlock({
           onCancel={cancel}
           onDone={() => {
             before.current = newest
-            setCreating(false)
+            flushSync(() => setCreating(false))
+            // Дальше его заберёт новая строка, когда придёт список.
+            heading.current?.focus()
           }}
         />
       )}
@@ -96,7 +103,9 @@ export function ReportsBlock({
               key={r.id}
               report={r}
               canEdit={canEdit}
-              onRevoked={() => createButton.current?.focus()}
+              onRevoked={() =>
+                (createButton.current ?? heading.current)?.focus()
+              }
             />
           ))}
         </ul>

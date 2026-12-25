@@ -1,17 +1,23 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   REPORT_REQUEST_INDEX,
   advertisers,
+  bookingFacts,
   clientReports,
   contracts,
   orders,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { MAX_REPORT_ROWS, REPORT_DAYS, buildReport } from '@/lib/clientReport'
+import {
+  MAX_REPORT_ROWS,
+  REPORT_DAYS,
+  buildReport,
+  type ReportData,
+} from '@/lib/clientReport'
 import { reportSource } from '@/lib/data/clientReports'
 import { lockContract } from '@/lib/data/payments'
 import {
@@ -31,15 +37,62 @@ function refresh() {
   revalidatePath('/orders/finance/[contractId]', 'page')
 }
 
+const DAY = 86_400_000
+
 const CREATED: FormState = { ok: true, message: 'Отчёт создан' }
 
-/** Отчёт с этим ключом формы уже есть: ответ потерялся, а запись дошла. */
-async function repeated(requestKey: string) {
+interface Asked {
+  requestKey: string
+  scope: string
+  note: string
+  days: number
+  withMoney: boolean
+}
+
+/**
+ * Отчёт с этим ключом формы уже есть: ответ потерялся, а запись дошла. Если с
+ * тех пор поля поменяли, успехом это не назвать: в отчёте прежние.
+ */
+async function repeated(asked: Asked): Promise<FormState | null> {
   const [found] = await getDb()
-    .select({ id: clientReports.id })
+    .select({
+      scope: clientReports.scope,
+      data: clientReports.data,
+      expiresAt: clientReports.expiresAt,
+    })
     .from(clientReports)
-    .where(eq(clientReports.requestKey, requestKey))
-  return !!found
+    .where(eq(clientReports.requestKey, asked.requestKey))
+  if (!found) return null
+  refresh()
+  const { data } = found
+  const days = Math.round(
+    (found.expiresAt.getTime() - Date.parse(data.takenAt)) / DAY,
+  )
+  const same =
+    found.scope === asked.scope &&
+    data.note === asked.note &&
+    !!data.money === asked.withMoney &&
+    days === asked.days
+  return same
+    ? CREATED
+    : {
+        error:
+          'Отчёт уже создан с прежними полями, он в списке. Чтобы сделать другой, закройте форму и откройте заново',
+      }
+}
+
+/**
+ * Все скриншоты снимка ещё стоят в фактах. Пока отчёт записывали, факт могли
+ * поправить: его действие отчёта не увидело и файл удалило.
+ */
+async function shotsInPlace(data: ReportData) {
+  const paths = data.publications.flatMap((p) => p.screenshot?.pathname ?? [])
+  if (!paths.length) return true
+  const [{ n }] = await getDb()
+    .select({ n: sql<number>`count(*)::int` })
+    .from(bookingFacts)
+    .where(inArray(sql`${bookingFacts.screenshot}->>'pathname'`, paths))
+  return n >= new Set(paths).size
 }
 
 /** Снимок данных для клиента: по заказу или по договору за период. */
@@ -52,11 +105,6 @@ export async function createReport(
   if (!isUuid(requestKey)) {
     return { error: 'Форма устарела — закройте её и откройте заново' }
   }
-  if (await repeated(requestKey)) {
-    refresh()
-    return CREATED
-  }
-
   const orderId = text(fd, 'orderId', 36)
   const contractId = text(fd, 'contractId', 36)
   // У заказа период не спрашивают: в отчёте он весь.
@@ -73,8 +121,18 @@ export async function createReport(
   if (!REPORT_DAYS.some((d) => d === days)) errors.days = 'Выберите срок'
   if (Object.keys(errors).length) return { errors }
 
-  const db = getDb()
   if (!isUuid(orderId || contractId)) return { error: TARGET_GONE }
+  const asked: Asked = {
+    requestKey,
+    scope: `${orderId ? `order:${orderId}` : `contract:${contractId}`}:${from}:${to}`,
+    note: text(fd, 'note', 1000),
+    days,
+    withMoney: fd.get('withMoney') === 'on',
+  }
+  const before = await repeated(asked)
+  if (before) return before
+
+  const db = getDb()
   const [target] = orderId
     ? await db
         .select({
@@ -110,8 +168,8 @@ export async function createReport(
       campaign: target.campaign,
       from: from || null,
       to: to || null,
-      note: text(fd, 'note', 1000),
-      withMoney: fd.get('withMoney') === 'on',
+      note: asked.note,
+      withMoney: asked.withMoney,
     },
     await reportSource(
       orderId ? { orderId } : { contractId: target.contractId },
@@ -134,25 +192,34 @@ export async function createReport(
     }
   }
 
-  const scope = `${orderId ? `order:${orderId}` : `contract:${target.contractId}`}:${from}:${to}`
+  const id = crypto.randomUUID()
   try {
     // Договор держим, чтобы двое сразу не получили одну версию.
     await db.batch([
       lockContract(target.contractId),
       db.insert(clientReports).values({
+        id,
         contractId: target.contractId,
         orderId: orderId || null,
-        scope,
-        version: sql`(select coalesce(max(r.version), 0) + 1 from client_reports r where r.scope = ${scope})`,
+        scope: asked.scope,
+        version: sql`(select coalesce(max(r.version), 0) + 1 from client_reports r where r.scope = ${asked.scope})`,
         data,
         requestKey,
-        expiresAt: new Date(now.getTime() + days * 86_400_000),
+        expiresAt: new Date(now.getTime() + days * DAY),
         createdBy: user.name,
       }),
     ])
   } catch (err) {
     if (isForeignKeyViolation(err)) return { error: TARGET_GONE }
     if (!isUniqueViolation(err, REPORT_REQUEST_INDEX)) throw err
+    const twin = await repeated(asked)
+    if (twin) return twin
+    throw err
+  }
+  if (!(await shotsInPlace(data))) {
+    // Ссылку на него ещё никто не видел.
+    await db.delete(clientReports).where(eq(clientReports.id, id))
+    return { error: 'Пока создавали отчёт, факт изменили. Создайте ещё раз' }
   }
   refresh()
   return CREATED

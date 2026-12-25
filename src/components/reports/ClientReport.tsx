@@ -227,9 +227,8 @@ function Publication({
             rel="noopener noreferrer"
             className="shrink-0 self-start focus-ring"
           >
-            {/* Файл отдаёт наш адрес с ключом: оптимизатор картинок его не
-                прочтёт. Загружаем сразу, иначе в PDF останутся пустые места. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {/* Загружаем сразу, иначе в PDF останутся пустые места. */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- файл отдаёт адрес с ключом, оптимизатор картинок его не прочтёт */}
             <img
               src={shot}
               alt={`Скриншот публикации «${p.name}» от ${formatDay(p.date)}`}
@@ -278,7 +277,9 @@ const Section = ({
     <h2 className="mb-3 break-after-avoid font-display text-lg font-bold text-ink">
       {title}
     </h2>
-    <ul className="divide-y divide-line border border-line bg-surface">
+    {/* В печати рамка у каждой строки: общая осталась бы пустой, когда карточка
+        уходит на следующую страницу. */}
+    <ul className="divide-y divide-line border border-line bg-surface print:space-y-3 print:divide-y-0 print:border-0 print:[&>li]:border print:[&>li]:border-line">
       {children}
     </ul>
   </section>

@@ -94,7 +94,13 @@ export async function reportsOf(target: ReportTarget) {
     .select({
       id: clientReports.id,
       version: clientReports.version,
-      data: clientReports.data,
+      // Весь снимок не тянем: в нём сотни строк.
+      contract: sql<string>`${clientReports.data}->>'contract'`,
+      order: sql<number | null>`(${clientReports.data}->>'order')::int`,
+      from: sql<string | null>`${clientReports.data}->>'from'`,
+      to: sql<string | null>`${clientReports.data}->>'to'`,
+      final: sql<boolean>`(${clientReports.data}->>'final')::boolean`,
+      withMoney: sql<boolean>`${clientReports.data} ? 'money'`,
       createdBy: clientReports.createdBy,
       createdAt: clientReports.createdAt,
       expiresAt: clientReports.expiresAt,
@@ -105,14 +111,14 @@ export async function reportsOf(target: ReportTarget) {
     .where(where)
     .orderBy(desc(clientReports.createdAt), desc(clientReports.id))
   const now = new Date()
-  return rows.map(({ data, ...r }) => ({
+  return rows.map((r) => ({
     id: r.id,
     version: r.version,
     href: reportHref(r.id),
-    subject: reportSubject(data),
-    period: data.from || data.to ? formatPeriod(data.from, data.to) : '',
-    final: data.final,
-    withMoney: !!data.money,
+    subject: reportSubject(r),
+    period: r.from || r.to ? formatPeriod(r.from, r.to) : '',
+    final: r.final,
+    withMoney: r.withMoney,
     state: reportState(r, now),
     createdBy: r.createdBy,
     createdAt: r.createdAt.toISOString(),
