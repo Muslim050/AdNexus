@@ -89,7 +89,7 @@ describe('listPlans', () => {
     const [{ summary }] = (await list(mine.user)).rows
     assert.deepEqual(
       [summary.state, summary.total, summary.paid, summary.left],
-      ['completed', 700_000, 100, 499_900],
+      ['completed', 700_000, 100, 699_900],
     )
   })
 })

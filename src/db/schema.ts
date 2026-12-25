@@ -422,7 +422,7 @@ export const bookings = pgTable(
     managerId: uuid('manager_id').references(() => users.id),
     /** Воронка брони: Отправлен → Получен → Рассматривается → Активен → Выполнен. */
     status: text('status').$type<BookingStatus>().notNull().default('sent'),
-    /** Сумма публикации, сум. Оплачено — сумма поступлений в booking_payments. */
+    /** Сумма публикации, сум. Оплачено — сумма зачётов в payment_allocations. */
     amount: numeric('amount', { precision: 16, scale: 2 })
       .notNull()
       .default('0'),
@@ -457,9 +457,77 @@ export const bookings = pgTable(
   ],
 )
 
+export const PAYMENT_REQUEST_INDEX = 'payments_request_key_unique'
+
 /**
- * Поступление по брони — история выплат, как в Setanta. Порядок: по дате
- * оплаты, затем по seq (внесённые в одну минуту не перемешиваются).
+ * Поступление по договору. Куда ушли деньги — в зачётах, незачтённое — аванс.
+ * Порядок: по дате оплаты, затем по seq (внесённые в одну минуту не
+ * перемешиваются).
+ */
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id),
+    amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+    /** Дату и время оплаты задаёт сотрудник — можно задним числом. */
+    paidAt: timestamp('paid_at', { withTimezone: true }).notNull(),
+    seq: bigint('seq', { mode: 'number' })
+      .notNull()
+      .generatedAlwaysAsIdentity(),
+    comment: text('comment').notNull().default(''),
+    /** Ключ открытой формы: повтор отправки второе поступление не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex(PAYMENT_REQUEST_INDEX).on(t.requestKey),
+    index('payments_contract_idx').on(t.contractId, t.paidAt),
+    check('payments_amount_check', sql`${t.amount} > 0`),
+  ],
+)
+
+/**
+ * Зачёт: сколько из поступления ушло в публикацию или в позицию заказа без
+ * публикаций (услугу). Снимают публикацию или позицию — уходит и зачёт, а
+ * деньги остаются в поступлении.
+ */
+export const paymentAllocations = pgTable(
+  'payment_allocations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => payments.id, { onDelete: 'cascade' }),
+    /** Заполнено ровно одно: публикация или позиция. */
+    bookingId: uuid('booking_id').references(() => bookings.id, {
+      onDelete: 'cascade',
+    }),
+    orderItemId: uuid('order_item_id').references(() => orderItems.id, {
+      onDelete: 'cascade',
+    }),
+    amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('payment_allocations_payment_idx').on(t.paymentId),
+    index('payment_allocations_booking_idx').on(t.bookingId),
+    index('payment_allocations_item_idx').on(t.orderItemId),
+    check('payment_allocations_amount_check', sql`${t.amount} > 0`),
+    check(
+      'payment_allocations_target_check',
+      sql`num_nonnulls(${t.bookingId}, ${t.orderItemId}) = 1`,
+    ),
+  ],
+)
+
+/**
+ * Прежние выплаты по броням — копия до переноса в payments. Код её не читает и
+ * не пишет; удалим, когда сверим перенос.
  */
 export const bookingPayments = pgTable(
   'booking_payments',

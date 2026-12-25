@@ -10,7 +10,7 @@ const pub = (
   over: { itemId?: string; amount?: string; paid?: string } = {},
 ) => ({ itemId: 'a', amount: '100.00', paid: '0', ...over, date, outcome })
 const service = (dueDate: string, done = false) => ({ dueDate, done })
-const items = [{ id: 'a', amount: '200.00' }]
+const items = [{ id: 'a', amount: '200.00', paid: '0' }]
 const summary = (
   publications: ReturnType<typeof pub>[],
   services: ReturnType<typeof service>[] = [],
@@ -91,8 +91,8 @@ describe('деньги заказа', () => {
     const s = orderSummary(
       {
         items: [
-          { id: 'a', amount: '200.10' },
-          { id: 'video', amount: '50.20' },
+          { id: 'a', amount: '200.10', paid: '0' },
+          { id: 'video', amount: '50.20', paid: '20.10' },
         ],
         publications: [
           pub('2027-01-12', null, { amount: '100.05', paid: '150.05' }),
@@ -104,8 +104,8 @@ describe('деньги заказа', () => {
     )
     assert.equal(s.total, 250.3)
     assert.equal(s.servicesAmount, 50.2)
-    assert.equal(s.paid, 150.1)
-    assert.equal(s.left, 100)
+    assert.equal(s.paid, 170.2)
+    assert.equal(s.left, 130.1)
   })
 })
 

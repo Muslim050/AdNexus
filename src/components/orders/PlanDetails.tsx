@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, useTransition } from 'react'
+import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -19,6 +20,7 @@ import {
   removeOrderItem,
   setServiceDone,
 } from '@/app/actions/orders'
+import { addOrderPayment } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
 import {
   BookingFields,
@@ -30,6 +32,9 @@ import {
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
+import { PaymentForm } from '@/components/payments/PaymentForm'
+import { PaymentParts } from '@/components/payments/PaymentParts'
+import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Block, Item } from '@/components/ui/DetailBlock'
@@ -82,6 +87,8 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
   /** Что снимают: позицию, а без неё — весь заказ. */
   const [removing, setRemoving] = useState<{ item?: PlanItem } | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  /** За что вносят оплату: за услугу, а без неё — за весь заказ. */
+  const [paying, setPaying] = useState<{ item?: PlanItem } | null>(null)
 
   return (
     <>
@@ -97,7 +104,7 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
         subtitle={`${plan.advertiserName} · ${plan.campaignName}`}
       >
         <OrderBadge summary={s} />
-        {editing && !isBlocked(slots) && (
+        {editing && !items.some(isBlocked) && (
           <Button variant="danger" size="sm" onClick={() => setRemoving({})}>
             <Trash2 size={15} />
             Отменить заказ
@@ -152,16 +159,9 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
             icon={Wallet}
             label="Оплачено"
             value={formatSum(s.paid)}
-            note={`остаток по публикациям ${formatSum(s.left)}`}
+            note={`остаток ${formatSum(s.left)}`}
           />
         </div>
-        {s.servicesAmount > 0 && (
-          <p className="border-l-2 border-info bg-info/8 px-3 py-2 text-sm text-ink-soft">
-            Услуги на {formatSum(s.servicesAmount)} входят в сумму заказа, но
-            поступления по ним пока не вносятся: «Оплачено» и остаток считаются
-            только по публикациям.
-          </p>
-        )}
 
         <Block title="Заказ">
           <Item label="Рекламодатель" value={plan.advertiserName} />
@@ -216,10 +216,18 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
                 canManage={!!editing}
                 onOpen={setOpenedId}
                 onRemove={() => setRemoving({ item })}
+                onPay={() => setPaying({ item })}
               />
             ))}
           </ul>
         </section>
+
+        <OrderPayments
+          plan={plan}
+          canEdit={!!editing}
+          paying={paying}
+          onPaying={setPaying}
+        />
       </div>
 
       <RemoveDialog
@@ -270,9 +278,99 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
   )
 }
 
-/** С публикациями пропали бы выплаты и стыковка — такие не снимают. */
-const isBlocked = (slots: CalendarSlot[]) =>
+/** С позицией пропали бы выплаты и стыковка — такие не снимают. */
+const isBlocked = ({ slots, paid }: PlanItem) =>
+  Number(paid) > 0 ||
   slots.some((slot) => slot.payments.length > 0 || slot.fact)
+
+/** Поступления заказа: деньги идут с ранних публикаций и услуг. */
+function OrderPayments({
+  plan,
+  canEdit,
+  paying,
+  onPaying,
+}: {
+  plan: OrderPlan
+  canEdit: boolean
+  paying: { item?: PlanItem } | null
+  onPaying: (target: { item?: PlanItem } | null) => void
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const { payments, summary } = plan
+
+  const close = () => {
+    flushSync(() => onPaying(null))
+    // Оплатили всё — кнопки больше нет.
+    ;(addButton.current ?? heading.current)?.focus()
+  }
+
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="font-display text-lg font-bold text-ink outline-none"
+        >
+          Поступления: {payments.length}
+        </h2>
+        {canEdit && !paying && summary.left > 0 && (
+          <Button
+            ref={addButton}
+            size="sm"
+            variant="secondary"
+            onClick={() => onPaying({})}
+          >
+            <Wallet size={15} />
+            Внести оплату
+          </Button>
+        )}
+      </div>
+      {canEdit && paying && (
+        <PaymentForm
+          key={paying.item?.id ?? 'order'}
+          action={addOrderPayment}
+          target={{
+            orderId: plan.id,
+            ...(paying.item && { itemId: paying.item.id }),
+          }}
+          title={
+            paying.item
+              ? `Оплата за «${paying.item.name}»: осталось ${formatSum(itemLeft(paying.item))}`
+              : `Оплата заказа № ${plan.number}: осталось ${formatSum(summary.left)}`
+          }
+          onDone={close}
+        />
+      )}
+      {payments.length === 0 ? (
+        <p className="bg-hatch px-4 py-5 text-center text-sm text-ink-muted">
+          Поступлений пока нет
+        </p>
+      ) : (
+        <ol className="divide-y divide-line border border-line bg-surface">
+          {payments.map((p, i) => (
+            <PaymentRow
+              key={p.id}
+              index={i + 1}
+              paymentId={p.id}
+              amount={p.amount}
+              payment={p}
+              canDelete={canEdit}
+              onDeleted={() => heading.current?.focus()}
+            >
+              <PaymentParts parts={p.parts} />
+            </PaymentRow>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+/** Сколько осталось заплатить за позицию без публикаций. */
+const itemLeft = (item: PlanItem) =>
+  item.slots.length ? 0 : Math.max(0, Number(item.amount) - Number(item.paid))
 
 function Position({
   item,
@@ -280,12 +378,14 @@ function Position({
   canManage,
   onOpen,
   onRemove,
+  onPay,
 }: {
   item: PlanItem
   today: string
   canManage: boolean
   onOpen: (id: string) => void
   onRemove: () => void
+  onPay: () => void
 }) {
   return (
     <li className="border border-line bg-surface">
@@ -309,9 +409,25 @@ function Position({
         </div>
         <p className="font-display text-[17px] font-bold text-ink tnum">
           {formatSum(item.amount)}
+          {item.slots.length === 0 && (
+            <span className="block text-xs font-normal text-ink-muted">
+              оплачено {formatSum(item.paid)}
+            </span>
+          )}
         </p>
+        {canManage && itemLeft(item) > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Внести оплату за «${item.name}»`}
+            onClick={onPay}
+          >
+            <Wallet size={15} />
+            Оплата
+          </Button>
+        )}
         {canManage &&
-          (isBlocked(item.slots) ? (
+          (isBlocked(item) ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
               Есть поступления или факт — снять позицию нельзя
             </p>

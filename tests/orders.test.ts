@@ -78,7 +78,7 @@ const create = (fd: FormData) => as(manager, () => createOrder({}, fd))
 const markDone = (id: string, done = true) =>
   as(manager, () => setServiceDone(id, done))
 
-const HAS_MONEY = /есть поступления или факт выхода/
+const HAS_MONEY = /Есть поступления или факт выхода/
 const CHANGED = /Состав заказа изменился/
 const DONE = /Уже выполнены услуги/
 

@@ -17,13 +17,14 @@ import {
   bookingEvents,
   bookingFacts,
   bookingMaterials,
-  bookingPayments,
   bookings,
   contracts,
   orderItems,
   orders,
   placementFormats,
   users,
+  paymentAllocations,
+  payments,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { EDITORS, ROLES, STAFF } from '@/lib/roles'
@@ -98,19 +99,26 @@ type BookingRow = Awaited<ReturnType<typeof bookingsQuery>>[number]
 async function loadDetails(ids: string[]) {
   if (!ids.length) return { payments: [], materials: [], events: [] }
   const db = getDb()
-  const [payments, materials, events] = await Promise.all([
+  const [paid, materials, events] = await Promise.all([
     db
       .select({
-        id: bookingPayments.id,
-        bookingId: bookingPayments.bookingId,
-        amount: bookingPayments.amount,
-        paidAt: bookingPayments.paidAt,
-        comment: bookingPayments.comment,
-        createdBy: bookingPayments.createdBy,
+        id: paymentAllocations.id,
+        paymentId: payments.id,
+        bookingId: paymentAllocations.bookingId,
+        amount: paymentAllocations.amount,
+        total: payments.amount,
+        paidAt: payments.paidAt,
+        comment: payments.comment,
+        createdBy: payments.createdBy,
       })
-      .from(bookingPayments)
-      .where(inArray(bookingPayments.bookingId, ids))
-      .orderBy(asc(bookingPayments.paidAt), asc(bookingPayments.seq)),
+      .from(paymentAllocations)
+      .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+      .where(inArray(paymentAllocations.bookingId, ids))
+      .orderBy(
+        asc(payments.paidAt),
+        asc(payments.seq),
+        asc(paymentAllocations.id),
+      ),
     db
       .select()
       .from(bookingMaterials)
@@ -122,7 +130,7 @@ async function loadDetails(ids: string[]) {
       .where(inArray(bookingEvents.bookingId, ids))
       .orderBy(desc(bookingEvents.createdAt)),
   ])
-  return { payments, materials, events }
+  return { payments: paid, materials, events }
 }
 
 /**
@@ -141,7 +149,9 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
       .filter((p) => p.bookingId === r.id)
       .map((p) => ({
         id: p.id,
+        paymentId: p.paymentId,
         amount: p.amount,
+        total: p.total,
         paidAt: p.paidAt.toISOString(),
         comment: p.comment,
         createdBy: p.createdBy,

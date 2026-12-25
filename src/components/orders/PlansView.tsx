@@ -298,7 +298,7 @@ function Money({ summary: s }: { summary: OrderSummary }) {
       </span>
       {s.servicesAmount > 0 && (
         <span className="block text-xs text-ink-muted">
-          из них услуги {formatSum(s.servicesAmount)} — оплату пока не вносят
+          из них услуги {formatSum(s.servicesAmount)}
         </span>
       )}
       <span className="block whitespace-nowrap text-xs text-ink-muted">

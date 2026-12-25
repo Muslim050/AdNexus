@@ -50,9 +50,14 @@ export interface CalendarSlot {
   inPackage: boolean
 }
 
+/** Зачёт поступления на эту публикацию. */
 export interface BookingPayment {
   id: string
+  paymentId: string
+  /** Сколько из поступления ушло на публикацию. */
   amount: string
+  /** Всё поступление: остальное — на другие строки. */
+  total: string
   /** ISO-время оплаты. */
   paidAt: string
   comment: string

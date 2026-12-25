@@ -9,8 +9,8 @@ import {
   bookingEvents,
   bookingFacts,
   bookingMaterials,
-  bookingPayments,
   bookings,
+  paymentAllocations,
   placementFormats,
   type BookingEventKind,
 } from '@/db/schema'
@@ -19,6 +19,7 @@ import { dropFile } from '@/lib/blob'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { checkParties } from '@/lib/data/parties'
+import { lockContract, paidSql } from '@/lib/data/payments'
 import {
   BOOKING_GONE,
   isBookingStatus,
@@ -30,7 +31,6 @@ import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
   formatSum,
-  isForeignKeyViolation,
   isUniqueViolation,
   numberField,
   text,
@@ -456,6 +456,47 @@ export async function createBooking(
   return booked
 }
 
+/**
+ * Оплаченное держит условия брони: договор прежний, сумма не ниже оплаченной.
+ * Переплату, которая уже есть, правка других полей не задевает.
+ */
+const keepsPaid = (values: BookingValues, keepAmount: boolean) =>
+  and(
+    sql`(${bookings.contractId} is not distinct from ${values.contractId}::uuid or ${paidSql} = 0)`,
+    keepAmount
+      ? undefined
+      : sql`${values.amount}::numeric >= least(${bookings.amount}, ${paidSql})`,
+  )
+
+/** Ошибки у полей, которые не дала изменить оплата; null — дело не в ней. */
+async function paidRefusal(
+  id: string,
+  values: BookingValues,
+  keepAmount: boolean,
+) {
+  const [row] = await getDb()
+    .select({
+      contractId: bookings.contractId,
+      amount: bookings.amount,
+      paid: paidSql,
+    })
+    .from(bookings)
+    .where(eq(bookings.id, id))
+  const paid = Number(row?.paid ?? 0)
+  if (!row || paid === 0) return null
+  const errors: Record<string, string> = {}
+  if (row.contractId !== values.contractId) {
+    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется`
+  }
+  if (
+    !keepAmount &&
+    Number(values.amount) < Math.min(Number(row.amount), paid)
+  ) {
+    errors.amount = `Уже оплачено ${formatSum(paid)} — сумма не может быть меньше`
+  }
+  return Object.keys(errors).length ? errors : null
+}
+
 /** Правка брони. Сдвиг даты или времени попадает в историю переносов. */
 export async function updateBooking(
   _prev: FormState,
@@ -495,8 +536,10 @@ export async function updateBooking(
   const db = getDb()
   try {
     // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
-    const [, updated] = await db.batch([
+    const [, , updated] = await db.batch([
       lockFormat(values.formatId, 'share'),
+      // Оплату, которую вносят прямо сейчас, условия ниже увидят.
+      lockBooking(id),
       db
         .update(bookings)
         // Менеджера, статус и сумму, которые задала площадка, рекламодатель
@@ -524,6 +567,7 @@ export async function updateBooking(
               existing.advertiserId !== values.advertiserId
               ? isNull(bookings.file)
               : undefined,
+            existing.orderItemId ? undefined : keepsPaid(values, keepAmount),
             // Принятую бронь рекламодатель не правит, даже если её приняли,
             // пока он сохранял.
             // Сумму оставляем или пересчитываем по прежним формату, договору,
@@ -577,6 +621,14 @@ export async function updateBooking(
     ])
     if (!updated.length) {
       refresh()
+      const paid = existing.orderItemId
+        ? null
+        : await paidRefusal(id, values, keepAmount)
+      if (paid) {
+        return user.role === 'advertiser'
+          ? { error: 'По заявке уже есть оплата — изменить её может менеджер' }
+          : { errors: paid }
+      }
       return {
         error:
           'Бронь успели принять, изменить или снять. Закройте форму и проверьте карточку',
@@ -647,7 +699,10 @@ export async function deleteBooking(id: string): Promise<FormState> {
   // лягут раньше и попадут в условия удаления — или позже и уже не найдут
   // брони.
   const db = getDb()
-  const [, removed] = await db.batch([
+  const [, , removed] = await db.batch([
+    lockContract(
+      sql`(select b.contract_id from ${bookings} b where b.id = ${id}::uuid)`,
+    ),
     lockBooking(id),
     db
       .delete(bookings)
@@ -662,7 +717,7 @@ export async function deleteBooking(id: string): Promise<FormState> {
                 eq(bookings.advertiserId, user.advertiserId ?? ''),
               )
             : undefined,
-          sql`not exists (select 1 from ${bookingPayments} p where p.booking_id = ${bookings.id})`,
+          sql`not exists (select 1 from ${paymentAllocations} a where a.booking_id = ${bookings.id})`,
           sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
         ),
       )
@@ -692,66 +747,4 @@ export async function deleteBooking(id: string): Promise<FormState> {
     ok: true,
     message: user.role === 'advertiser' ? 'Заявка отменена' : 'Бронь снята',
   }
-}
-
-/** Поступление по брони — в историю выплат. Только admin. */
-export async function addBookingPayment(
-  _prev: FormState,
-  fd: FormData,
-): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const bookingId = text(fd, 'bookingId', 36)
-  const amount = numberField(fd, 'amount')
-  const date = dateField(fd, 'date')
-  const time = text(fd, 'time', 5)
-  const comment = text(fd, 'comment', 500)
-
-  const errors: Record<string, string> = {}
-  if (amount === false || amount <= 0) errors.amount = 'Сумма больше нуля'
-  if (!date) errors.date = 'Укажите дату'
-  if (!TIME.test(time)) errors.time = 'Укажите время'
-  if (Object.keys(errors).length || amount === false || !date) {
-    return { errors }
-  }
-
-  const [booking] = await getDb()
-    .select({ id: bookings.id })
-    .from(bookings)
-    .where(eq(bookings.id, bookingId))
-    .limit(1)
-  if (!booking) return { error: BOOKING_GONE }
-
-  try {
-    await getDb()
-      .insert(bookingPayments)
-      .values({
-        bookingId,
-        amount: amount.toFixed(2),
-        // Дата и время — по Ташкенту.
-        paidAt: new Date(`${date}T${time}:00+05:00`),
-        comment,
-        createdBy: user.name,
-      })
-  } catch (err) {
-    // Бронь сняли после проверки выше: поступление не записано.
-    if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
-    throw err
-  }
-  refresh()
-  return {
-    ok: true,
-    message: `Поступление ${amount.toLocaleString('ru-RU')} сум внесено`,
-  }
-}
-
-/** Удалить ошибочное поступление. Только admin. */
-export async function deleteBookingPayment(id: string): Promise<FormState> {
-  await requireRole(EDITORS)
-  const removed = await getDb()
-    .delete(bookingPayments)
-    .where(eq(bookingPayments.id, id))
-    .returning({ id: bookingPayments.id })
-  if (!removed.length) return { error: 'Поступление уже удалено' }
-  refresh()
-  return { ok: true, message: 'Поступление удалено' }
 }

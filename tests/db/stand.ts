@@ -7,7 +7,6 @@ import { getDb } from '@/db'
 import {
   advertisers,
   bookingFacts,
-  bookingPayments,
   bookings,
   contracts,
   orderItems,
@@ -15,6 +14,8 @@ import {
   orders,
   packageItems,
   packages,
+  paymentAllocations,
+  payments,
   placementFormats,
   prices,
   users,
@@ -39,7 +40,11 @@ import { startServer } from './server'
  * `prepare` — общие для файла данные. Отдельным `before` их не создать: хуки
  * верхнего уровня node:test запускает, не дожидаясь друг друга.
  */
-export function setupStand(prepare: () => Promise<void>) {
+export function setupStand(
+  prepare: () => Promise<void>,
+  /** Папка миграций — для проверки самих миграций. */
+  migrationsFolder = 'drizzle',
+) {
   let server: ReturnType<typeof startServer> | undefined
 
   before(async () => {
@@ -56,7 +61,7 @@ export function setupStand(prepare: () => Promise<void>) {
         await sleep(50)
       }
     }
-    await migrate(getDb(), { migrationsFolder: 'drizzle' })
+    await migrate(getDb(), { migrationsFolder })
     await prepare()
   })
 
@@ -263,12 +268,36 @@ export const file = (): AttachedFile => ({
 })
 
 export async function pay(bookingId: string) {
-  await getDb().insert(bookingPayments).values({
-    bookingId,
-    amount: '100',
-    paidAt: new Date(),
-    createdBy: 'касса',
-  })
+  const { contractId } = await bookingRow(bookingId)
+  await credit(contractId!, { bookingId })
+}
+
+/** То же, но за позицию без публикаций. */
+export const payItem = (plan: { order: { contractId: string } }, id: string) =>
+  credit(plan.order.contractId, { orderItemId: id })
+
+async function credit(
+  contractId: string,
+  target: { bookingId: string } | { orderItemId: string },
+) {
+  const [payment] = await getDb()
+    .insert(payments)
+    .values({
+      contractId,
+      amount: '100',
+      paidAt: new Date(),
+      requestKey: crypto.randomUUID(),
+      createdBy: 'касса',
+    })
+    .returning()
+  await getDb()
+    .insert(paymentAllocations)
+    .values({
+      ...target,
+      paymentId: payment.id,
+      amount: '100',
+      createdBy: 'касса',
+    })
 }
 
 export async function publish(bookingId: string) {
@@ -280,8 +309,13 @@ export async function publish(bookingId: string) {
 /** То же самое, но внутри чужой открытой транзакции. */
 export const payIn = (tx: Client, bookingId: string) =>
   tx.query(
-    `insert into booking_payments (booking_id, amount, paid_at, created_by)
-     values ($1, 100, now(), 'касса')`,
+    `with p as (
+       insert into payments (contract_id, amount, paid_at, request_key, created_by)
+       select contract_id, 100, now(), gen_random_uuid(), 'касса'
+       from bookings where id = $1 returning id
+     )
+     insert into payment_allocations (payment_id, booking_id, amount, created_by)
+     select id, $1::uuid, 100, 'касса' from p`,
     [bookingId],
   )
 export const publishIn = (tx: Client, bookingId: string) =>

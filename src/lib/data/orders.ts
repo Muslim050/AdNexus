@@ -17,6 +17,7 @@ import { requireRole } from '@/lib/auth'
 import { BOOKING_STATUSES, type BookingStatus } from '@/lib/bookings'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
+import { paidSql } from './payments'
 import { ROLES } from '@/lib/roles'
 
 /** Фильтр списка: статус, «Предстоящие» (с сегодняшнего дня) или «Все». */
@@ -32,9 +33,6 @@ export interface OrdersQuery {
 }
 
 export const ORDERS_PAGE_SIZE = 20
-
-/** Оплачено по брони — сумма поступлений. */
-export const paidSql = sql<string>`coalesce((select sum(p.amount) from booking_payments p where p.booking_id = ${bookings.id}), 0)`
 
 /**
  * Список публикаций для «Заказов и медиапланов»: страница, счётчики по

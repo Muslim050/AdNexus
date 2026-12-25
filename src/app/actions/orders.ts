@@ -19,11 +19,11 @@ import {
   bookingEvents,
   bookingFacts,
   bookingMaterials,
-  bookingPayments,
   bookings,
   orderItems,
   orderServices,
   orders,
+  paymentAllocations,
   placementFormats,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
@@ -32,6 +32,7 @@ import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { checkParties } from '@/lib/data/parties'
+import { lockContract, lockOrder } from '@/lib/data/payments'
 import { formatDay } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
@@ -608,14 +609,6 @@ async function placeItem(
   }
 }
 
-/** Держит заказ до конца транзакции: его позиции меняют по очереди. */
-const lockOrder = (id: string) =>
-  getDb()
-    .select({ id: orders.id })
-    .from(orders)
-    .where(eq(orders.id, id))
-    .for('update')
-
 /** Что видел сотрудник, когда подтверждал: id позиций и выполненных услуг. */
 interface Seen {
   items: string[]
@@ -686,18 +679,28 @@ async function removeItems(
     })
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId))
+  const unpaid = sql`not exists (select 1 from ${paymentAllocations} a left join ${bookings} b on b.id = a.booking_id where a.order_item_id in (${scope}) or b.order_item_id in (${scope}))`
   const asSeen = and(notExists(unseenDone), sql`(${sameItems})`)
 
   // Сначала запираем строки: выплата, факт, материал и отметка услуги, которые
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
   // не найдут брони. Условие общее на все позиции: снимаем всё или ничего.
-  const [, , , materials, removed, items, [cancelled]] = await db.batch([
+  const [, , , , , materials, removed, items, [cancelled]] = await db.batch([
+    lockContract(
+      sql`(select o.contract_id from ${orders} o where o.id = ${orderId}::uuid)`,
+    ),
     lockOrder(orderId),
     db
       .select({ id: bookings.id })
       .from(bookings)
       .where(theirs)
       .orderBy(asc(bookings.id))
+      .for('update'),
+    db
+      .select({ id: orderItems.id })
+      .from(orderItems)
+      .where(inArray(orderItems.id, scope))
+      .orderBy(asc(orderItems.id))
       .for('update'),
     db
       .select({ id: orderServices.id })
@@ -715,7 +718,7 @@ async function removeItems(
       .where(
         and(
           theirs,
-          sql`not exists (select 1 from ${bookingPayments} p join ${bookings} b on b.id = p.booking_id where b.order_item_id in (${scope}))`,
+          unpaid,
           sql`not exists (select 1 from ${bookingFacts} f join ${bookings} b on b.id = f.booking_id where b.order_item_id in (${scope}))`,
           asSeen,
         ),
@@ -728,6 +731,7 @@ async function removeItems(
         and(
           inArray(orderItems.id, scope),
           sql`not exists (select 1 from ${bookings} b where b.order_item_id in (${scope}))`,
+          unpaid,
           asSeen,
         ),
       )
@@ -797,7 +801,7 @@ async function removalRefusal(
   }
   return done.some((s) => !seen.done.includes(s.id))
     ? `Уже выполнены услуги: ${done.map((s) => `«${s.name}»`).join(', ')}. Проверьте заказ и подтвердите ещё раз`
-    : 'По публикациям есть поступления или факт выхода — сначала удалите их'
+    : 'Есть поступления или факт выхода — сначала удалите их'
 }
 
 /** Отметить услугу выполненной или снять отметку. */

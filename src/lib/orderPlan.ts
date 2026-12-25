@@ -60,7 +60,8 @@ export const ORDER_STATE: Record<
 }
 
 interface OrderParts {
-  items: { id: string; amount: string }[]
+  /** paid — зачтено на саму позицию: у той, где нет публикаций. */
+  items: { id: string; amount: string; paid: string }[]
   publications: {
     itemId: string
     date: string
@@ -77,8 +78,7 @@ const sum = (values: number[]) =>
 
 /**
  * Состояние заказа. В базе его нет: считается по фактам публикаций и отметкам
- * услуг. Оплату вносят по публикациям, поэтому позиции без публикаций —
- * отдельной суммой: поступлений по ним пока нет.
+ * услуг. Деньги — по публикациям, а у позиций без публикаций — по самой позиции.
  */
 export function orderSummary(
   { items, publications, services }: OrderParts,
@@ -103,6 +103,8 @@ export function orderSummary(
   // Впереди ничего нет, а не всё сделано — показываем самое давнее.
   const next = waiting.find((d) => d >= today) ?? waiting[0] ?? null
   const withSlots = new Set(publications.map((p) => p.itemId))
+  const separate = items.filter((i) => !withSlots.has(i.id))
+  const charged = [...publications, ...separate]
   return {
     state,
     released,
@@ -113,14 +115,12 @@ export function orderSummary(
     nextDate: next,
     overdue: next !== null && next < today,
     total: sum(items.map((i) => Number(i.amount))),
-    /** Сумма позиций без публикаций: внести по ним оплату пока некуда. */
-    servicesAmount: sum(
-      items.filter((i) => !withSlots.has(i.id)).map((i) => Number(i.amount)),
-    ),
-    paid: sum(publications.map((p) => Number(p.paid))),
-    /** Переплата одной публикации не гасит долг другой. */
+    /** Сумма позиций без публикаций. */
+    servicesAmount: sum(separate.map((i) => Number(i.amount))),
+    paid: sum(charged.map((c) => Number(c.paid))),
+    /** Переплата одной строки не гасит долг другой. */
     left: sum(
-      publications.map((p) => Math.max(0, Number(p.amount) - Number(p.paid))),
+      charged.map((c) => Math.max(0, Number(c.amount) - Number(c.paid))),
     ),
   }
 }

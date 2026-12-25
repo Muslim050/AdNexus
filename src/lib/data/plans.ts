@@ -20,6 +20,7 @@ import {
   orderItems,
   orderServices,
   orders,
+  payments as paymentsTable,
   users,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
@@ -28,7 +29,7 @@ import { isUuid } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
-import { paidSql } from './orders'
+import { itemPaidSql, listPayments, paidSql } from './payments'
 
 export const PLANS_PAGE_SIZE = 20
 
@@ -78,6 +79,8 @@ const itemsOf = (orderIds: string[]) =>
       quantity: orderItems.quantity,
       discount: orderItems.discount,
       amount: orderItems.amount,
+      /** Зачтено на саму позицию — у той, где нет публикаций. */
+      paid: itemPaidSql,
       isPackage: sql<boolean>`${orderItems.packageId} is not null`,
     })
     .from(orderItems)
@@ -217,16 +220,21 @@ export async function orderPlan(id: string) {
   const [order] = await ordersQuery(and(eq(orders.id, id), scope))
   if (!order) return null
 
-  const [items, services, slots] = await Promise.all([
+  const [items, services, slots, payments] = await Promise.all([
     itemsOf([id]),
     servicesOf([id]),
     bookingsQuery(eq(orders.id, id))
       .orderBy(asc(bookings.date), asc(bookings.time), asc(bookings.id))
       .then(withDetails),
+    listPayments(
+      sql`exists (select 1 from payment_allocations a left join bookings b on b.id = a.booking_id join order_items i on i.id = coalesce(a.order_item_id, b.order_item_id) where a.payment_id = ${paymentsTable.id} and i.order_id = ${id}::uuid)`,
+    ),
   ])
   return {
     ...order,
     createdAt: order.createdAt.toISOString(),
+    /** Поступления, часть которых ушла на этот заказ. */
+    payments,
     items: items.map((item) => ({
       ...item,
       slots: slots.filter((s) => s.orderItemId === item.id),
