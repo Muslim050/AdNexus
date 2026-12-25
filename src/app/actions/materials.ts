@@ -10,7 +10,7 @@ import {
   bookings,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { materialOwner } from '@/lib/data/materials'
+import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import {
@@ -70,21 +70,25 @@ export async function uploadMaterial(
       .limit(1),
   ])
   if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
-  const denied = uploadDenied(user, booking, new Date())
-  if (denied) return { error: denied }
-  // Повтор той же отправки после обрыва связи: версия уже есть.
-  if (latest?.file.pathname === file.pathname) {
+  // Повтор той же отправки после обрыва связи: версия уже есть, даже если
+  // время выхода с тех пор наступило.
+  const own =
+    user.role !== 'advertiser' || booking.advertiserId === user.advertiserId
+  if (own && latest?.file.pathname === file.pathname) {
     refresh()
     return { ok: true, message: `Версия ${latest.version} загружена` }
   }
+  const denied = uploadDenied(user, booking, new Date())
+  if (denied) return { error: denied }
 
   if (await materialOwner(file)) return FILE_TAKEN
 
   const version = (latest?.version ?? 0) + 1
   try {
-    // Сначала бронь: её строка блокируется, и версия ложится только на бронь
-    // того бренда, для которого проверили доступ, и пока публикация не вышла.
-    const [updated] = await db.batch([
+    // Версия ложится только на бронь того бренда, для которого проверили
+    // доступ, и пока публикация не вышла.
+    const [, updated] = await db.batch([
+      lockBooking(bookingId),
       db
         .update(bookings)
         .set({ file })
@@ -165,23 +169,29 @@ export async function reviewMaterial(
 
   const db = getDb()
   const reviewComment = decision === 'returned' ? comment : ''
-  const updated = await db
-    .update(bookingMaterials)
-    .set({
-      status: decision,
-      reviewComment,
-      reviewedBy: user.name,
-      reviewedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(bookingMaterials.id, id),
-        eq(bookingMaterials.status, seen),
-        sql`not exists (select 1 from ${bookingMaterials} newer where newer.booking_id = ${bookingMaterials}.booking_id and newer.version > ${bookingMaterials}.version)`,
-        sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookingMaterials}.booking_id and f.outcome = 'published')`,
-      ),
-    )
-    .returning({ version: bookingMaterials.version })
+  const latest = sql`not exists (select 1 from ${bookingMaterials} newer where newer.booking_id = ${bookingMaterials}.booking_id and newer.version > ${bookingMaterials}.version)`
+  const [, updated] = await db.batch([
+    lockBooking(
+      sql`(select m.booking_id from ${bookingMaterials} m where m.id = ${id})`,
+    ),
+    db
+      .update(bookingMaterials)
+      .set({
+        status: decision,
+        reviewComment,
+        reviewedBy: user.name,
+        reviewedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(bookingMaterials.id, id),
+          eq(bookingMaterials.status, seen),
+          latest,
+          sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookingMaterials}.booking_id and f.outcome = 'published')`,
+        ),
+      )
+      .returning({ version: bookingMaterials.version }),
+  ])
   refresh()
   // Повтор той же отправки после обрыва связи: решение уже записано.
   const [saved] = updated.length
@@ -195,6 +205,7 @@ export async function reviewMaterial(
             eq(bookingMaterials.status, decision),
             eq(bookingMaterials.reviewComment, reviewComment),
             eq(bookingMaterials.reviewedBy, user.name),
+            latest,
           ),
         )
   if (!saved) {

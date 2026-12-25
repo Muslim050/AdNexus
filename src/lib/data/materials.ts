@@ -1,5 +1,5 @@
 import 'server-only'
-import { eq, sql } from 'drizzle-orm'
+import { eq, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingMaterials, bookings } from '@/db/schema'
 import type { AttachedFile } from '@/lib/files'
@@ -24,3 +24,15 @@ export async function materialOwner(file: Pick<AttachedFile, 'pathname'>) {
     .limit(1)
   return row ?? null
 }
+
+/**
+ * Первый запрос батча: держит строку брони до конца транзакции. Факт, новая
+ * версия и решение по ней идут по очереди, и следующий запрос видит итог
+ * предыдущего, а не снимок до него.
+ */
+export const lockBooking = (id: string | SQL) =>
+  getDb()
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(eq(bookings.id, id))
+    .for('update')

@@ -9,6 +9,7 @@ import {
   fileHref,
   formatBytes,
   isVideo,
+  safeName,
   type AttachedFile,
   type FileFolder,
 } from '@/lib/files'
@@ -19,9 +20,6 @@ interface Pending {
   name: string
   progress: number
 }
-
-const safeName = (name: string) =>
-  name.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'file'
 
 /**
  * Фото и видео с превью: несколько файлов, перетаскивание, прогресс у

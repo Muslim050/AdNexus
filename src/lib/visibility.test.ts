@@ -21,26 +21,42 @@ describe('visibleEvents', () => {
 
 describe('maskForeign', () => {
   const secret = 'секрет'
-  const row = {
+  // Занятый слот: когда и какой формат. Остальное — чужие сведения.
+  const slot = {
     id: 'b1',
     date: '2027-01-05',
     time: '18:00',
+    formatId: 'f1',
     formatName: 'Сторис',
+    color: '#0E7745',
+  }
+  const row = {
+    ...slot,
     advertiserId: 'brand-1' as string | null,
     advertiserName: secret,
+    advertiserLogo: { name: secret },
+    advertiserColor: secret,
     campaignName: secret,
     comment: secret,
     createdBy: secret,
+    managerId: secret,
     managerName: secret,
+    contractId: secret,
     contractNumber: secret,
+    contractDiscount: '777',
+    contractStart: secret,
+    contractEnd: secret,
+    contractFile: { name: secret },
+    status: 'sent',
     amount: '777',
     paid: '777',
+    planImpressions: 777,
     file: { name: secret },
-    contractFile: { name: secret },
     fact: { comment: secret },
     payments: [{ comment: secret }],
     materials: [{ reviewComment: secret }],
     events: [{ reason: secret }],
+    masked: false,
   }
 
   it('своя бронь не меняется', () => {
@@ -58,8 +74,12 @@ describe('maskForeign', () => {
       const json = JSON.stringify(masked)
       assert.ok(!json.includes(secret) && !json.includes('777'), json)
       assert.ok(!json.includes('brand-1'))
-      assert.equal(masked.formatName, 'Сторис')
-      assert.equal(masked.time, '18:00')
+      assert.equal(masked.status, 'active')
+      assert.equal(masked.masked, true)
+      const kept = Object.fromEntries(
+        Object.keys(slot).map((k) => [k, masked[k as keyof typeof slot]]),
+      )
+      assert.deepEqual(kept, slot)
     }
   })
 })

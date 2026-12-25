@@ -1,6 +1,6 @@
 'use client'
 
-import { useTransition } from 'react'
+import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Bell as BellIcon, ChevronRight } from 'lucide-react'
@@ -18,14 +18,17 @@ import type { AttentionItem } from '@/lib/data/attention'
  */
 export function Bell({ items }: { items: AttentionItem[] }) {
   const router = useRouter()
+  const [open, setOpen] = useState(false)
   const [refreshing, startRefresh] = useTransition()
   const total = items.reduce((n, it) => n + it.count, 0)
   const waiting = items.filter((it) => it.count > 0)
 
   return (
     <Popover
-      onOpenChange={(open) => {
-        if (open) startRefresh(() => router.refresh())
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) startRefresh(() => router.refresh())
       }}
     >
       <PopoverTrigger
@@ -67,6 +70,8 @@ export function Bell({ items }: { items: AttentionItem[] }) {
               <li key={it.href} className="border-b border-line last:border-0">
                 <Link
                   href={it.href}
+                  // Ссылка на текущую страницу перехода не даёт.
+                  onClick={() => setOpen(false)}
                   className="flex items-center gap-3 px-4 py-3 text-sm text-ink transition-colors hover:bg-indigo-50/60 focus-ring"
                 >
                   <span className="min-w-8 bg-forest px-1.5 py-0.5 text-center font-mono text-xs font-bold text-white tnum">

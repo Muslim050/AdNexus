@@ -98,7 +98,10 @@ export function SlotDetails({
     const previous = status
     setStatusOverride({ id: slot.id, status: next as BookingStatus })
     startTransition(async () => {
-      const result = await setBookingStatus(slot.id, next)
+      const result = await setBookingStatus(slot.id, next).catch(() => ({
+        ok: false,
+        error: 'Не удалось сменить статус. Попробуйте ещё раз.',
+      }))
       if (result.ok) {
         // Подтверждение — строкой под списком: там же и «Отменить».
         setChanged(undo ? null : { id: slot.id, from: previous })

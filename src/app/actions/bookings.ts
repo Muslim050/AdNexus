@@ -498,8 +498,14 @@ export async function updateBooking(
               : undefined,
             // Принятую бронь рекламодатель не правит, даже если её приняли,
             // пока он сохранял.
+            // Сумму оставляем или пересчитываем по прежним формату и договору
+            // — их могла сменить соседняя вкладка.
             user.role === 'advertiser'
-              ? eq(bookings.status, 'sent')
+              ? and(
+                  eq(bookings.status, 'sent'),
+                  eq(bookings.formatId, existing.formatId),
+                  sql`${bookings.contractId} is not distinct from ${existing.contractId}::uuid`,
+                )
               : undefined,
           ),
         )

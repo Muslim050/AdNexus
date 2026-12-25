@@ -45,6 +45,16 @@ export const isStoredPath = (
   )
 }
 
+/**
+ * Безопасное имя для пути: буквы, цифры, точка, дефис. Кириллица остаётся,
+ * точки подряд («И.И..pdf») схлопываем — «..» в пути запрещены.
+ */
+export const safeName = (name: string) =>
+  name
+    .replace(/[^\p{L}\p{N}._-]+/gu, '_')
+    .replace(/\.{2,}/g, '.')
+    .slice(-120) || 'file'
+
 /** До 200 МБ: сканы и ролики. */
 export const MAX_FILE_BYTES = 200 * 1024 * 1024
 

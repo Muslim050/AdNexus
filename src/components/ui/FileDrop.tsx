@@ -9,6 +9,7 @@ import {
   fileHref,
   formatBytes,
   opensInline,
+  safeName,
   type AttachedFile,
   type FileFolder,
 } from '@/lib/files'
@@ -29,10 +30,6 @@ interface FileDropProps {
   autoFocus?: boolean
 }
 
-/** Безопасное имя для пути: буквы, цифры, точка, дефис. Кириллица остаётся. */
-const safeName = (name: string) =>
-  name.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'file'
-
 /**
  * Загрузка файла перетаскиванием или выбором. Файл уходит из браузера прямо
  * в приватный Blob с прогрессом и отменой; в форму попадает его описание.
@@ -50,12 +47,14 @@ export function FileDrop({
   const [file, setFile] = useState<AttachedFile | null>(defaultValue)
   // Только что выбранный файл показываем с устройства: пока форма не
   // отправлена, сервер не отдаёт его рекламодателю.
-  const [localUrl, setLocalUrl] = useState<string | null>(null)
+  const [local, setLocal] = useState<{ url: string; inline: boolean } | null>(
+    null,
+  )
   useEffect(
     () => () => {
-      if (localUrl) URL.revokeObjectURL(localUrl)
+      if (local) URL.revokeObjectURL(local.url)
     },
-    [localUrl],
+    [local],
   )
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -91,7 +90,13 @@ export function FileDrop({
         onUploadProgress: ({ percentage }) =>
           setProgress(Math.round(percentage)),
       })
-      setLocalUrl(URL.createObjectURL(picked))
+      // blob: живёт на нашем домене, поэтому то, что может выполнить скрипт
+      // (SVG), отдаём безликим файлом — его можно только скачать.
+      const inline = opensInline(picked.type)
+      const shown = inline
+        ? picked
+        : new Blob([picked], { type: 'application/octet-stream' })
+      setLocal({ url: URL.createObjectURL(shown), inline })
       setFile({
         name: picked.name,
         pathname: blob.pathname,
@@ -157,10 +162,11 @@ export function FileDrop({
         >
           {/* На узком экране кнопки уходят вниз, а имя остаётся читаемым. */}
           <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
-            {file.contentType.startsWith('image/') ? (
+            {file.contentType.startsWith('image/') &&
+            local?.inline !== false ? (
               // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
               <img
-                src={localUrl ?? fileHref(file)}
+                src={local?.url ?? fileHref(file)}
                 alt=""
                 className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
               />
@@ -171,13 +177,8 @@ export function FileDrop({
             )}
             <div className="min-w-0 flex-1">
               <a
-                href={localUrl ?? fileHref(file)}
-                // Что может выполнить скрипт, с устройства тоже только скачиваем.
-                download={
-                  localUrl && !opensInline(file.contentType)
-                    ? file.name
-                    : undefined
-                }
+                href={local?.url ?? fileHref(file)}
+                download={local?.inline === false ? file.name : undefined}
                 title={file.name}
                 target="_blank"
                 rel="noopener"
@@ -202,7 +203,7 @@ export function FileDrop({
               type="button"
               onClick={() => {
                 setFile(null)
-                setLocalUrl(null)
+                setLocal(null)
               }}
               aria-label="Убрать файл"
               className="flex h-8 w-8 items-center justify-center text-ink-muted hover:bg-danger/8 hover:text-danger focus-ring"

@@ -11,6 +11,7 @@ import {
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
+import { lockBooking } from '@/lib/data/materials'
 import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
 import { parseAttachedFile } from '@/lib/files'
 import { dateField, numberField, text, type FormState } from '@/lib/forms'
@@ -114,14 +115,17 @@ export async function saveFact(
       sql<boolean>`coalesce((select m.status = 'approved' from ${bookingMaterials} m where m.booking_id = ${bookingId} order by m.version desc limit 1), false)`,
     createdBy: user.name,
   }
-  const [saved] = await db
-    .insert(bookingFacts)
-    .values({ bookingId, ...values })
-    .onConflictDoUpdate({
-      target: bookingFacts.bookingId,
-      set: { ...values, updatedAt: new Date() },
-    })
-    .returning({ materialApproved: bookingFacts.materialApproved })
+  const [, [saved]] = await db.batch([
+    lockBooking(bookingId),
+    db
+      .insert(bookingFacts)
+      .values({ bookingId, ...values })
+      .onConflictDoUpdate({
+        target: bookingFacts.bookingId,
+        set: { ...values, updatedAt: new Date() },
+      })
+      .returning({ materialApproved: bookingFacts.materialApproved }),
+  ])
 
   const old = booking.fact?.screenshot
   if (old && old.pathname !== values.screenshot?.pathname) await dropFile(old)

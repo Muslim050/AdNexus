@@ -99,11 +99,30 @@ export function TodayView({
         />
       </div>
 
-      {/* На телефоне сначала то, что ждёт действия. */}
+      {/* Сначала то, что ждёт действия; на широком экране оно справа. */}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Panel
+          title="Требуют внимания"
+          empty="Всё готово: материалы согласованы, факты внесены."
+        >
+          {attention.map((slot) => (
+            <SlotRow
+              key={slot.id}
+              slot={slot}
+              when={
+                slot.date === today
+                  ? `Сегодня, ${slot.time}`
+                  : `${shortDay(slot.date)}, ${slot.time}`
+              }
+              stacked
+              badges={slot.reasons}
+              onOpen={() => setOpenedId(slot.id)}
+            />
+          ))}
+        </Panel>
+        <Panel
           title="Публикации на сегодня"
-          className="max-lg:order-last"
+          className="lg:order-first"
           action={
             <Link
               href={`/calendar?view=day&d=${today}`}
@@ -120,25 +139,6 @@ export function TodayView({
               slot={slot}
               when={slot.time}
               badges={dayBadges(slot)}
-              onOpen={() => setOpenedId(slot.id)}
-            />
-          ))}
-        </Panel>
-        <Panel
-          title="Требуют внимания"
-          empty="Всё готово: материалы согласованы, факты внесены."
-        >
-          {attention.map((slot) => (
-            <SlotRow
-              key={slot.id}
-              slot={slot}
-              when={
-                slot.date === today
-                  ? `Сегодня, ${slot.time}`
-                  : `${shortDay(slot.date)}, ${slot.time}`
-              }
-              stacked
-              badges={slot.reasons}
               onOpen={() => setOpenedId(slot.id)}
             />
           ))}

@@ -96,6 +96,7 @@ export function MaterialBlock({
               size="sm"
               variant="secondary"
               autoFocus={cancelled === 'return'}
+              onBlur={() => setCancelled('view')}
               onClick={() => setMode('return')}
             >
               <Undo2 size={15} />
@@ -107,6 +108,7 @@ export function MaterialBlock({
               size="sm"
               variant="secondary"
               autoFocus={cancelled === 'upload'}
+              onBlur={() => setCancelled('view')}
               onClick={() => setMode('upload')}
             >
               <Upload size={15} />

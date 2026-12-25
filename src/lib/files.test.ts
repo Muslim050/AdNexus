@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { parseAttachedFile } from './files'
+import { isStoredPath, parseAttachedFile, safeName } from './files'
 
 const parse = (pathname: string) =>
   parseAttachedFile(
@@ -35,5 +35,25 @@ describe('parseAttachedFile: путь в хранилище', () => {
     ]) {
       assert.equal(parse(bad), null, bad)
     }
+  })
+})
+
+describe('safeName', () => {
+  it('любое имя с диска даёт допустимый путь', () => {
+    for (const name of [
+      'Иванов И.И..pdf',
+      'Договор № 12 — ФИНАЛ (правки).pdf',
+      'a%2e%2e?x#y.png',
+      '../../contracts/scan.pdf',
+      `${'д'.repeat(300)}.mp4`,
+      '№',
+    ]) {
+      const path = `bookings/${safeName(name)}`
+      assert.ok(isStoredPath(path), path)
+    }
+  })
+
+  it('расширение остаётся', () => {
+    assert.equal(safeName('Иванов И.И..pdf'), 'Иванов_И.И.pdf')
   })
 })
