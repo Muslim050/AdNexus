@@ -204,10 +204,11 @@ function FactForm({
   useFocusFirstError(formRef, state)
   const errors = state.errors
   const published = outcome === 'published'
+  const material = materialState(slot.materials)
   const unapproved =
     approvalAtRelease(
       published ? 'published' : 'missed',
-      materialState(slot.materials) === 'approved',
+      material === 'approved',
       fact,
     ) === false
   // По умолчанию — как в плане: обычно публикация выходит вовремя.
@@ -255,7 +256,9 @@ function FactForm({
           Материал не согласован: стыковка покажет расхождение.{' '}
           {fact?.outcome === 'published'
             ? 'Если его утвердили, удалите факт, согласуйте версию в карточке брони и внесите факт заново.'
-            : 'Если его утвердили, сначала согласуйте версию в карточке брони.'}
+            : material === 'none'
+              ? 'Если он был, сначала загрузите и согласуйте его в карточке брони.'
+              : 'Если его утвердили, сначала согласуйте версию в карточке брони.'}
         </p>
       )}
 

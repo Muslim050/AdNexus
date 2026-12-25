@@ -8,6 +8,7 @@ import {
   MAX_FILE_BYTES,
   fileHref,
   formatBytes,
+  opensInline,
   type AttachedFile,
   type FileFolder,
 } from '@/lib/files'
@@ -47,6 +48,15 @@ export function FileDrop({
   autoFocus = false,
 }: FileDropProps) {
   const [file, setFile] = useState<AttachedFile | null>(defaultValue)
+  // Только что выбранный файл показываем с устройства: пока форма не
+  // отправлена, сервер не отдаёт его рекламодателю.
+  const [localUrl, setLocalUrl] = useState<string | null>(null)
+  useEffect(
+    () => () => {
+      if (localUrl) URL.revokeObjectURL(localUrl)
+    },
+    [localUrl],
+  )
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -81,6 +91,7 @@ export function FileDrop({
         onUploadProgress: ({ percentage }) =>
           setProgress(Math.round(percentage)),
       })
+      setLocalUrl(URL.createObjectURL(picked))
       setFile({
         name: picked.name,
         pathname: blob.pathname,
@@ -140,50 +151,65 @@ export function FileDrop({
           tabIndex={-1}
           data-invalid={flagged || undefined}
           className={cn(
-            'flex items-center gap-3 border bg-surface px-3 py-2.5 focus-ring',
+            'flex flex-wrap items-center gap-x-3 gap-y-1.5 border bg-surface px-3 py-2.5 focus-ring',
             flagged ? 'border-danger/60' : 'border-line',
           )}
         >
-          {file.contentType.startsWith('image/') ? (
-            // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
-            <img
-              src={fileHref(file)}
-              alt=""
-              className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
-            />
-          ) : (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-indigo-50 text-indigo-600">
-              <FileText size={18} />
-            </span>
-          )}
-          <div className="min-w-0 flex-1">
-            <a
-              href={fileHref(file)}
-              target="_blank"
-              rel="noopener"
-              className="block truncate text-sm font-semibold text-ink hover:text-indigo-600 hover:underline"
-            >
-              {file.name}
-            </a>
-            <p className="text-xs text-ink-muted tnum">
-              {formatBytes(file.size)}
-            </p>
+          {/* На узком экране кнопки уходят вниз, а имя остаётся читаемым. */}
+          <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
+            {file.contentType.startsWith('image/') ? (
+              // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
+              <img
+                src={localUrl ?? fileHref(file)}
+                alt=""
+                className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
+              />
+            ) : (
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-indigo-50 text-indigo-600">
+                <FileText size={18} />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <a
+                href={localUrl ?? fileHref(file)}
+                // Что может выполнить скрипт, с устройства тоже только скачиваем.
+                download={
+                  localUrl && !opensInline(file.contentType)
+                    ? file.name
+                    : undefined
+                }
+                title={file.name}
+                target="_blank"
+                rel="noopener"
+                className="block truncate text-sm font-semibold text-ink hover:text-indigo-600 hover:underline"
+              >
+                {file.name}
+              </a>
+              <p className="text-xs text-ink-muted tnum">
+                {formatBytes(file.size)}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="px-2 py-1 text-xs font-semibold text-ink-soft hover:text-ink focus-ring"
-          >
-            Заменить
-          </button>
-          <button
-            type="button"
-            onClick={() => setFile(null)}
-            aria-label="Убрать файл"
-            className="flex h-8 w-8 items-center justify-center text-ink-muted hover:bg-danger/8 hover:text-danger focus-ring"
-          >
-            <X size={16} />
-          </button>
+          <div className="ml-auto flex items-center">
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="px-2 py-1 text-xs font-semibold text-ink-soft hover:text-ink focus-ring"
+            >
+              Заменить
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFile(null)
+                setLocalUrl(null)
+              }}
+              aria-label="Убрать файл"
+              className="flex h-8 w-8 items-center justify-center text-ink-muted hover:bg-danger/8 hover:text-danger focus-ring"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
       ) : (
         <div
@@ -270,6 +296,7 @@ export function FileLink({ file }: { file: AttachedFile }) {
       href={fileHref(file)}
       target="_blank"
       rel="noopener"
+      title={file.name}
       className="group inline-flex min-w-0 max-w-full items-center gap-2 text-sm font-semibold text-indigo-600 hover:underline"
     >
       <FileText size={15} className="shrink-0" />
@@ -300,6 +327,7 @@ export function FileCard({
           href={fileHref(file)}
           target="_blank"
           rel="noopener"
+          title={file.name}
           className="mt-0.5 block truncate text-sm font-semibold text-ink hover:text-indigo-600 hover:underline"
         >
           {file.name}

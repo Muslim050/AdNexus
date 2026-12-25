@@ -474,13 +474,15 @@ export async function updateBooking(
     const [updated] = await db.batch([
       db
         .update(bookings)
-        // Менеджера, назначенного площадкой, рекламодатель не сбрасывает.
+        // Менеджера, статус и сумму, которые задала площадка, рекламодатель
+        // не сбрасывает.
         .set(
           user.role === 'advertiser'
             ? {
                 ...kept,
                 managerId: undefined,
-                amount: samePrice ? existing.amount : values.amount,
+                status: undefined,
+                amount: samePrice ? undefined : values.amount,
               }
             : kept,
         )
@@ -493,6 +495,11 @@ export async function updateBooking(
             existing.advertiserId &&
               existing.advertiserId !== values.advertiserId
               ? isNull(bookings.file)
+              : undefined,
+            // Принятую бронь рекламодатель не правит, даже если её приняли,
+            // пока он сохранял.
+            user.role === 'advertiser'
+              ? eq(bookings.status, 'sent')
               : undefined,
           ),
         )
@@ -536,7 +543,7 @@ export async function updateBooking(
       refresh()
       return {
         error:
-          'Бронь успели изменить или снять. Закройте форму и проверьте карточку',
+          'Бронь успели принять, изменить или снять. Закройте форму и проверьте карточку',
       }
     }
   } catch (err) {
@@ -587,15 +594,24 @@ export async function deleteBooking(id: string): Promise<FormState> {
     .where(
       and(
         eq(bookings.id, id),
+        user.role === 'advertiser'
+          ? and(
+              eq(bookings.status, 'sent'),
+              eq(bookings.advertiserId, user.advertiserId ?? ''),
+            )
+          : undefined,
         sql`not exists (select 1 from ${bookingPayments} p where p.booking_id = ${bookings.id})`,
         sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
       ),
     )
     .returning({ id: bookings.id, file: bookings.file })
   if (!removed.length) {
+    refresh()
     return {
       error:
-        'По брони есть поступления или факт публикации — сначала удалите их',
+        user.role === 'advertiser'
+          ? 'Заявку уже приняли в работу — отменить её может только менеджер'
+          : 'По брони есть поступления или факт публикации — сначала удалите их',
     }
   }
   const files = new Map(

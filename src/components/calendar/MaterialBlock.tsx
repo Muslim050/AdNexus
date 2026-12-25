@@ -115,7 +115,7 @@ export function MaterialBlock({
           )}
         </div>
       )}
-      {locked && (canReview || canUpload) && (
+      {locked && (
         <p className="text-xs text-ink-muted">
           Публикация вышла — материал больше не меняется.
         </p>
@@ -145,9 +145,14 @@ export function MaterialBlock({
                   <span className="font-semibold text-ink">
                     Версия {m.version}
                   </span>
-                  <Badge tone={MATERIAL_STATE[m.status].tone}>
-                    {MATERIAL_STATE[m.status].label}
-                  </Badge>
+                  {/* По версии не успели решить — её место заняла новая. */}
+                  {m.status === 'pending' ? (
+                    <Badge tone="muted">Заменена</Badge>
+                  ) : (
+                    <Badge tone={MATERIAL_STATE[m.status].tone}>
+                      {MATERIAL_STATE[m.status].label}
+                    </Badge>
+                  )}
                   <span>{formatMoment(m.createdAt)}</span>
                 </div>
                 <FileLink file={m.file} />
@@ -207,7 +212,11 @@ function ApproveButton({
   onDone: () => void
 }) {
   const [state, action, pending] = useMaterialAction(reviewMaterial, onDone)
-  const approve = () => {
+  // Кнопка на время запроса гаснет и теряет фокус — при отказе ведём к ошибке.
+  const formRef = useRef<HTMLFormElement>(null)
+  useFocusFirstError(formRef, state)
+  const approve = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
     const fd = new FormData()
     fd.set('materialId', version.id)
     fd.set('seen', version.status)
@@ -215,17 +224,17 @@ function ApproveButton({
     startTransition(() => action(fd))
   }
   return (
-    <>
+    <form ref={formRef} onSubmit={approve} className="contents">
       {state.error && (
         <div className="basis-full">
           <FormError>{state.error}</FormError>
         </div>
       )}
-      <Button size="sm" onClick={approve} disabled={pending}>
+      <Button size="sm" type="submit" disabled={pending}>
         <Check size={15} />
         {pending ? 'Согласуем…' : 'Согласовать'}
       </Button>
-    </>
+    </form>
   )
 }
 
