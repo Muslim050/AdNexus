@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { isUuid } from '@/lib/packages'
 import {
+  orderTotal,
+  quote,
   readPositions,
+  resolveTargets,
+  totalRefusal,
   type OrderCatalog,
   type OrderFormat,
 } from '@/lib/orders'
@@ -138,6 +142,43 @@ describe('форма заказа', () => {
     assert.ok(read.ok)
     assert.equal(read.positions[0].kind, 'package')
     assert.equal(read.positions[0].slots[0].formatId, POST)
+  })
+
+  it('форма и сервер считают один и тот же итог', () => {
+    const discount = 33.33
+    const cases: [string, string, string][] = [
+      [`format:${POST}`, '3', ''],
+      [`format:${POST}`, '3', '1000,07'],
+      [`format:${BANNER}`, '777', ''],
+      [`package:${START}`, '2', ''],
+      [`package:${START}`, '1', '0,1'],
+      [`package:${START}`, '1', '0'],
+    ]
+    for (const [value, quantity, amount] of cases) {
+      const { p } = setup(value, quantity)
+      const ready = {
+        ...p,
+        amount,
+        services: p.services.map((s) => ({ ...s, due: '2027-01-20' })),
+      }
+      const seen = orderTotal([positionQuote(ready, catalog, discount)])
+      const read = readPositions(JSON.stringify([toRequest(ready, catalog)]))
+      assert.ok(read.ok, `${value} × ${quantity}`)
+      const found = resolveTargets(read.positions, catalog)
+      assert.ok(found.ok, `${value} × ${quantity}`)
+      const server = found.positions.map(({ position, target }) =>
+        quote(
+          target,
+          position.quantity,
+          position.slots.map((s) => s.date),
+          position.services.map((s) => s.due),
+          discount,
+          position.amount,
+        ),
+      )
+      assert.notEqual(seen, '')
+      assert.equal(totalRefusal(seen, server), null, `${value} ${amount}`)
+    }
   })
 
   it('ключ формы — uuid, каждый раз новый', () => {

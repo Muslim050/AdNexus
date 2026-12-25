@@ -1,6 +1,7 @@
 import { formatDay } from './dates'
 import type { AttachedFile } from './files'
 import type { FormatKind } from './formats'
+import { formatSum } from './forms'
 import { basePrice, priceOn, toCents, type PriceRow } from './pricing'
 import { isUuid } from './packages'
 import { addDays, dayOfWeek, isIsoDate } from './week'
@@ -489,3 +490,14 @@ export const orderTotal = (quotes: (Quote | null)[]) =>
   quotes.every((q) => q !== null && q.amount !== null)
     ? quotes.reduce((sum, q) => sum + (q?.amount ?? 0), 0).toFixed(2)
     : ''
+
+/**
+ * Итог из формы — не цена, а сверка: сотрудник назвал клиенту то, что видел.
+ * Разошёлся с расчётом сервера — заказ не пишем.
+ */
+export function totalRefusal(seen: string, quotes: Quote[]) {
+  const total = orderTotal(quotes)
+  return seen === total
+    ? null
+    : `Прайс или скидка договора изменились, пока форма была открыта: теперь заказ стоит ${formatSum(total)}. Проверьте суммы и отправьте ещё раз`
+}

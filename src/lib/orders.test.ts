@@ -15,6 +15,7 @@ import {
   resolveTargets,
   servicesOf,
   splitAmount,
+  totalRefusal,
   type OrderFormat,
   type OrderPackage,
   type OrderPosition,
@@ -605,6 +606,11 @@ describe('проверки заказа на сервере', () => {
     ])
     assert.deepEqual(amountErrors(q('2026-12-31', 0)), {})
     assert.deepEqual(amountErrors(q('2027-01-12')), {})
+    // Больше, чем вмещает колонка суммы, — ошибка у поля, а не сбой записи.
+    assert.deepEqual(amountErrors(q('2027-01-12', 1e13)), {})
+    assert.deepEqual(Object.keys(amountErrors(q('2027-01-12', 1e13 + 1))), [
+      'positions.3.quantity',
+    ])
   })
 
   it('обязательный ролик — у каждой публикации, один файл — один раз', () => {
@@ -634,5 +640,12 @@ describe('проверки заказа на сервере', () => {
     assert.equal(orderTotal([q, p]), '30300000.00')
     assert.equal(orderTotal([q, null]), '')
     assert.equal(orderTotal([quote(start, 1, ['', ''], [], 0)]), '')
+  })
+
+  it('форма показывала другой итог — отказ с новой суммой', () => {
+    const q = [quote(one(post), 1, ['2027-01-05'], [], 10)]
+    assert.equal(totalRefusal(orderTotal(q), q), null)
+    assert.match(totalRefusal('11000000.00', q) ?? '', /9\s900\s000/)
+    assert.ok(totalRefusal('', q))
   })
 })

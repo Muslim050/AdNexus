@@ -119,10 +119,13 @@ export function OrderPositionRow({
             emptyText="В справочнике пока нет позиций"
           />
         </Field>
-        {/* Из поля вышли — лишние даты больше не нужны. */}
+        {/* Из поля вышли — лишние даты больше не нужны. Ушли в другое
+            окно — число могли не дописать, даты и ролики бережём. */}
         <div
           className="w-32 shrink-0"
-          onBlur={() => onChange(settle(position, catalog))}
+          onBlur={() => {
+            if (document.hasFocus()) onChange(settle(position, catalog))
+          }}
         >
           <Field
             label="Количество"
@@ -441,8 +444,8 @@ function Arrange({
   const [time, setTime] = useState('10:00')
   const [mode, setMode] = useState<ArrangeMode>('daily')
   return (
-    <div className="grid grid-cols-2 items-end gap-3 border border-dashed border-ink/20 p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
-      <Field label="Первый выход">
+    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 border border-dashed border-ink/20 p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
+      <Field label="Первый выход" className="col-span-full sm:col-span-1">
         <DatePicker
           name={`arrange-date-${row}`}
           value={start}
@@ -471,6 +474,7 @@ function Arrange({
       </Field>
       <Button
         variant="secondary"
+        className="col-span-full sm:col-span-1"
         disabled={!start}
         onClick={() => onArrange(arrangeSlots(start, time, count, mode))}
       >

@@ -24,13 +24,13 @@ import { formatSum, isUniqueViolation, text, type FormState } from '@/lib/forms'
 import {
   amountErrors,
   fileErrors,
-  orderTotal,
   publicationsOf,
   quote,
   readPositions,
   repeatedSlots,
   resolveTargets,
   servicesOf,
+  totalRefusal,
   type OrderFormat,
   type OrderPosition,
   type Quote,
@@ -118,7 +118,7 @@ interface Placement {
   format: OrderFormat
   date: string
   time: string
-  amount: number
+  amount: number | null
   file: AttachedFile | null
   late: boolean
 }
@@ -188,7 +188,7 @@ async function placeOrder(
         format,
         date,
         time,
-        amount: quote.shares[i] ?? 0,
+        amount: quote.shares[i] ?? null,
         file: parseAttachedFile(fd.get(`file-${key}`), 'bookings'),
         // Дедлайн — по часам сервера: время на устройстве могут сдвинуть.
         late: bookingRule({
@@ -211,15 +211,20 @@ async function placeOrder(
     errors.reason =
       'В заказе есть публикации после дедлайна или задним числом — напишите почему'
   }
-  if (Object.keys(errors).length) return { errors }
+  if (Object.keys(errors).length) {
+    // Ролик могли сделать обязательным, пока форма открыта: без свежего
+    // признака поле исчезло бы со следующей ошибкой вместе с файлом.
+    if (parties.creativeRequired) refresh()
+    return { errors }
+  }
 
-  // Итог из формы — не цена, а сверка: сотрудник назвал клиенту то, что видел.
-  const total = orderTotal(items.map((i) => i.quote))
-  if (text(fd, 'total', 32) !== total) {
+  const stale = totalRefusal(
+    text(fd, 'total', 32),
+    items.map((i) => i.quote),
+  )
+  if (stale) {
     refresh()
-    return {
-      error: `Прайс или скидка договора изменились, пока форма была открыта: теперь заказ стоит ${formatSum(total)}. Проверьте суммы и отправьте ещё раз`,
-    }
+    return { error: stale }
   }
 
   try {
@@ -281,7 +286,7 @@ async function takenErrors(placements: Placement[]): Promise<Errors> {
 }
 
 /** Без суммы позиция сюда не доходит; 0 вместо неё не пишем. */
-function sumOf({ amount }: Quote) {
+function sumOf({ amount }: { amount: number | null }) {
   if (amount === null) throw new Error('Позиция заказа без суммы')
   return amount.toFixed(2)
 }
@@ -389,7 +394,7 @@ async function writeOrder({
               // «Отправлен» — заявка, которую ждёт площадка и может править
               // рекламодатель. Заказ оформил сотрудник: он уже принят.
               status: 'received' as const,
-              amount: p.amount.toFixed(2),
+              amount: sumOf(p),
               advertiserId: values.advertiserId,
               contractId: values.contractId,
               managerId: values.managerId,

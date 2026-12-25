@@ -92,13 +92,7 @@ export function withQuantity(
   const slots = fitSlots(
     position.slots,
     publicationsOf(target, Number(quantity)).map((p) => p.format.id),
-    (formatId) => ({
-      key: newKey(),
-      formatId,
-      date: '',
-      time: '10:00',
-      file: null,
-    }),
+    (formatId) => ({ key: newKey(), formatId, date: '', time: '10:00' }),
   )
   const kept = new Set(slots.map((s) => s.key))
   return {
