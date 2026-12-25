@@ -71,6 +71,8 @@ export const listFormats = cache(async () => {
   }))
 })
 
+export type FormatRow = Awaited<ReturnType<typeof listFormats>>[number]
+
 /** Форматы для календаря и формы брони. Услуг здесь нет: у них нет слота. */
 export async function formatOptions() {
   await requireRole(ROLES)

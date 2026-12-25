@@ -1,0 +1,311 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
+import type {
+  AdvertiserChoice,
+  ContractChoice,
+  ManagerChoice,
+} from '@/components/calendar/BookingFields'
+import { Button } from '@/components/ui/Button'
+import { Field, Input, Textarea } from '@/components/ui/Field'
+import { FormError } from '@/components/ui/FormError'
+import { SelectField } from '@/components/ui/SelectField'
+import { CONTRACT_STATUS } from '@/lib/contracts'
+import { formatPeriod } from '@/lib/dates'
+import { bookingRule } from '@/lib/deadline'
+import { plannedAt } from '@/lib/facts'
+import { formatPercent, solidSum, type FormState } from '@/lib/forms'
+import {
+  MAX_POSITIONS,
+  type OrderFormat,
+  type OrderPackage,
+} from '@/lib/orders'
+import { ROLE_INFO } from '@/lib/roles'
+import { useNow } from '@/lib/useNow'
+import { OrderPositionRow } from './OrderPositionRow'
+import {
+  emptyPosition,
+  positionQuote,
+  shownSlots,
+  toRequest,
+  type PositionState,
+} from './orderForm'
+
+export interface OrderFieldsProps {
+  state: FormState
+  catalog: { formats: OrderFormat[]; packages: OrderPackage[] }
+  managers: ManagerChoice[]
+  advertisers: AdvertiserChoice[]
+  contracts: ContractChoice[]
+  currentUserId: string
+}
+
+/** Поля заказа: клиент и договор → позиции с датами → итог. */
+export function OrderFields({
+  state: { errors },
+  catalog,
+  managers,
+  advertisers,
+  contracts,
+  currentUserId,
+}: OrderFieldsProps) {
+  // Один на открытую форму: по нему сервер узнаёт повтор отправки.
+  const [requestKey] = useState(() => crypto.randomUUID())
+  const [advertiserId, setAdvertiserId] = useState('')
+  const [contractId, setContractId] = useState('')
+  const [campaignName, setCampaignName] = useState('')
+  const [positions, setPositions] = useState<PositionState[]>(() => [
+    emptyPosition(0),
+  ])
+  // Ключи позиций, публикаций и услуг: по ним возвращаются ошибки сервера.
+  const lastKey = useRef(0)
+  const newKey = () => ++lastKey.current
+
+  const brand = advertisers.find((a) => a.id === advertiserId)
+  const contract = contracts.find((c) => c.id === contractId)
+  const discount = Number(contract?.discount ?? 0)
+
+  const pickContract = (id: string) => {
+    const next = contracts.find((c) => c.id === id)
+    // Название кампании — из договора, если его не меняли руками.
+    if (!campaignName.trim() || campaignName === contract?.campaignName) {
+      setCampaignName(next?.campaignName ?? '')
+    }
+    setContractId(id)
+  }
+  const pickAdvertiser = (id: string) => {
+    setAdvertiserId(id)
+    const own = contracts.filter((c) => c.advertiserId === id)
+    // Прежний договор — чужой. Единственный у нового бренда выбираем сами.
+    pickContract(own.length === 1 ? own[0].id : '')
+  }
+
+  const list = useRef<HTMLUListElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  // Куда перейдёт фокус: новая позиция, соседняя с убранной или «Добавить».
+  const focusRow = useRef<number | 'add' | null>(null)
+  useEffect(() => {
+    const target = focusRow.current
+    if (target === null) return
+    focusRow.current = null
+    if (target === 'add') addButton.current?.focus()
+    else {
+      list.current
+        ?.querySelector<HTMLElement>(`[data-row="${target}"] button`)
+        ?.focus()
+    }
+  }, [positions])
+
+  const change = (next: PositionState) =>
+    setPositions((all) => all.map((p) => (p.row === next.row ? next : p)))
+  const add = () => {
+    const row = newKey()
+    focusRow.current = row
+    setPositions([...positions, emptyPosition(row)])
+  }
+  const remove = (row: number) => {
+    const at = positions.findIndex((p) => p.row === row)
+    const rest = positions.filter((p) => p.row !== row)
+    focusRow.current = rest[Math.min(at, rest.length - 1)]?.row ?? 'add'
+    setPositions(rest)
+  }
+
+  const slots = positions.flatMap((p) => shownSlots(p, catalog))
+  const now = useNow()
+  const clock = now && plannedAt(now.date, now.time)
+  // Дедлайн мог пройти, пока форму заполняли: тогда о причине просит сервер.
+  const askReason =
+    !!errors?.reason ||
+    slots.some(
+      (s) =>
+        clock &&
+        s.date &&
+        bookingRule({ slot: s, previous: null, staff: true, now: clock })
+          .needsReason,
+    )
+  const outOfTerm =
+    !!contract &&
+    slots.some(
+      ({ date }) =>
+        date &&
+        ((contract.startDate && date < contract.startDate) ||
+          (contract.endDate && date > contract.endDate)),
+    )
+
+  const quotes = positions.map((p) => positionQuote(p, catalog, discount))
+  const total = quotes.reduce((sum, q) => sum + (q?.amount ?? 0), 0)
+  const uncounted = quotes.filter((q) => q?.amount == null).length
+
+  return (
+    <>
+      <input type="hidden" name="requestKey" value={requestKey} />
+      <input
+        type="hidden"
+        name="positions"
+        value={JSON.stringify(positions.map((p) => toRequest(p, catalog)))}
+      />
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Рекламодатель" required error={errors?.advertiserId}>
+          <SelectField
+            name="advertiserId"
+            placeholder="Выберите рекламодателя"
+            value={advertiserId}
+            onChange={pickAdvertiser}
+            emptyText="Нет рекламодателей с договорами"
+            // Без договора заказ не оформить, отключённым не продаём.
+            options={advertisers
+              .filter(
+                (a) =>
+                  a.status === 'active' &&
+                  contracts.some((c) => c.advertiserId === a.id),
+              )
+              .map((a) => ({ value: a.id, label: a.name }))}
+          />
+        </Field>
+        <Field
+          label="Договор"
+          required
+          error={errors?.contractId}
+          warning={
+            !contract
+              ? undefined
+              : contract.status !== 'active'
+                ? `Договор ${CONTRACT_STATUS[contract.status].label.toLowerCase()}.`
+                : outOfTerm
+                  ? `Есть публикации вне срока договора: ${formatPeriod(contract.startDate, contract.endDate)}.`
+                  : undefined
+          }
+          hint={
+            !advertiserId
+              ? 'Сначала выберите рекламодателя.'
+              : discount
+                ? `Скидка ${formatPercent(discount)} — на отдельные позиции, на пакеты не действует.`
+                : contract && 'Без скидки.'
+          }
+        >
+          <SelectField
+            name="contractId"
+            placeholder="Выберите договор"
+            value={contractId}
+            onChange={pickContract}
+            disabled={!advertiserId}
+            emptyText="Договоров пока нет"
+            options={contracts
+              .filter((c) => c.advertiserId === advertiserId)
+              .map((c) => ({
+                value: c.id,
+                label: `№ ${c.number}`,
+                hint: [
+                  c.campaignName,
+                  c.status !== 'active' && CONTRACT_STATUS[c.status].label,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              }))}
+          />
+        </Field>
+        <Field
+          label="Рекламная кампания"
+          required
+          error={errors?.campaignName}
+          hint="Покажется в каждой публикации заказа."
+        >
+          <Input
+            name="campaignName"
+            value={campaignName}
+            maxLength={300}
+            onChange={(e) => setCampaignName(e.target.value)}
+          />
+        </Field>
+        <Field label="Менеджер" required error={errors?.managerId}>
+          <SelectField
+            name="managerId"
+            placeholder="Выберите сотрудника"
+            defaultValue={
+              managers.some((m) => m.id === currentUserId) ? currentUserId : ''
+            }
+            options={managers.map((m) => ({
+              value: m.id,
+              label: m.name,
+              hint: ROLE_INFO[m.role].label,
+            }))}
+          />
+        </Field>
+      </div>
+
+      {/* min-w-0: иначе длинное название позиции распирает панель вбок. */}
+      <fieldset className="min-w-0 space-y-3">
+        <legend className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-ink-soft">
+          Позиции <span className="text-danger">*</span>
+        </legend>
+        {positions.length > 0 && (
+          <ul ref={list} className="space-y-4">
+            {positions.map((position, i) => (
+              <OrderPositionRow
+                key={position.row}
+                index={i}
+                position={position}
+                quote={quotes[i]}
+                hasDiscount={discount > 0}
+                catalog={catalog}
+                errors={errors}
+                now={clock}
+                fileRequired={!!brand?.creativeRequired}
+                newKey={newKey}
+                onChange={change}
+                onRemove={() => remove(position.row)}
+              />
+            ))}
+          </ul>
+        )}
+        {errors?.positions && (
+          <div data-invalid tabIndex={-1} className="outline-none">
+            <FormError>{errors.positions}</FormError>
+          </div>
+        )}
+        <Button
+          ref={addButton}
+          variant="secondary"
+          size="sm"
+          onClick={add}
+          disabled={positions.length >= MAX_POSITIONS}
+        >
+          <Plus size={15} />
+          Добавить позицию
+        </Button>
+      </fieldset>
+
+      {askReason && (
+        <Field
+          label="Почему позже дедлайна"
+          required
+          hint="Одна на заказ: останется в истории каждой поздней публикации. Рекламодатель её не видит."
+          error={errors?.reason}
+        >
+          <Textarea name="reason" rows={2} maxLength={500} />
+        </Field>
+      )}
+
+      <Field label="Комментарий" error={errors?.comment}>
+        <Textarea name="comment" rows={3} maxLength={1000} />
+      </Field>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-line bg-paper/70 px-4 py-3">
+        <span>
+          <span className="eyebrow block text-ink-muted">Итого</span>
+          <span className="text-xs text-ink-muted">
+            {`Публикаций: ${slots.length}`}
+            {uncounted > 0 && ` · позиций без суммы: ${uncounted}`}
+          </span>
+        </span>
+        <span className="font-display text-lg font-bold text-ink tnum">
+          {uncounted > 0 && uncounted === positions.length
+            ? '—'
+            : solidSum(total)}
+        </span>
+      </div>
+    </>
+  )
+}

@@ -1,5 +1,5 @@
 import 'server-only'
-import { eq, sql, type SQL } from 'drizzle-orm'
+import { eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingMaterials, bookings } from '@/db/schema'
 import type { AttachedFile } from '@/lib/files'
@@ -23,6 +23,17 @@ export async function materialOwner(file: Pick<AttachedFile, 'pathname'>) {
     .where(sql`${bookingMaterials.file}->>'pathname' = ${file.pathname}`)
     .limit(1)
   return row ?? null
+}
+
+/** Какие из файлов уже стоят в версиях материалов — для заказа целиком. */
+export async function usedMaterials(paths: string[]): Promise<Set<string>> {
+  if (!paths.length) return new Set()
+  const pathname = sql<string>`${bookingMaterials.file}->>'pathname'`
+  const rows = await getDb()
+    .select({ pathname })
+    .from(bookingMaterials)
+    .where(inArray(pathname, paths))
+  return new Set(rows.map((r) => r.pathname))
 }
 
 /**

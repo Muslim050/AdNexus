@@ -17,6 +17,8 @@ interface TimePickerProps {
   /** Имя скрытого поля формы: уходит строкой 'HH:MM'. */
   name: string
   defaultValue?: string
+  /** Управляемый режим — когда время меняют и снаружи. */
+  value?: string
   /** Шаг минут: 5 — 00, 05, 10… */
   step?: number
   invalid?: boolean
@@ -31,13 +33,15 @@ interface TimePickerProps {
 export function TimePicker({
   name,
   defaultValue = '10:00',
+  value: controlled,
   step = 5,
   invalid,
   onChange,
 }: TimePickerProps) {
-  const [value, setOwn] = useState(defaultValue)
+  const [own, setOwn] = useState(defaultValue)
+  const value = controlled ?? own
   const setValue = (next: string) => {
-    setOwn(next)
+    if (controlled === undefined) setOwn(next)
     onChange?.(next)
   }
   const field = useField()

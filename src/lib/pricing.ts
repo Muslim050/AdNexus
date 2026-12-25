@@ -49,7 +49,8 @@ export function priceOutlook(prices: PriceRow[], today: string) {
   return { now, next, date: now === null && next ? next.validFrom : today }
 }
 
-const toCents = (sum: number) => Math.round(sum * 100) / 100
+/** До тийина: без хвостов вида 0,1 + 0,2. */
+export const toCents = (sum: number) => Math.round(sum * 100) / 100
 
 export interface PackageValue {
   /** Цена пакета целиком; null — не задана. */

@@ -46,6 +46,7 @@ export const PERMISSIONS: {
 }[] = [
   { label: 'Смотреть календарь и заказы', roles: STAFF, own: ['advertiser'] },
   { label: 'Бронировать слоты', roles: EDITORS, own: ['advertiser'] },
+  { label: 'Оформлять заказы из нескольких позиций', roles: EDITORS },
   {
     label: 'Менять и снимать брони',
     roles: EDITORS,

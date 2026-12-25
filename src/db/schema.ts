@@ -296,6 +296,110 @@ export const prices = pgTable(
   ],
 )
 
+export const ORDER_REQUEST_INDEX = 'orders_request_key_unique'
+
+/**
+ * Заказ: публикации, пакеты и услуги одного клиента по одному договору.
+ * Статуса у заказа нет: он виден по его публикациям.
+ */
+export const orders = pgTable(
+  'orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Номер для людей. Пропуски бывают: отменённая запись номер съедает. */
+    number: integer('number').notNull().generatedAlwaysAsIdentity().unique(),
+    advertiserId: uuid('advertiser_id')
+      .notNull()
+      .references(() => advertisers.id),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id),
+    campaignName: text('campaign_name').notNull(),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => users.id),
+    comment: text('comment').notNull().default(''),
+    /** Ключ открытой формы: повтор отправки второй заказ не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex(ORDER_REQUEST_INDEX).on(t.requestKey),
+    index('orders_advertiser_idx').on(t.advertiserId),
+    index('orders_contract_idx').on(t.contractId),
+  ],
+)
+
+/**
+ * Позиция заказа — формат или пакет. Название, цена и скидка — снимок на
+ * момент оформления: правка прайса и договора заказ не меняет.
+ */
+export const orderItems = pgTable(
+  'order_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    /** Заполнено ровно одно: формат или пакет. */
+    formatId: uuid('format_id').references(() => placementFormats.id),
+    packageId: uuid('package_id').references(() => packages.id),
+    quantity: integer('quantity').notNull(),
+    name: text('name').notNull(),
+    unit: text('unit').notNull().default(''),
+    /** Стоимость всей позиции по прайсу до скидки; пусто — цены не было. */
+    price: numeric('price', { precision: 16, scale: 2 }),
+    /** Скидка договора, %. У пакета — 0: на пакеты она не действует. */
+    discount: numeric('discount', { precision: 5, scale: 2 })
+      .notNull()
+      .default('0'),
+    /** Итог позиции: по расчёту или вписанный сотрудником. */
+    amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    index('order_items_order_idx').on(t.orderId, t.position),
+    check('order_items_quantity_check', sql`${t.quantity} >= 1`),
+    check('order_items_amount_check', sql`${t.amount} >= 0`),
+    check(
+      'order_items_target_check',
+      sql`num_nonnulls(${t.formatId}, ${t.packageId}) = 1`,
+    ),
+  ],
+)
+
+/**
+ * Услуги заказа — без слота в календаре: сколько, к какому дню и кто отметил
+ * выполнение. Сумма отдельной услуги — в её позиции.
+ */
+export const orderServices = pgTable(
+  'order_services',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderItemId: uuid('order_item_id')
+      .notNull()
+      .references(() => orderItems.id, { onDelete: 'cascade' }),
+    formatId: uuid('format_id')
+      .notNull()
+      .references(() => placementFormats.id),
+    name: text('name').notNull(),
+    unit: text('unit').notNull().default(''),
+    /** В единицах услуги: 300 у «300 000 показов» при цене за 1000. */
+    quantity: integer('quantity').notNull(),
+    note: text('note').notNull().default(''),
+    dueDate: date('due_date', { mode: 'string' }).notNull(),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    doneBy: text('done_by').notNull().default(''),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    index('order_services_item_idx').on(t.orderItemId, t.position),
+    check('order_services_quantity_check', sql`${t.quantity} >= 1`),
+  ],
+)
+
 export const BOOKING_CHANNEL_INDEX = 'bookings_channel_unique'
 
 /**
@@ -325,6 +429,8 @@ export const bookings = pgTable(
     /** Бренд и договор слота: из договора подтягиваются номер, скидка, файл и срок. */
     advertiserId: uuid('advertiser_id').references(() => advertisers.id),
     contractId: uuid('contract_id').references(() => contracts.id),
+    /** Позиция заказа; пусто — одиночная бронь. */
+    orderItemId: uuid('order_item_id').references(() => orderItems.id),
     /** Рекламная кампания — по умолчанию из договора, можно поправить. */
     campaignName: text('campaign_name').notNull().default(''),
     /**
@@ -339,6 +445,7 @@ export const bookings = pgTable(
   },
   (t) => [
     index('bookings_date_idx').on(t.date, t.time),
+    index('bookings_order_item_idx').on(t.orderItemId),
     uniqueIndex('bookings_slot_unique').on(t.formatId, t.date, t.time),
     uniqueIndex(BOOKING_CHANNEL_INDEX)
       .on(t.channel, t.date, t.time)

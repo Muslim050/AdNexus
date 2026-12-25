@@ -1,26 +1,24 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   BOOKING_CHANNEL_INDEX,
   MATERIAL_FILE_INDEX,
-  advertisers,
   bookingEvents,
   bookingFacts,
   bookingMaterials,
   bookingPayments,
   bookings,
-  contracts,
   placementFormats,
-  users,
   type BookingEventKind,
 } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { materialOwner } from '@/lib/data/materials'
+import { checkParties } from '@/lib/data/parties'
 import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
@@ -155,9 +153,8 @@ async function readBooking(
     }
   }
 
-  const db = getDb()
-  const [[format], prices, managerOk, [contract], [brand]] = await Promise.all([
-    db
+  const [[format], prices, parties] = await Promise.all([
+    getDb()
       .select({
         id: placementFormats.id,
         name: placementFormats.name,
@@ -173,45 +170,7 @@ async function readBooking(
       .where(eq(placementFormats.id, values.formatId))
       .limit(1),
     formatPrices(values.formatId),
-    // Прежнего менеджера брони не требуем заново: его могли отключить.
-    values.managerId && values.managerId !== current?.managerId
-      ? db
-          .select({ id: users.id })
-          .from(users)
-          .where(
-            and(
-              eq(users.id, values.managerId),
-              eq(users.isActive, true),
-              inArray(users.role, EDITORS),
-            ),
-          )
-          .limit(1)
-          .then((r) => r.length > 0)
-      : Promise.resolve(true),
-    db
-      .select({
-        id: contracts.id,
-        discount: contracts.discount,
-        status: contracts.status,
-        startDate: contracts.startDate,
-        endDate: contracts.endDate,
-      })
-      .from(contracts)
-      .where(
-        and(
-          eq(contracts.id, values.contractId),
-          eq(contracts.advertiserId, values.advertiserId),
-        ),
-      )
-      .limit(1),
-    db
-      .select({
-        status: advertisers.status,
-        creativeRequired: advertisers.creativeRequired,
-      })
-      .from(advertisers)
-      .where(eq(advertisers.id, values.advertiserId))
-      .limit(1),
+    checkParties(values, current),
   ])
   const refusal = formatRefusal(format, current?.formatId)
   if (!format || refusal) {
@@ -220,17 +179,8 @@ async function readBooking(
       state: { errors: { formatId: refusal ?? 'Формат не найден' } },
     }
   }
-  if (!managerOk) {
-    return { ok: false, state: { errors: { managerId: 'Менеджер не найден' } } }
-  }
-  if (!contract) {
-    return {
-      ok: false,
-      state: {
-        errors: { contractId: 'Договор не найден у этого рекламодателя' },
-      },
-    }
-  }
+  if (!parties.ok) return { ok: false, state: { errors: parties.errors } }
+  const { contract, creativeRequired } = parties
   // Рекламодатель не бронирует вне договора; сотрудника форма предупреждает.
   // Правку
   // старой заявки проверяем, только если сдвинули время или сменили договор.
@@ -281,20 +231,10 @@ async function readBooking(
       },
     }
   }
-  // Отключённый бренд новых броней не получает, старые править можно.
-  if (
-    brand?.status === 'paused' &&
-    values.advertiserId !== current?.advertiserId
-  ) {
-    return {
-      ok: false,
-      state: { errors: { advertiserId: 'Рекламодатель отключён' } },
-    }
-  }
   // «Рекламный ролик обязателен»: файл нужен новой брони и брони, которую
   // передают такому бренду. Созданные до включения флага правятся как раньше.
   if (
-    brand?.creativeRequired &&
+    creativeRequired &&
     !values.file &&
     (!current || current.advertiserId !== values.advertiserId)
   ) {

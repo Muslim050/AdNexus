@@ -33,8 +33,10 @@ import { formatSum } from '@/lib/forms'
 import { isEditor, type Role } from '@/lib/roles'
 import { nextHalfHour } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
+import type { OrderCatalog } from '@/lib/data/orderCatalog'
 import type { OrdersFilter } from '@/lib/data/orders'
 import { Kpi } from './Kpi'
+import { NewOrder } from './NewOrder'
 import { OrderCards } from './OrderCards'
 import { OrdersTable } from './OrdersTable'
 import { Pager } from './Pager'
@@ -93,6 +95,8 @@ interface Props {
   managers: ManagerChoice[]
   advertisers: AdvertiserChoice[]
   contracts: ContractChoice[]
+  /** Прайс для нового заказа; null — заказы оформлять нельзя. */
+  catalog: OrderCatalog | null
   role: Role
   currentUserId: string
 }
@@ -115,6 +119,7 @@ export function OrdersView({
   managers,
   advertisers,
   contracts,
+  catalog,
   role,
   currentUserId,
 }: Props) {
@@ -213,26 +218,37 @@ export function OrdersView({
         onPick={pickPeriod}
         action={
           canBook && (
-            <Button
-              onClick={() =>
-                setCreate((c) => ({
-                  open: true,
-                  round: c.round + 1,
-                  ...nextHalfHour(),
-                }))
-              }
-              disabled={
-                !formats.some((f) => f.isActive && isSingleSlot(f)) ||
-                contracts.length === 0
-              }
-              title={
-                contracts.length === 0 ? 'Для брони нужен договор' : undefined
-              }
-              className="h-[42px]"
-            >
-              <Plus size={17} />
-              {role === 'advertiser' ? 'Новая заявка' : 'Новая бронь'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {catalog && (
+                <NewOrder
+                  catalog={catalog}
+                  managers={managers}
+                  advertisers={advertisers}
+                  contracts={contracts}
+                  currentUserId={currentUserId}
+                />
+              )}
+              <Button
+                onClick={() =>
+                  setCreate((c) => ({
+                    open: true,
+                    round: c.round + 1,
+                    ...nextHalfHour(),
+                  }))
+                }
+                disabled={
+                  !formats.some((f) => f.isActive && isSingleSlot(f)) ||
+                  contracts.length === 0
+                }
+                title={
+                  contracts.length === 0 ? 'Для брони нужен договор' : undefined
+                }
+                className="h-[42px]"
+              >
+                <Plus size={17} />
+                {role === 'advertiser' ? 'Новая заявка' : 'Новая бронь'}
+              </Button>
+            </div>
           )
         }
       />
