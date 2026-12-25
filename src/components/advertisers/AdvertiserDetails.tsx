@@ -16,6 +16,7 @@ import { formatMoment, formatPeriod } from '@/lib/dates'
 import type { AttachedFile } from '@/lib/files'
 import { formatPercent } from '@/lib/forms'
 import { AgencyLinks, type BrandOption } from './AgencyLinks'
+import { Manager } from './parts'
 
 export interface BrandContract {
   id: string
@@ -92,6 +93,7 @@ export function AdvertiserDetails({
           <Item label="Контакт" value={a.contact || '—'} />
           <Item label="Почта" value={a.email || '—'} />
           <Item label="Договоров" value={String(list.length)} />
+          <Item label="Ответственный" value={<Manager advertiser={a} />} wide />
         </Block>
 
         <AgencyLinks

@@ -11,12 +11,17 @@ import { SwitchRow } from '@/components/ui/Switch'
 import {
   ADVERTISER_STATUS,
   BRAND_COLORS,
+  NO_MANAGER,
   type AdvertiserKind,
   type AdvertiserStatus,
 } from '@/lib/advertisers'
 import type { AttachedFile } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
+import { ROLE_INFO, type Role } from '@/lib/roles'
 import { CreateDrawer, FormDrawer } from './CreateDrawer'
+
+/** Кого можно назначить ответственным. Не admin — списка нет, поля тоже. */
+export type ManagerChoices = { id: string; name: string; role: Role }[] | null
 
 export interface AdvertiserInitial {
   id: string
@@ -30,9 +35,16 @@ export interface AdvertiserInitial {
   requisites: string
   color: string
   logo: AttachedFile | null
+  manager: { id: string; name: string } | null
 }
 
-export function NewAdvertiser({ kind }: { kind: AdvertiserKind }) {
+export function NewAdvertiser({
+  kind,
+  managers,
+}: {
+  kind: AdvertiserKind
+  managers: ManagerChoices
+}) {
   const agency = kind === 'agency'
   return (
     <CreateDrawer
@@ -47,7 +59,9 @@ export function NewAdvertiser({ kind }: { kind: AdvertiserKind }) {
       action={createAdvertiser}
       submitLabel="Добавить"
     >
-      {(state) => <AdvertiserFields state={state} kind={kind} />}
+      {(state) => (
+        <AdvertiserFields state={state} kind={kind} managers={managers} />
+      )}
     </CreateDrawer>
   )
 }
@@ -55,8 +69,10 @@ export function NewAdvertiser({ kind }: { kind: AdvertiserKind }) {
 /** Кнопка «Изменить» и панель правки рекламодателя. */
 export function EditAdvertiser({
   advertiser,
+  managers,
 }: {
   advertiser: AdvertiserInitial
+  managers: ManagerChoices
 }) {
   const [open, setOpen] = useState(false)
   const [round, setRound] = useState(0)
@@ -76,6 +92,7 @@ export function EditAdvertiser({
       </Button>
       <EditAdvertiserDrawer
         advertiser={advertiser}
+        managers={managers}
         open={open}
         onClose={() => setOpen(false)}
         round={round}
@@ -87,11 +104,13 @@ export function EditAdvertiser({
 /** Панель правки без кнопки — открытием управляет родитель. */
 export function EditAdvertiserDrawer({
   advertiser,
+  managers,
   open,
   onClose,
   round,
 }: {
   advertiser: AdvertiserInitial
+  managers: ManagerChoices
   open: boolean
   onClose: () => void
   round: number
@@ -116,6 +135,7 @@ export function EditAdvertiserDrawer({
           state={state}
           kind={advertiser.kind}
           initial={advertiser}
+          managers={managers}
         />
       )}
     </FormDrawer>
@@ -126,13 +146,29 @@ function AdvertiserFields({
   state,
   kind,
   initial,
+  managers,
 }: {
   state: FormState
   kind: AdvertiserKind
   initial?: AdvertiserInitial
+  managers: ManagerChoices
 }) {
   const { errors } = state
   const agency = kind === 'agency'
+  const options = (managers ?? []).map((m) => ({
+    value: m.id,
+    label: m.name,
+    hint: ROLE_INFO[m.role].label,
+  }))
+  // Прежний, которого больше нет в списке, остаётся выбранным.
+  const former = initial?.manager
+  if (former && !options.some((o) => o.value === former.id)) {
+    options.push({
+      value: former.id,
+      label: former.name,
+      hint: 'Не ведёт клиентов — лучше выбрать другого',
+    })
+  }
   return (
     <>
       {initial ? (
@@ -196,6 +232,21 @@ function AdvertiserFields({
           />
         </Field>
       </div>
+
+      {managers && (
+        <Field
+          label="Ответственный менеджер"
+          hint="Чей это клиент. Меняет только администратор."
+          error={errors?.managerId}
+        >
+          <SelectField
+            name="managerId"
+            defaultValue={initial?.manager?.id ?? NO_MANAGER}
+            invalid={!!errors?.managerId}
+            options={[{ value: NO_MANAGER, label: 'Не назначен' }, ...options]}
+          />
+        </Field>
+      )}
 
       {/* Правило бренда: у агентства ролик требует тот, кого оно размещает. */}
       {!agency && (

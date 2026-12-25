@@ -4,7 +4,7 @@ import { asc, count, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
 import { requireRole } from '@/lib/auth'
-import { ROLES, STAFF } from '@/lib/roles'
+import { ROLES, STAFF, type Role } from '@/lib/roles'
 
 export interface AdvertiserAccount {
   id: string
@@ -25,8 +25,18 @@ export interface ClientLink {
   endDate: string | null
 }
 
+/** Ответственный за клиента; его могли отключить или сменить ему роль. */
+export interface ClientManager {
+  id: string
+  name: string
+  role: Role
+  isActive: boolean
+}
+
 export type AdvertiserRow = typeof advertisers.$inferSelect & {
   contractsCount: number
+  /** null — не назначен. */
+  manager: ClientManager | null
   /** Бренды агентства или агентства бренда: новые сверху. */
   links: ClientLink[]
   /** Учётные записи бренда — доступ в кабинет. */
@@ -37,7 +47,7 @@ export type AdvertiserRow = typeof advertisers.$inferSelect & {
 export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
   await requireRole(STAFF)
   const db = getDb()
-  const [rows, accounts, links] = await Promise.all([
+  const [rows, accounts, links, managers] = await Promise.all([
     db
       .select({ advertiser: advertisers, contractsCount: count(contracts.id) })
       .from(advertisers)
@@ -62,11 +72,21 @@ export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
       .select()
       .from(agencyBrands)
       .orderBy(desc(agencyBrands.startDate), desc(agencyBrands.createdAt)),
+    db
+      .selectDistinct({
+        id: users.id,
+        name: users.name,
+        role: users.role,
+        isActive: users.isActive,
+      })
+      .from(users)
+      .innerJoin(advertisers, eq(advertisers.managerId, users.id)),
   ])
   const names = new Map(rows.map((r) => [r.advertiser.id, r.advertiser.name]))
   return rows.map((r) => ({
     ...r.advertiser,
     contractsCount: r.contractsCount,
+    manager: managers.find((m) => m.id === r.advertiser.managerId) ?? null,
     links: links.flatMap(({ id, agencyId, brandId, startDate, endDate }) => {
       const other =
         agencyId === r.advertiser.id

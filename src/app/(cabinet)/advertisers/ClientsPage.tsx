@@ -10,8 +10,9 @@ import { SubTabs } from '@/components/ui/SubTabs'
 import type { AdvertiserKind } from '@/lib/advertisers'
 import { requireSection } from '@/lib/auth'
 import { listAdvertisers } from '@/lib/data/advertisers'
+import { managerOptions } from '@/lib/data/bookings'
 import { listContracts } from '@/lib/data/contracts'
-import { isEditor } from '@/lib/roles'
+import { isEditor, isOwner } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { ADVERTISER_TABS } from './tabs'
 
@@ -55,9 +56,13 @@ export function ClientsPage({ kind }: { kind: AdvertiserKind }) {
 
 async function load(kind: AdvertiserKind) {
   const user = await requireSection('/advertisers')
-  const all = await listAdvertisers()
+  const [all, managers] = await Promise.all([
+    listAdvertisers(),
+    isOwner(user.role) ? managerOptions() : null,
+  ])
   return {
     all,
+    managers,
     rows: all.filter((a) => a.kind === kind),
     canCreate: isEditor(user.role),
   }
@@ -75,12 +80,15 @@ async function View({ kind }: { kind: AdvertiserKind }) {
 }
 
 async function CreateAction({ kind }: { kind: AdvertiserKind }) {
-  const { rows, canCreate } = await load(kind)
-  return canCreate && rows.length > 0 && <NewAdvertiser kind={kind} />
+  const { rows, canCreate, managers } = await load(kind)
+  return (
+    canCreate &&
+    rows.length > 0 && <NewAdvertiser kind={kind} managers={managers} />
+  )
 }
 
 async function Clients({ kind }: { kind: AdvertiserKind }) {
-  const [{ all, rows, canCreate }, contracts] = await Promise.all([
+  const [{ all, rows, canCreate, managers }, contracts] = await Promise.all([
     load(kind),
     listContracts(),
   ])
@@ -90,7 +98,7 @@ async function Clients({ kind }: { kind: AdvertiserKind }) {
         icon={TEXT[kind].icon}
         title={TEXT[kind].empty}
         description={TEXT[kind].hint}
-        action={canCreate && <NewAdvertiser kind={kind} />}
+        action={canCreate && <NewAdvertiser kind={kind} managers={managers} />}
       />
     )
   }
@@ -114,6 +122,7 @@ async function Clients({ kind }: { kind: AdvertiserKind }) {
         file: c.file,
       }))}
       canEdit={canCreate}
+      managers={managers}
     />
   )
 }

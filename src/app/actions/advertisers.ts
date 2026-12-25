@@ -5,11 +5,13 @@ import { eq } from 'drizzle-orm'
 import { del } from '@vercel/blob'
 import { getDb } from '@/db'
 import { advertisers } from '@/db/schema'
-import { isAdvertiserStatus, isBrandColor } from '@/lib/advertisers'
+import { NO_MANAGER, isAdvertiserStatus, isBrandColor } from '@/lib/advertisers'
 import { requireRole } from '@/lib/auth'
 import { parseAttachedFile } from '@/lib/files'
+import { leadsBookings } from '@/lib/data/parties'
 import { isEmail, text, type FormState } from '@/lib/forms'
-import { EDITORS } from '@/lib/roles'
+import { isUuid } from '@/lib/packages'
+import { EDITORS, isOwner, type SessionUser } from '@/lib/roles'
 
 /** Поля рекламодателя из формы — общие для создания и правки. */
 function readAdvertiser(fd: FormData) {
@@ -41,6 +43,25 @@ function readAdvertiser(fd: FormData) {
   return { ok: true as const, values: { ...values, status, color, logo } }
 }
 
+/**
+ * Ответственный из формы admin; undefined — не менять: у остальных поля нет, а
+ * присланное не учитываем, иначе менеджер взял бы себе чужого клиента.
+ */
+async function readManager(
+  fd: FormData,
+  user: SessionUser,
+  current: string | null = null,
+): Promise<{ managerId?: string | null; error?: string }> {
+  if (!isOwner(user.role) || !fd.has('managerId')) return {}
+  const id = text(fd, 'managerId', 36)
+  if (!id || id === NO_MANAGER) return { managerId: null }
+  // Прежнего могли отключить — остальную правку клиента это не держит.
+  if (id === current || (isUuid(id) && (await leadsBookings(id)))) {
+    return { managerId: id }
+  }
+  return { error: 'Этот сотрудник не ведёт клиентов — выберите другого' }
+}
+
 function refresh() {
   revalidatePath('/advertisers')
   revalidatePath('/advertisers/agencies')
@@ -55,19 +76,23 @@ export async function createAdvertiser(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   const read = readAdvertiser(fd)
   if (!read.ok) return { errors: read.errors }
+  const picked = await readManager(fd, user)
+  if (picked.error) return { errors: { managerId: picked.error } }
+  // Кто завёл клиента, тот за него и отвечает; admin назначает сам.
+  const managerId = isOwner(user.role) ? picked.managerId : user.id
   // Вид — только здесь: правка его не меняет.
   const kind = text(fd, 'kind', 10) === 'agency' ? 'agency' : 'brand'
 
   await getDb()
     .insert(advertisers)
-    .values({ ...read.values, kind })
+    .values({ ...read.values, kind, managerId })
   refresh()
   return {
     ok: true,
-    message: `${kind === 'agency' ? 'Агентство' : 'Рекламодатель'} ${read.values.name} ${kind === 'agency' ? 'добавлено' : 'добавлен'}`,
+    message: `${kind === 'agency' ? 'Агентство' : 'Рекламодатель'} ${read.values.name} ${kind === 'agency' ? 'добавлено' : 'добавлен'}${isOwner(user.role) ? '' : ', ответственный — вы'}`,
   }
 }
 
@@ -76,20 +101,31 @@ export async function updateAdvertiser(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRole(EDITORS)
   const id = text(fd, 'id', 36)
   const read = readAdvertiser(fd)
   if (!read.ok) return { errors: read.errors }
 
   const db = getDb()
   const [existing] = await db
-    .select({ logo: advertisers.logo, kind: advertisers.kind })
+    .select({
+      logo: advertisers.logo,
+      kind: advertisers.kind,
+      managerId: advertisers.managerId,
+    })
     .from(advertisers)
     .where(eq(advertisers.id, id))
     .limit(1)
   if (!existing) return { error: 'Рекламодатель не найден' }
 
-  await db.update(advertisers).set(read.values).where(eq(advertisers.id, id))
+  const picked = await readManager(fd, user, existing.managerId)
+  if (picked.error) return { errors: { managerId: picked.error } }
+
+  await db
+    .update(advertisers)
+    // managerId: undefined Drizzle не пишет — остаётся прежний.
+    .set({ ...read.values, managerId: picked.managerId })
+    .where(eq(advertisers.id, id))
 
   if (existing.logo && existing.logo.pathname !== read.values.logo?.pathname) {
     try {

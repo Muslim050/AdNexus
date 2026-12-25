@@ -38,6 +38,10 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
   },
 }
 
+/** Admin: сотрудники, роли и чей клиент. */
+export const isOwner = (role: Role) =>
+  (OWNERS as readonly Role[]).includes(role)
+
 /** Что кому можно — для вкладки «Роли и права». own — только своё. */
 export const PERMISSIONS: {
   label: string
@@ -71,6 +75,7 @@ export const PERMISSIONS: {
   { label: 'Вносить факт публикации', roles: EDITORS },
   { label: 'Смотреть бренды, договоры и справочник', roles: STAFF },
   { label: 'Добавлять и менять бренды и договоры', roles: EDITORS },
+  { label: 'Назначать клиенту ответственного менеджера', roles: OWNERS },
   { label: 'Выдавать доступ рекламодателям', roles: EDITORS },
   { label: 'Менять форматы, пакеты и цены в справочнике', roles: EDITORS },
   { label: 'Менять правила каналов и закрывать даты', roles: EDITORS },

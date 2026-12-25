@@ -80,5 +80,8 @@ export async function updateStaff(
   }
 
   revalidatePath('/staff')
+  // Там он — ответственный за клиентов.
+  revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   return { ok: true, message: `Сотрудник ${read.values.login} сохранён` }
 }

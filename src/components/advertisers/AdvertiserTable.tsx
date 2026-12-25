@@ -1,20 +1,23 @@
 import { Table, Td, Th, Tr } from '@/components/ui/Table'
+import type { ManagerChoices } from '@/components/forms/NewAdvertiser'
 import type { AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { formatMoment } from '@/lib/dates'
-import { Access, Brand, Edit, activeLinks, opensCard } from './parts'
+import { Access, Brand, Edit, Manager, activeLinks, opensCard } from './parts'
 
 export function AdvertiserTable({
   kind,
   rows,
   today,
   canEdit,
+  managers,
   onOpen,
 }: {
   kind: AdvertiserKind
   rows: AdvertiserRow[]
   today: string
   canEdit: boolean
+  managers: ManagerChoices
   onOpen: (id: string) => void
 }) {
   return (
@@ -26,6 +29,7 @@ export function AdvertiserTable({
           {kind === 'agency' && <Th>Ведёт бренды</Th>}
           <Th>Юр. лицо</Th>
           <Th>Контакт</Th>
+          <Th>Ответственный</Th>
           <Th className="text-right">Договоров</Th>
           <Th>Доступ в кабинет</Th>
           <Th>Добавлен</Th>
@@ -53,6 +57,9 @@ export function AdvertiserTable({
                 <span className="block text-xs text-ink-muted">{a.email}</span>
               )}
             </Td>
+            <Td>
+              <Manager advertiser={a} />
+            </Td>
             <Td className="text-right tnum">{a.contractsCount}</Td>
             <Td>
               <Access advertiser={a} canEdit={canEdit} />
@@ -60,7 +67,7 @@ export function AdvertiserTable({
             <Td className="tnum">{formatMoment(a.createdAt)}</Td>
             {canEdit && (
               <Td>
-                <Edit advertiser={a} />
+                <Edit advertiser={a} managers={managers} />
               </Td>
             )}
           </Tr>

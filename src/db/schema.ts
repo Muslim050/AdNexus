@@ -91,6 +91,8 @@ export const advertisers = pgTable(
     creativeRequired: boolean('creative_required').notNull().default(false),
     /** Реквизиты — по строке на пункт. */
     requisites: text('requisites').notNull().default(''),
+    /** Ответственный менеджер: чей это клиент. Назначает только admin. */
+    managerId: uuid('manager_id').references((): AnyPgColumn => users.id),
     color: text('color').notNull().default('#0E7745'),
     /** Логотип в приватном Blob; без него — инициалы на цвете бренда. */
     logo: jsonb('logo').$type<AttachedFile>(),

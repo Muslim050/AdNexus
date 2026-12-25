@@ -1,9 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { EditAdvertiserDrawer } from '@/components/forms/NewAdvertiser'
+import {
+  EditAdvertiserDrawer,
+  type ManagerChoices,
+} from '@/components/forms/NewAdvertiser'
 import { ListOrGrid } from '@/components/ui/ListOrGrid'
-import type { AdvertiserKind } from '@/lib/advertisers'
+import { managerText, type AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { AdvertiserDetails, type BrandContract } from './AdvertiserDetails'
 import { AdvertiserGrid } from './AdvertiserGrid'
@@ -19,6 +22,7 @@ export function AdvertisersView({
   today,
   contracts,
   canEdit,
+  managers,
 }: {
   kind: AdvertiserKind
   rows: AdvertiserRow[]
@@ -27,6 +31,7 @@ export function AdvertisersView({
   today: string
   contracts: BrandContract[]
   canEdit: boolean
+  managers: ManagerChoices
 }) {
   // Бренд берём из свежих данных по id: после правки карточка обновится сама.
   const [openId, setOpenId] = useState<string | null>(null)
@@ -39,11 +44,19 @@ export function AdvertisersView({
       a.legalName,
       a.contact,
       a.email,
+      managerText(a),
       ...a.accounts.map((u) => u.login),
       ...a.links.map((l) => l.name),
     ]),
   )
-  const list = { kind, rows: found, today, canEdit, onOpen: setOpenId }
+  const list = {
+    kind,
+    rows: found,
+    today,
+    canEdit,
+    managers,
+    onOpen: setOpenId,
+  }
 
   return (
     <>
@@ -52,8 +65,8 @@ export function AdvertisersView({
         onChange={setQuery}
         placeholder={
           kind === 'agency'
-            ? 'Агентство, бренд, контакт или логин'
-            : 'Бренд, агентство, контакт или логин'
+            ? 'Агентство, бренд, контакт, менеджер или логин'
+            : 'Бренд, агентство, контакт, менеджер или логин'
         }
         found={found.length}
         total={rows.length}
@@ -83,6 +96,7 @@ export function AdvertisersView({
       {edited && (
         <EditAdvertiserDrawer
           advertiser={edited}
+          managers={managers}
           open={editing.open}
           onClose={() => setEditing((e) => ({ ...e, open: false }))}
           round={editing.round}

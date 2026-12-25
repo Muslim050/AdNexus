@@ -3,10 +3,13 @@ import {
   AdvertiserAccount,
   NewAdvertiserAccess,
 } from '@/components/forms/AdvertiserAccess'
-import { EditAdvertiser } from '@/components/forms/NewAdvertiser'
+import {
+  EditAdvertiser,
+  type ManagerChoices,
+} from '@/components/forms/NewAdvertiser'
 import { Badge } from '@/components/ui/Badge'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
-import { ADVERTISER_STATUS } from '@/lib/advertisers'
+import { ADVERTISER_STATUS, managerText } from '@/lib/advertisers'
 import { linkActive } from '@/lib/agencies'
 import { cn } from '@/lib/cn'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
@@ -91,8 +94,24 @@ export function Access({
   )
 }
 
-export function Edit({ advertiser }: { advertiser: AdvertiserRow }) {
-  return <EditAdvertiser advertiser={advertiser} />
+/** Ответственный менеджер; не назначен или отключён — заметно. */
+export function Manager({ advertiser: a }: { advertiser: AdvertiserRow }) {
+  const text = managerText(a)
+  return (
+    <span className={cn(text !== a.manager?.name && 'text-warning')}>
+      {text}
+    </span>
+  )
+}
+
+export function Edit({
+  advertiser,
+  managers,
+}: {
+  advertiser: AdvertiserRow
+  managers: ManagerChoices
+}) {
+  return <EditAdvertiser advertiser={advertiser} managers={managers} />
 }
 
 /** Номер договора кнопкой — чтобы карточка открывалась и с клавиатуры. */

@@ -6,6 +6,22 @@ import { contractFits } from '@/lib/agencies'
 import { EDITORS } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 
+/** Может вести брони и клиентов: включён и вправе их менять. */
+export async function leadsBookings(id: string) {
+  const [row] = await getDb()
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        eq(users.id, id),
+        eq(users.isActive, true),
+        inArray(users.role, EDITORS),
+      ),
+    )
+    .limit(1)
+  return !!row
+}
+
 /**
  * Менеджер, договор и рекламодатель брони или заказа: договор — этого бренда
  * или агентства, которое его сегодня ведёт, менеджер ведёт брони, никто не
@@ -25,18 +41,7 @@ export async function checkParties(
   const db = getDb()
   const [managerOk, [found], [brand], links] = await Promise.all([
     next.managerId && next.managerId !== current?.managerId
-      ? db
-          .select({ id: users.id })
-          .from(users)
-          .where(
-            and(
-              eq(users.id, next.managerId),
-              eq(users.isActive, true),
-              inArray(users.role, EDITORS),
-            ),
-          )
-          .limit(1)
-          .then((r) => r.length > 0)
+      ? leadsBookings(next.managerId)
       : Promise.resolve(true),
     db
       .select({
