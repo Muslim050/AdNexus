@@ -63,6 +63,8 @@ export interface ContractChoice {
   campaignName: string
   startDate: string | null
   endDate: string | null
+  /** «Оплата до» договора. */
+  paymentDate: string | null
   status: ContractStatus
   discount: string
   file: AttachedFile | null

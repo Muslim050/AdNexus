@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, it } from 'node:test'
 import { openClient } from './db/neon'
-import { brand, format, setupStand, single } from './db/stand'
+import { brand, format, person, setupStand, single } from './db/stand'
 
 /** Миграции до `last` включительно — база, какой она была перед следующей. */
 function migrationsUpTo(last: number) {
@@ -29,6 +29,24 @@ setupStand(async () => {
   client = await brand()
 }, migrationsUpTo(15))
 
+/** Как drizzle-kit: вся миграция — одна транзакция. */
+async function migrate(
+  db: Awaited<ReturnType<typeof openClient>>,
+  name: string,
+) {
+  await db.query('begin')
+  try {
+    const file = readFileSync(`drizzle/${name}.sql`, 'utf8')
+    for (const statement of file.split('--> statement-breakpoint')) {
+      await db.query(statement)
+    }
+    await db.query('commit')
+  } catch (err) {
+    await db.query('rollback')
+    throw err
+  }
+}
+
 it('0016 переносит каждую выплату в поступление с одним зачётом', async () => {
   const db = await openClient()
   try {
@@ -46,20 +64,7 @@ it('0016 переносит каждую выплату в поступлени�
     await pay(paid.id, 600_000, 'вторая')
     await pay(orphan.id, 1, 'без договора')
 
-    // Как drizzle-kit: вся миграция — одна транзакция.
-    const apply = async () => {
-      await db.query('begin')
-      try {
-        const file = readFileSync('drizzle/0016_payments.sql', 'utf8')
-        for (const statement of file.split('--> statement-breakpoint')) {
-          await db.query(statement)
-        }
-        await db.query('commit')
-      } catch (err) {
-        await db.query('rollback')
-        throw err
-      }
-    }
+    const apply = () => migrate(db, '0016_payments')
     // Деньги без договора потерялись бы: миграция не проходит целиком.
     await assert.rejects(apply(), /contract_id/)
     const { rows } = await db.query(`select to_regclass('payments') as made`)
@@ -94,6 +99,65 @@ it('0016 переносит каждую выплату в поступлени�
         credited: amount,
       })),
     )
+  } finally {
+    await db.end()
+  }
+})
+
+it('0017 даёт прежним заказам срок договора, если он не прошёл', async () => {
+  const db = await openClient()
+  try {
+    const manager = await person('manager')
+    const { id: contract } = client.contract
+    await db.query(
+      `update contracts set payment_date = '2026-03-10' where id = $1`,
+      [contract],
+    )
+    // 10 марта 23:30 и 11 марта 00:30 по Ташкенту.
+    for (const at of ['2026-03-10T18:30:00Z', '2026-03-10T19:30:00Z']) {
+      await db.query(
+        `insert into orders (advertiser_id, contract_id, campaign_name, manager_id, request_key, created_by, created_at)
+         values ($1, $2, 'Весна', $3, gen_random_uuid(), 'тест', $4)`,
+        [client.id, contract, manager.id, at],
+      )
+    }
+    await migrate(db, '0017_payment_due')
+    const { rows } = await db.query(
+      'select payment_due::text as due from orders order by created_at',
+    )
+    assert.deepEqual(
+      rows.map((r) => r.due),
+      ['2026-03-10', null],
+    )
+  } finally {
+    await db.end()
+  }
+})
+
+it('0018 не удаляет копию, пока в ней есть выплата без поступления', async () => {
+  const db = await openClient()
+  const left = async () =>
+    (await db.query(`select to_regclass('booking_payments') as t`)).rows[0].t
+  try {
+    const late = await single(client, (await format()).id)
+    await db.query(
+      `insert into booking_payments (booking_id, amount, paid_at, created_by)
+       values ($1, 5, now(), 'старая версия')`,
+      [late.id],
+    )
+    await assert.rejects(
+      migrate(db, '0018_drop_booking_payments'),
+      /1 выплат нет в payments/,
+    )
+    assert.ok(await left())
+    await db.query('delete from booking_payments where booking_id = $1', [
+      late.id,
+    ])
+    await migrate(db, '0018_drop_booking_payments')
+    assert.equal(await left(), null)
+    // Сами поступления на месте.
+    const { rows } = await db.query('select count(*)::int as n from payments')
+    assert.equal(rows[0].n, 2)
   } finally {
     await db.end()
   }

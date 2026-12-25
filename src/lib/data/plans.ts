@@ -60,6 +60,7 @@ const ordersQuery = (where: SQL | undefined) =>
       advertiserLogo: advertisers.logo,
       advertiserColor: advertisers.color,
       contractId: orders.contractId,
+      paymentDue: orders.paymentDue,
       contractNumber: contracts.number,
       managerName: users.name,
     })
@@ -200,6 +201,7 @@ export async function listPlans({
               dueDate: s.dueDate,
               done: s.doneAt !== null,
             })),
+            paymentDue: o.paymentDue,
           },
           today,
         ),
@@ -269,6 +271,7 @@ export async function orderPlan(id: string) {
           dueDate: s.dueDate,
           done: s.doneAt !== null,
         })),
+        paymentDue: order.paymentDue,
       },
       todayTashkent(),
     ),

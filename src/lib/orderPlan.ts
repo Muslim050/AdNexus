@@ -1,5 +1,6 @@
 import type { BadgeTone } from '@/components/ui/Badge'
 import type { FactOutcome } from './facts'
+import { daysLate } from './week'
 
 /* ------------------------- запреты на публикации ------------------------- */
 
@@ -71,6 +72,8 @@ interface OrderParts {
     outcome: FactOutcome | null
   }[]
   services: { dueDate: string; done: boolean }[]
+  /** «Оплатить до» заказа. */
+  paymentDue: string | null
 }
 
 /** Сумма денег без ошибок округления: складываем тийины. */
@@ -82,7 +85,7 @@ export const sumMoney = (values: number[]) =>
  * услуг. Деньги — по публикациям, а у позиций без публикаций — по самой позиции.
  */
 export function orderSummary(
-  { items, publications, services }: OrderParts,
+  { items, publications, services, paymentDue }: OrderParts,
   today: string,
 ) {
   const released = publications.filter((p) => p.outcome === 'published').length
@@ -106,6 +109,16 @@ export function orderSummary(
   const withSlots = new Set(publications.map((p) => p.itemId))
   const separate = items.filter((i) => !withSlots.has(i.id))
   const charged = [...publications, ...separate]
+  /** Переплата одной строки не гасит долг другой. */
+  const leftOf = (rows: { amount: string; paid: string }[]) =>
+    sumMoney(rows.map((c) => Math.max(0, Number(c.amount) - Number(c.paid))))
+  // За невышедшую публикацию не торопим, хотя в остатке она есть.
+  const late = daysLate(paymentDue, today)
+    ? leftOf([
+        ...publications.filter((p) => p.outcome !== 'missed'),
+        ...separate,
+      ])
+    : 0
   return {
     state,
     released,
@@ -119,10 +132,10 @@ export function orderSummary(
     /** Сумма позиций без публикаций. */
     servicesAmount: sumMoney(separate.map((i) => Number(i.amount))),
     paid: sumMoney(charged.map((c) => Number(c.paid))),
-    /** Переплата одной строки не гасит долг другой. */
-    left: sumMoney(
-      charged.map((c) => Math.max(0, Number(c.amount) - Number(c.paid))),
-    ),
+    left: leftOf(charged),
+    /** Просроченный остаток и на сколько дней. */
+    late,
+    lateDays: late > 0 ? daysLate(paymentDue, today) : 0,
   }
 }
 

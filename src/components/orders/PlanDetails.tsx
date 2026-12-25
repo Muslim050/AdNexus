@@ -55,6 +55,7 @@ import { safeAction } from '@/lib/safeAction'
 import { longDay } from '@/lib/week'
 import { AddPosition } from './AddPosition'
 import { Kpi } from './Kpi'
+import { PaymentDue } from './PaymentDue'
 import { OrderBadge } from './PlansView'
 import { OrderStatus } from './parts'
 import { shortDay } from './shortDay'
@@ -161,7 +162,12 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
             icon={Wallet}
             label="Оплачено"
             value={formatSum(s.paid)}
-            note={`остаток ${formatSum(s.left)}`}
+            note={
+              s.late > 0
+                ? `остаток ${formatSum(s.left)}, просрочено ${formatSum(s.late)}`
+                : `остаток ${formatSum(s.left)}`
+            }
+            alert={s.late > 0}
           />
         </div>
 
@@ -170,6 +176,12 @@ export function PlanDetails({ plan, role, today, editing }: Props) {
           <Item label="Договор" value={`№ ${plan.contractNumber}`} mono />
           <Item label="Рекламная кампания" value={plan.campaignName} />
           <Item label="Менеджер" value={plan.managerName} />
+          <PaymentDue
+            orderId={plan.id}
+            due={plan.paymentDue}
+            summary={s}
+            canEdit={!!editing}
+          />
           <Item
             label="Оформлен"
             value={`${formatMoment(plan.createdAt)}, ${plan.createdBy}`}

@@ -79,6 +79,12 @@ export function addDays(iso: string, days: number): string {
   return toIso(d)
 }
 
+/** На сколько дней прошёл срок. Сам день срока — ещё не просрочка: 0. */
+export function daysLate(due: string | null, today: string): number {
+  if (!due || due >= today) return 0
+  return (toDate(today).getTime() - toDate(due).getTime()) / 86_400_000
+}
+
 /** Понедельник недели, в которой лежит дата. */
 export function startOfWeek(iso: string): string {
   return addDays(iso, -dayOfWeek(iso))

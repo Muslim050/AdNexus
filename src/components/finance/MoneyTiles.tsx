@@ -1,4 +1,11 @@
-import { Coins, Hourglass, PiggyBank, Wallet } from 'lucide-react'
+import {
+  AlarmClock,
+  CalendarOff,
+  Coins,
+  Hourglass,
+  PiggyBank,
+  Wallet,
+} from 'lucide-react'
 import { Kpi } from '@/components/orders/Kpi'
 import type { Totals } from '@/lib/finance'
 import { formatSum } from '@/lib/forms'
@@ -6,7 +13,7 @@ import { formatSum } from '@/lib/forms'
 /** Плитки сводки и договора. */
 export function MoneyTiles({ totals: t }: { totals: Totals }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+    <div className="grid gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
       <Kpi
         icon={Coins}
         label="Начислено"
@@ -28,6 +35,23 @@ export function MoneyTiles({ totals: t }: { totals: Totals }) {
         label="Осталось"
         value={formatSum(t.left)}
         note="переплата одной строки не гасит долг другой"
+      />
+      <Kpi
+        icon={AlarmClock}
+        label="Просрочено"
+        value={formatSum(t.late)}
+        note={
+          t.late > 0
+            ? `самой давней просрочке ${t.lateDays} дн.`
+            : 'без заявок и невышедших публикаций'
+        }
+        alert={t.late > 0}
+      />
+      <Kpi
+        icon={CalendarOff}
+        label="Без срока"
+        value={formatSum(t.undated)}
+        note="дата оплаты не указана или прошла до брони"
       />
       <Kpi
         icon={PiggyBank}

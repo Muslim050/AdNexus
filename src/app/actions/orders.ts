@@ -59,6 +59,7 @@ import {
 } from '@/lib/orders'
 import { isUuid, uuids } from '@/lib/packages'
 import { EDITORS, type SessionUser } from '@/lib/roles'
+import { isIsoDate } from '@/lib/week'
 
 type Errors = Record<string, string>
 
@@ -165,6 +166,10 @@ interface OrderValues {
   comment: string
 }
 
+/** Срок оплаты: дата, null — не задан, false — такой даты нет. */
+const dueField = (value: string) =>
+  !value ? null : isIsoDate(value) ? value : false
+
 /** Проверяет и записывает заказ. null — записан, иначе ответ с ошибками. */
 async function placeOrder(
   user: SessionUser,
@@ -186,6 +191,9 @@ async function placeOrder(
   if (!isUuid(values.managerId)) errors.managerId = 'Выберите менеджера'
   if (!values.campaignName) errors.campaignName = 'Укажите рекламную кампанию'
 
+  const paymentDue = dueField(text(fd, 'paymentDue', 10))
+  if (paymentDue === false) errors.paymentDue = 'Неверная дата'
+
   const checked = await checkPositions(fd, values, errors)
   if ('state' in checked) return checked.state
   const { items, placements, reason } = checked
@@ -195,9 +203,13 @@ async function placeOrder(
   return save(placements, () =>
     db.batch([
       // Первым — сам заказ: вторая отправка той же формы ждёт здесь.
-      db
-        .insert(orders)
-        .values({ ...values, id: orderId, requestKey, createdBy: user.name }),
+      db.insert(orders).values({
+        ...values,
+        paymentDue: paymentDue || null,
+        id: orderId,
+        requestKey,
+        createdBy: user.name,
+      }),
       ...positionRows({ orderId, values, reason, user, items, placements }),
     ]),
   )
@@ -830,6 +842,31 @@ async function removalRefusal(
   return facts.length
     ? 'Есть факт выхода — сначала удалите его'
     : 'Оплата изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз'
+}
+
+/** «Оплатить до» заказа; пустая строка убирает срок. */
+export async function setPaymentDue(
+  orderId: string,
+  value: string,
+): Promise<FormState> {
+  await requireRole(EDITORS)
+  const paymentDue = dueField(value)
+  if (paymentDue === false) return { error: 'Неверная дата' }
+  const updated = isUuid(orderId)
+    ? await getDb()
+        .update(orders)
+        .set({ paymentDue, updatedAt: new Date() })
+        .where(eq(orders.id, orderId))
+        .returning({ id: orders.id })
+    : []
+  refresh()
+  if (!updated.length) return { error: ORDER_GONE }
+  return {
+    ok: true,
+    message: paymentDue
+      ? `Оплатить до ${formatDay(paymentDue)}`
+      : 'Срок оплаты убран',
+  }
 }
 
 /** Отметить услугу выполненной или снять отметку. */

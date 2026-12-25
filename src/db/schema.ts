@@ -319,6 +319,8 @@ export const orders = pgTable(
       .notNull()
       .references(() => users.id),
     comment: text('comment').notNull().default(''),
+    /** «Оплатить до». null — срока нет, такой долг просрочкой не считается. */
+    paymentDue: date('payment_due', { mode: 'string' }),
     /** Ключ открытой формы: повтор отправки второй заказ не создаёт. */
     requestKey: uuid('request_key').notNull(),
     createdBy: text('created_by').notNull(),
@@ -523,30 +525,6 @@ export const paymentAllocations = pgTable(
       sql`num_nonnulls(${t.bookingId}, ${t.orderItemId}) = 1`,
     ),
   ],
-)
-
-/**
- * Прежние выплаты по броням — копия до переноса в payments. Код её не читает и
- * не пишет; удалим, когда сверим перенос.
- */
-export const bookingPayments = pgTable(
-  'booking_payments',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    bookingId: uuid('booking_id')
-      .notNull()
-      .references(() => bookings.id, { onDelete: 'cascade' }),
-    amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
-    /** Дату и время оплаты задаёт admin — можно задним числом. */
-    paidAt: timestamp('paid_at', { withTimezone: true }).notNull(),
-    seq: bigint('seq', { mode: 'number' })
-      .notNull()
-      .generatedAlwaysAsIdentity(),
-    comment: text('comment').notNull().default(''),
-    createdBy: text('created_by').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [index('booking_payments_booking_idx').on(t.bookingId, t.paidAt)],
 )
 
 /**

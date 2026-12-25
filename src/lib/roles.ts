@@ -47,7 +47,10 @@ export const PERMISSIONS: {
   { label: 'Смотреть календарь и заказы', roles: STAFF, own: ['advertiser'] },
   { label: 'Бронировать слоты', roles: EDITORS, own: ['advertiser'] },
   { label: 'Оформлять заказы из нескольких позиций', roles: EDITORS },
-  { label: 'Менять позиции заказа и отменять его', roles: EDITORS },
+  {
+    label: 'Менять позиции и срок оплаты заказа, отменять его',
+    roles: EDITORS,
+  },
   { label: 'Отмечать выполнение услуг', roles: EDITORS },
   {
     label: 'Менять и снимать брони',

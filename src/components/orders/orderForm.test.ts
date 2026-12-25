@@ -16,6 +16,7 @@ import {
   positionQuote,
   settle,
   shownSlots,
+  suggestedDue,
   toRequest,
   withQuantity,
   withTarget,
@@ -186,4 +187,13 @@ describe('форма заказа', () => {
     assert.ok(keys.every(isUuid))
     assert.equal(new Set(keys).size, 50)
   })
+})
+
+it('«Оплатить до» — из договора, прошедшую дату не подставляем', () => {
+  const due = (paymentDate: string | null) =>
+    suggestedDue({ paymentDate }, '2027-01-10')
+  assert.equal(due('2027-01-10'), '2027-01-10')
+  assert.equal(due('2027-01-09'), '')
+  assert.equal(due(null), '')
+  assert.equal(suggestedDue(undefined, '2027-01-10'), '')
 })

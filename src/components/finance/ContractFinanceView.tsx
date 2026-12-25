@@ -19,7 +19,7 @@ import { MoneyCells } from './MoneyCells'
 import { MoneyTiles } from './MoneyTiles'
 
 const ROW =
-  'flex w-full flex-col gap-3 px-4 py-3 text-left transition-colors hover:bg-indigo-50/40 focus-ring lg:flex-row lg:items-center lg:justify-between'
+  'flex w-full flex-col gap-3 px-4 py-3 text-left transition-colors hover:bg-indigo-50/40 focus-ring xl:flex-row xl:items-center xl:justify-between'
 
 /** Страница договора: за что начислено, что оплачено и куда ушли деньги. */
 export function ContractFinanceView({
@@ -69,7 +69,15 @@ export function ContractFinanceView({
               {f.orders.map((o) => (
                 <li key={o.id}>
                   <Link href={`/orders/plans/${o.id}`} className={ROW}>
-                    <Name title={`Заказ № ${o.number}`} note={o.campaignName} />
+                    <Name
+                      title={`Заказ № ${o.number}`}
+                      note={[
+                        o.campaignName,
+                        o.paymentDue
+                          ? `оплатить до ${formatDay(o.paymentDue)}`
+                          : 'срок оплаты не задан',
+                      ].join(' · ')}
+                    />
                     <MoneyCells totals={o} />
                   </Link>
                 </li>
@@ -96,19 +104,7 @@ export function ContractFinanceView({
                         .filter(Boolean)
                         .join(' · ')}
                     />
-                    <MoneyCells
-                      totals={{
-                        total: Number(slot.amount),
-                        requests:
-                          slot.status === 'sent' ? Number(slot.amount) : 0,
-                        paid: Number(slot.paid),
-                        left: Math.max(
-                          0,
-                          Number(slot.amount) - Number(slot.paid),
-                        ),
-                        advance: 0,
-                      }}
-                    />
+                    <MoneyCells totals={slot.totals} />
                   </button>
                 </li>
               ))}

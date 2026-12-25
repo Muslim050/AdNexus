@@ -120,6 +120,20 @@
       "when": 1798213128648,
       "tag": "0016_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798216324189,
+      "tag": "0017_payment_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798216335438,
+      "tag": "0018_drop_booking_payments",
+      "breakpoints": true
     }
   ]
 }

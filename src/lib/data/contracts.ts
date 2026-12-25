@@ -36,6 +36,7 @@ export async function contractOptions() {
       campaignName: contracts.campaignName,
       startDate: contracts.startDate,
       endDate: contracts.endDate,
+      paymentDate: contracts.paymentDate,
       status: contracts.status,
       discount: contracts.discount,
       file: contracts.file,

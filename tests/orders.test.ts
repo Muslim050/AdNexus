@@ -6,6 +6,7 @@ import {
   cancelOrder,
   createOrder,
   removeOrderItem,
+  setPaymentDue,
   setServiceDone,
 } from '@/app/actions/orders'
 import { getDb } from '@/db'
@@ -616,5 +617,56 @@ describe('viewer и advertiser заказы не меняют', () => {
       ).length,
       3,
     )
+  })
+})
+
+describe('«Оплатить до»', () => {
+  const dueOf = async (id: string) => (await orderRows(id)).order.paymentDue
+
+  it('пишется с заказом; пусто — срока нет', async () => {
+    const post = await format()
+    for (const [paymentDue, saved] of [
+      ['2027-03-01', '2027-03-01'],
+      ['', null],
+    ] as const) {
+      const fd = orderForm(client, manager, [slot(post, day(saved ? 0 : 1))], {
+        paymentDue,
+      })
+      succeeded(await create(fd))
+      const [order] = await getDb()
+        .select()
+        .from(orders)
+        .where(eq(orders.requestKey, String(fd.get('requestKey'))))
+      assert.equal(order.paymentDue, saved)
+    }
+  })
+
+  it('несуществующая дата — ошибка у поля, заказа нет', async () => {
+    const fd = orderForm(client, manager, [slot(await format(), day(0))], {
+      paymentDue: '2027-02-30',
+    })
+    const { errors } = await changesNothing(() => create(fd))
+    assert.match(errors?.paymentDue ?? '', /Неверная дата/)
+  })
+
+  it('меняется и убирается; неверная дата и чужие роли — нет', async () => {
+    const plan = await threeItems()
+    const set = (id: string, due: string) =>
+      as(manager, () => setPaymentDue(id, due))
+    succeeded(await set(plan.id, '2027-03-01'))
+    assert.equal(await dueOf(plan.id), '2027-03-01')
+    for (const [id, due, refusal] of [
+      [plan.id, '2027-02-30', /Неверная дата/],
+      [crypto.randomUUID(), '2027-03-01', /Заказ/],
+      ['мусор', '2027-03-01', /Заказ/],
+    ] as const) {
+      const { error } = await changesNothing(() => set(id, due))
+      assert.match(error ?? '', refusal)
+    }
+    for (const who of [await person('viewer'), client.user]) {
+      await forbidden(who, () => setPaymentDue(plan.id, ''))
+    }
+    succeeded(await set(plan.id, ''))
+    assert.equal(await dueOf(plan.id), null)
   })
 })

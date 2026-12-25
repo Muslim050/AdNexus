@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { contracts } from '@/db/schema'
+import { bookingFacts, contracts } from '@/db/schema'
+import { setPaymentDue } from '@/app/actions/orders'
 import { addBookingPayment, addOrderPayment } from '@/app/actions/payments'
 import { contractFinance, financeRows } from '@/lib/data/finance'
+import { orderPlan } from '@/lib/data/plans'
 import { addTotals } from '@/lib/finance'
+import { addDays, todayTashkent } from '@/lib/week'
 import {
   as,
   brand,
@@ -71,23 +74,20 @@ const MINE = {
   paid: 1_000_000,
   left: 400_000,
   advance: 50_000,
+  late: 0,
+  lateDays: 0,
+  // Без заявки: её ещё не приняли.
+  undated: 100_000,
 }
 
 describe('financeRows', () => {
   it('рекламодатель видит только свой бренд, брони без договора отдельно', async () => {
     const rows = await rowsFor(mine.user)
     assert.deepEqual(
-      rows.map(({ number, total, requests, paid, left, advance }) => ({
-        number,
-        total,
-        requests,
-        paid,
-        left,
-        advance,
-      })),
+      rows.map((r) => [r.number, addTotals([r])]),
       [
-        { number: mine.contract.number, ...MINE },
-        { number: null, total: 7, requests: 0, paid: 0, left: 7, advance: 0 },
+        [mine.contract.number, MINE],
+        [null, { ...addTotals([]), total: 7, left: 7, undated: 7 }],
       ],
     )
     assert.ok(rows.every((r) => r.advertiserId === mine.id))
@@ -132,6 +132,95 @@ it('бренд брони разошёлся с договором — день�
       [500_000],
     )
   }
+})
+
+describe('просрочка', () => {
+  const today = todayTashkent()
+  const at = (days: number) => addDays(today, days)
+  const setDue = async (own: typeof mine, paymentDate: string | null) =>
+    getDb()
+      .update(contracts)
+      .set({ paymentDate })
+      .where(eq(contracts.id, own.contract.id))
+  /** Сводка и страница договора обязаны сойтись. */
+  const debt = async (own: typeof mine) => {
+    const [row] = await rowsFor(own.user)
+    const f = await as(manager, () => contractFinance(own.contract.id))
+    assert.deepEqual(f?.totals, addTotals([row]))
+    return [row.late, row.lateDays, row.undated]
+  }
+  /** Бронь на 500 000, оформленная `days` дней назад. */
+  const booked = async (
+    own: typeof mine,
+    days: number,
+    values: Parameters<typeof single>[2] = {},
+  ) =>
+    single(own, (await format()).id, {
+      createdAt: new Date(Date.now() - days * 86_400_000),
+      ...values,
+    })
+
+  it('одиночная бронь — по дате договора, сам день не просрочен', async () => {
+    const own = await brand()
+    await booked(own, 40)
+    assert.deepEqual(await debt(own), [0, 0, 500_000])
+    await setDue(own, today)
+    assert.deepEqual(await debt(own), [0, 0, 0])
+    await setDue(own, at(-1))
+    assert.deepEqual(await debt(own), [500_000, 1, 0])
+    // Рекламодатель и наблюдатель видят то же.
+    const [row] = await rowsFor(viewer).then((rows) =>
+      rows.filter((r) => r.contractId === own.contract.id),
+    )
+    assert.equal(row.late, 500_000)
+  })
+
+  it('бронь оформили в день срока — срок действует, позже — не задан', async () => {
+    const own = await brand()
+    await setDue(own, at(-5))
+    await booked(own, 5)
+    await booked(own, 4)
+    assert.deepEqual(await debt(own), [500_000, 5, 500_000])
+  })
+
+  it('заявка и невышедшая — не просрочка, но в остатке', async () => {
+    const own = await brand()
+    await setDue(own, at(-3))
+    await booked(own, 10, { status: 'sent' })
+    const missed = await booked(own, 10)
+    await getDb()
+      .insert(bookingFacts)
+      .values({ bookingId: missed.id, outcome: 'missed', createdBy: 'тест' })
+    assert.deepEqual(await debt(own), [0, 0, 0])
+    const [row] = await rowsFor(own.user)
+    assert.equal(row.left, 1_000_000)
+  })
+
+  it('заказ — по своему сроку, оплата просрочку уменьшает', async () => {
+    const own = await brand()
+    await setDue(own, at(-30))
+    const order = await placed(own, manager, [
+      slot(await format(), day(0)),
+      service(await format({ kind: 'service' })),
+    ])
+    assert.deepEqual(await debt(own), [0, 0, 700_000])
+    succeeded(await as(manager, () => setPaymentDue(order.id, at(-2))))
+    assert.deepEqual(await debt(own), [700_000, 2, 0])
+    succeeded(
+      await as(manager, () =>
+        addOrderPayment({}, payment({ orderId: order.id }, '600000')),
+      ),
+    )
+    assert.deepEqual(await debt(own), [100_000, 2, 0])
+    // В карточке — те же цифры.
+    const card = await as(own.user, () => orderPlan(order.id))
+    assert.deepEqual(
+      [card?.paymentDue, card?.summary.late, card?.summary.lateDays],
+      [at(-2), 100_000, 2],
+    )
+    succeeded(await as(manager, () => setPaymentDue(order.id, '')))
+    assert.deepEqual(await debt(own), [0, 0, 100_000])
+  })
 })
 
 describe('contractFinance', () => {

@@ -16,6 +16,9 @@ const row = (over: Partial<ContractRow>): ContractRow => ({
   paid: 0,
   left: 0,
   advance: 0,
+  late: 0,
+  lateDays: 0,
+  undated: 0,
   ...over,
 })
 
@@ -26,7 +29,15 @@ it('итоги складываются до тийина, пустой спис
     paid: 0,
     left: 0,
     advance: 0,
+    late: 0,
+    lateDays: 0,
+    undated: 0,
   })
+  // Дни не складываются: важна самая давняя просрочка.
+  assert.equal(
+    addTotals([row({ lateDays: 3 }), row({ lateDays: 10 })]).lateDays,
+    10,
+  )
   const s = addTotals([row({ total: 0.1 }), row({ total: 0.2, left: 0.2 })])
   assert.deepEqual([s.total, s.left], [0.3, 0.2])
 })

@@ -13,14 +13,30 @@ export interface Totals {
   left: number
   /** Поступило, но ещё не зачтено. Долг не уменьшает. */
   advance: number
+  /** Из остатка: срок прошёл. Без заявок и невышедших публикаций. */
+  late: number
+  /** Самая давняя просрочка в днях; 0 — просрочки нет. */
+  lateDays: number
+  /** Из остатка: срок не задан. Без заявок и невышедших публикаций. */
+  undated: number
 }
 
-const KEYS = ['total', 'requests', 'paid', 'left', 'advance'] as const
+const KEYS = [
+  'total',
+  'requests',
+  'paid',
+  'left',
+  'advance',
+  'late',
+  'undated',
+] as const
 
-export const addTotals = (rows: Totals[]) =>
-  Object.fromEntries(
+export const addTotals = (rows: Totals[]): Totals => ({
+  ...(Object.fromEntries(
     KEYS.map((key) => [key, sumMoney(rows.map((r) => r[key]))]),
-  ) as unknown as Totals
+  ) as Record<(typeof KEYS)[number], number>),
+  lateDays: Math.max(0, ...rows.map((r) => r.lateDays)),
+})
 
 export interface ContractRow extends Totals {
   /** null — брони без договора. */

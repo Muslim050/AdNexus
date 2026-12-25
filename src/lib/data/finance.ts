@@ -6,6 +6,7 @@ import { requireRole } from '@/lib/auth'
 import { addTotals, type ContractRow } from '@/lib/finance'
 import { isUuid } from '@/lib/packages'
 import { ROLES } from '@/lib/roles'
+import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
 import { advancesOf, charges, listPayments } from './payments'
 
@@ -17,22 +18,31 @@ async function visibleBrand() {
   return user.advertiserId ?? '00000000-0000-0000-0000-000000000000'
 }
 
-const money = sql`
+const money = (today: string) => sql`
   coalesce(sum(c.amount), 0) as total,
   coalesce(sum(c.amount) filter (where c.status = 'sent'), 0) as requests,
   coalesce(sum(c.paid), 0) as paid,
-  coalesce(sum(c.due), 0) as left`
+  coalesce(sum(c.due), 0) as left,
+  coalesce(sum(c.due) filter (where c.owed and c.pay_by < ${today}::date), 0) as late,
+  coalesce(${today}::date - min(c.pay_by) filter (where c.owed and c.due > 0 and c.pay_by < ${today}::date), 0) as late_days,
+  coalesce(sum(c.due) filter (where c.owed and c.pay_by is null), 0) as undated`
 
 /** Чьи деньги: бренд договора, а без договора — бренд брони. */
 const owner = sql`coalesce(k.advertiser_id, c.advertiser_id)`
 
-type MoneyRow = Record<'total' | 'requests' | 'paid' | 'left', string>
+type MoneyRow = Record<
+  'total' | 'requests' | 'paid' | 'left' | 'late' | 'late_days' | 'undated',
+  string
+>
 const totalsOf = (row: MoneyRow | undefined, advance = 0) => ({
   total: Number(row?.total ?? 0),
   requests: Number(row?.requests ?? 0),
   paid: Number(row?.paid ?? 0),
   left: Number(row?.left ?? 0),
   advance,
+  late: Number(row?.late ?? 0),
+  lateDays: Number(row?.late_days ?? 0),
+  undated: Number(row?.undated ?? 0),
 })
 
 /**
@@ -63,7 +73,7 @@ export async function financeRows(): Promise<ContractRow[]> {
     db.execute<
       MoneyRow & { contract_id: string | null; advertiser_id: string | null }
     >(sql`
-      select c.contract_id, ${owner} as advertiser_id, ${money}
+      select c.contract_id, ${owner} as advertiser_id, ${money(todayTashkent())}
       from ${charges} c
       left join contracts k on k.id = c.contract_id
       ${brand ? sql`where ${owner} = ${brand}::uuid` : sql``}
@@ -142,14 +152,18 @@ export async function contractFinance(id: string) {
     db.execute<
       MoneyRow & {
         order_id: string | null
+        /** Одиночная бронь; у строк заказа — пусто. */
+        booking_id: string | null
         number: number
         campaign_name: string
+        payment_due: string | null
       }
     >(sql`
-      select c.order_id, o.number, o.campaign_name, ${money}
+      select c.order_id, case when c.order_id is null then c.booking_id end as booking_id,
+        o.number, o.campaign_name, o.payment_due::text as payment_due, ${money(todayTashkent())}
       from ${charges} c left join orders o on o.id = c.order_id
       where c.contract_id = ${id}::uuid
-      group by c.order_id, o.number, o.campaign_name
+      group by 1, 2, 3, 4, 5
       order by o.number desc`),
     bookingsQuery(
       and(eq(bookings.contractId, id), isNull(bookings.orderItemId)),
@@ -172,12 +186,16 @@ export async function contractFinance(id: string) {
               id: r.order_id,
               number: Number(r.number),
               campaignName: r.campaign_name,
+              paymentDue: r.payment_due,
               ...totalsOf(r),
             },
           ]
         : [],
     ),
-    slots,
+    slots: slots.map((slot) => ({
+      ...slot,
+      totals: totalsOf(rows.find((r) => r.booking_id === slot.id)),
+    })),
     payments: received,
   }
 }

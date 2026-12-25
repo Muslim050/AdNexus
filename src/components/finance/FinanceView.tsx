@@ -6,6 +6,7 @@ import { Coins } from 'lucide-react'
 import { ListSearch, matches } from '@/components/advertisers/ListSearch'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { cn } from '@/lib/cn'
 import { formatDay } from '@/lib/dates'
 import { addTotals, groupByClient, type ContractRow } from '@/lib/finance'
 import { MoneyCells } from './MoneyCells'
@@ -14,7 +15,10 @@ import { MoneyTiles } from './MoneyTiles'
 /** Вкладка «Финансы»: итоги, клиенты и их договоры. */
 export function FinanceView({ rows }: { rows: ContractRow[] }) {
   const [q, setQ] = useState('')
-  const found = rows.filter((r) =>
+  const [lateOnly, setLateOnly] = useState(false)
+  // Поиск — среди тех, что показал переключатель: их число и видит диктор.
+  const shown = lateOnly ? rows.filter((r) => r.late > 0) : rows
+  const found = shown.filter((r) =>
     matches(q, [r.advertiserName, r.number, r.campaignName]),
   )
   if (!rows.length) {
@@ -31,20 +35,38 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
       {/* Плитки — по тем договорам, что в списке ниже. */}
       <MoneyTiles totals={addTotals(found)} />
       <div>
+        <button
+          type="button"
+          aria-pressed={lateOnly}
+          onClick={() => setLateOnly(!lateOnly)}
+          className={cn(
+            'mb-3 border px-3 py-2 text-[13px] font-semibold transition-colors focus-ring',
+            lateOnly
+              ? 'border-indigo-600 bg-indigo-600 text-white'
+              : 'border-line bg-surface text-ink-soft hover:text-ink',
+          )}
+        >
+          Только просрочка
+        </button>
         <ListSearch
           value={q}
           onChange={setQ}
           placeholder="Рекламодатель, номер договора или кампания"
           found={found.length}
-          total={rows.length}
+          total={shown.length}
         />
+        {lateOnly && !shown.length && !q && (
+          <p className="bg-hatch px-4 py-10 text-center text-sm text-ink-muted">
+            Просрочки нет
+          </p>
+        )}
         <ul className="space-y-4">
           {groupByClient(found).map((client) => (
             <li
               key={client.id ?? 'none'}
               className="border border-line bg-surface"
             >
-              <div className="flex flex-col gap-3 border-b border-line bg-paper/70 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-col gap-3 border-b border-line bg-paper/70 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
                 <h2 className="flex min-w-0 items-center gap-3 font-semibold text-ink">
                   <BrandAvatar
                     name={client.name ?? '—'}
@@ -75,7 +97,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
 }
 
 const LAYOUT =
-  'flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between'
+  'flex flex-col gap-3 px-4 py-3 xl:flex-row xl:items-center xl:justify-between'
 
 function Contract({ row }: { row: ContractRow }) {
   if (!row.contractId) {

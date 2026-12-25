@@ -34,6 +34,15 @@ export interface PositionState {
   services: { key: number; formatId: string; due: string }[]
 }
 
+/** «Оплатить до» из договора. Дата прошла — срок заказа задают сами. */
+export const suggestedDue = (
+  contract: { paymentDate: string | null } | undefined,
+  today: string,
+) => {
+  const due = contract?.paymentDate ?? ''
+  return due >= today ? due : ''
+}
+
 export const emptyPosition = (row: number): PositionState => ({
   row,
   target: '',

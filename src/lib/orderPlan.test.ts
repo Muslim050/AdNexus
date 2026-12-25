@@ -14,7 +14,7 @@ const items = [{ id: 'a', amount: '200.00', paid: '0' }]
 const summary = (
   publications: ReturnType<typeof pub>[],
   services: ReturnType<typeof service>[] = [],
-) => orderSummary({ items, publications, services }, TODAY)
+) => orderSummary({ items, publications, services, paymentDue: null }, TODAY)
 
 describe('статус заказа', () => {
   it('ничего не вышло — запланирован, ближайшая дата впереди', () => {
@@ -99,6 +99,7 @@ describe('деньги заказа', () => {
           pub('2027-01-13', null, { amount: '100.05', paid: '0.05' }),
         ],
         services: [service('2027-01-12')],
+        paymentDue: null,
       },
       TODAY,
     )
@@ -106,6 +107,48 @@ describe('деньги заказа', () => {
     assert.equal(s.servicesAmount, 50.2)
     assert.equal(s.paid, 170.2)
     assert.equal(s.left, 130.1)
+  })
+})
+
+describe('просрочка заказа', () => {
+  const late = (paymentDue: string | null) => {
+    const s = orderSummary(
+      {
+        items: [...items, { id: 'video', amount: '50', paid: '20' }],
+        publications: [
+          pub('2027-01-12', null, { paid: '150' }),
+          pub('2027-01-05', 'published', { paid: '0.50' }),
+          // Не вышла: в остатке есть, но торопить не за что.
+          pub('2027-01-06', 'missed'),
+        ],
+        services: [service('2027-01-12')],
+        paymentDue,
+      },
+      TODAY,
+    )
+    assert.equal(s.left, 229.5)
+    return [s.late, s.lateDays]
+  }
+
+  it('сам день срока — ещё не просрочка, следующий — уже', () => {
+    assert.deepEqual(late('2027-01-10'), [0, 0])
+    assert.deepEqual(late('2027-01-09'), [129.5, 1])
+    assert.deepEqual(late('2026-12-31'), [129.5, 10])
+  })
+
+  it('без срока просрочки нет', () => assert.deepEqual(late(null), [0, 0]))
+
+  it('всё оплачено — дней просрочки тоже нет', () => {
+    const s = orderSummary(
+      {
+        items: [{ id: 'a', amount: '1', paid: '1' }],
+        publications: [],
+        services: [],
+        paymentDue: '2026-01-01',
+      },
+      TODAY,
+    )
+    assert.deepEqual([s.late, s.lateDays], [0, 0])
   })
 })
 

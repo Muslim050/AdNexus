@@ -8,11 +8,12 @@ import type {
   ManagerChoice,
 } from '@/components/calendar/BookingFields'
 import { Button } from '@/components/ui/Button'
+import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Input, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
 import { SelectField } from '@/components/ui/SelectField'
 import { CONTRACT_STATUS } from '@/lib/contracts'
-import { formatPeriod } from '@/lib/dates'
+import { formatDay, formatPeriod } from '@/lib/dates'
 import { formatPercent, solidSum, type FormState } from '@/lib/forms'
 import { MAX_POSITIONS, orderTotal, type OrderCatalog } from '@/lib/orders'
 import { ROLE_INFO } from '@/lib/roles'
@@ -22,9 +23,11 @@ import {
   newRequestKey,
   positionQuote,
   shownSlots,
+  suggestedDue,
   toRequest,
   type PositionState,
 } from './orderForm'
+import { todayTashkent } from '@/lib/week'
 import { useSlotChecks } from './useSlotChecks'
 
 export interface OrderFieldsProps {
@@ -50,6 +53,7 @@ export function OrderFields({
   const [advertiserId, setAdvertiserId] = useState('')
   const [contractId, setContractId] = useState('')
   const [campaignName, setCampaignName] = useState('')
+  const [due, setDue] = useState('')
   // Поле причины то есть, то нет — смотря по датам: текст держим здесь.
   const [reason, setReason] = useState('')
   const [positions, setPositions] = useState<PositionState[]>(() => [
@@ -68,6 +72,11 @@ export function OrderFields({
     // Название кампании — из договора, если его не меняли руками.
     if (!campaignName.trim() || campaignName === contract?.campaignName) {
       setCampaignName(next?.campaignName ?? '')
+    }
+    // Срок — так же: свою дату другой договор не затирает.
+    const today = todayTashkent()
+    if (due === suggestedDue(contract, today)) {
+      setDue(suggestedDue(next, today))
     }
     setContractId(id)
   }
@@ -213,6 +222,25 @@ export function OrderFields({
               label: m.name,
               hint: ROLE_INFO[m.role].label,
             }))}
+          />
+        </Field>
+        <Field
+          label="Оплатить до"
+          error={errors?.paymentDue}
+          hint={
+            due
+              ? 'После этой даты остаток станет просрочкой.'
+              : contract?.paymentDate
+                ? `В договоре — ${formatDay(contract.paymentDate)}. Без даты долг просрочкой не станет.`
+                : 'Без даты долг просрочкой не станет.'
+          }
+        >
+          <DatePicker
+            name="paymentDue"
+            value={due}
+            onChange={setDue}
+            clearable
+            invalid={!!errors?.paymentDue}
           />
         </Field>
       </div>
