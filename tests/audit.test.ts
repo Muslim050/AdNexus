@@ -45,13 +45,8 @@ import {
 } from '@/app/actions/payments'
 import { createStaff, updateStaff } from '@/app/actions/staff'
 import { createAdvertiserUser, updateAdvertiserUser } from '@/app/actions/users'
-import { AUDIT_FIELDS, type AuditEntity } from '@/lib/audit'
-import {
-  AUDIT_PAGE_SIZE,
-  NO_ACTOR,
-  listAudit,
-  setActor,
-} from '@/lib/data/audit'
+import { AUDIT_FIELDS, NO_ACTOR, type AuditEntity } from '@/lib/audit'
+import { AUDIT_PAGE_SIZE, listAudit, setActor } from '@/lib/data/audit'
 import type { FormState } from '@/lib/forms'
 import { openClient } from './db/neon'
 import {
@@ -827,24 +822,33 @@ describe('чтение журнала', () => {
       service(await format({ kind: 'service' })),
     ])
     await pay(plan.slots[0].id, '70000')
+    // Правка одной только услуги находится по номеру заказа.
+    const { number } = plan.order
+    await getDb().execute(
+      `update order_services set quantity = quantity + 1 where order_item_id in
+       (select id from order_items where order_id = '${plan.id}')`,
+    )
+    const [alone] = (await read({ q: `№ ${number}` })).events
+    assert.match(alone.text, /услуга .* изменена$/)
+
     const { seen } = await orderRows(plan.id)
     succeeded(await as(manager, () => cancelOrder(plan.id, seen)))
 
     // Заказа уже нет, а по номеру он находится: и оформление, и отмена.
-    const { number } = plan.order
     const found = await read({ q: `№ ${number}` })
     assert.deepEqual(
       found.events.map((e) => e.text),
       [
         `Заказ № ${number} отменён`,
+        alone.text,
         // Зачёт заготовка пишет сама, без кабинета.
-        found.events[1].text,
+        found.events[2].text,
         `Заказ № ${number} оформлен`,
       ],
     )
-    assert.match(found.events[1].text, /^Зачёт 70\s000 сум внесён$/)
-    assert.equal(found.events[1].actor, '')
-    assert.equal(found.total, 3)
+    assert.match(found.events[2].text, /^Зачёт 70\s000 сум внесён$/)
+    assert.equal(found.events[2].actor, '')
+    assert.equal(found.total, 4)
     const [cancelled] = found.events
     assert.equal(cancelled.actor, manager.name)
     assert.equal(cancelled.section, 'orders')
@@ -856,6 +860,9 @@ describe('чтение журнала', () => {
     // Под отбор «Оплаты» подходит одна строка — показываем всё действие.
     const paid = await read({ q: `№ ${number}`, section: 'payments' })
     assert.deepEqual(paid.events[0], cancelled)
+    // Ни одного id из базы на экране.
+    const shown = found.events.map((e) => ({ ...e, id: '' }))
+    assert.doesNotMatch(JSON.stringify(shown), /[0-9a-f]{8}-[0-9a-f]{4}-/)
   })
 
   it('по номеру договора — его правки, оплаты и брони, но не чужие', async () => {
@@ -871,6 +878,11 @@ describe('чтение журнала', () => {
     assert.ok(!JSON.stringify(events).includes(other.contract.number))
     // Процент — это знак, а не «что угодно».
     assert.deepEqual((await read({ q: '%' })).events, [])
+    // В кабинете номер написан со знаком: «Договор № Д-12».
+    assert.deepEqual(
+      (await read({ q: `№ ${mine.contract.number}` })).events,
+      events,
+    )
   })
 
   it('отбор: раздел, автор, дни по Ташкенту', async () => {
@@ -925,6 +937,35 @@ describe('чтение журнала', () => {
     assert.match(late.changes[0].from ?? '', /^1\s000\s000 сум$/)
     assert.match(early.changes[0].from ?? '', /^1\s000\s000 сум$/)
     assert.match(late.changes[0].to ?? '', /^1\s500\s000 сум$/)
+  })
+
+  it('правка самой цены: «было» — своё, а не предыдущей строки', async () => {
+    const f = await format()
+    const [added] = await getDb()
+      .insert(prices)
+      .values({
+        formatId: f.id,
+        price: '1500000',
+        validFrom: day(5),
+        createdBy: 'тест',
+      })
+      .returning()
+    await getDb()
+      .update(prices)
+      .set({ price: '1700000' })
+      .where(eq(prices.id, added.id))
+    const [fixed] = (await read({ section: 'prices' })).events
+    assert.match(fixed.changes[0].from ?? '', /^1\s500\s000 сум$/)
+  })
+
+  it('таблицу, которой код не знает, пропускаем, а не падаем', async () => {
+    const stranger = crypto.randomUUID()
+    await getDb().execute(
+      `insert into audit_log (tx, actor_id, actor, entity, row_id, action, context, before, after)
+       values (1, '${stranger}', 'Новее', 'из_будущего', '${stranger}', 'insert', '{}', '{}', '{}')`,
+    )
+    const { events, total } = await read({ actor: stranger })
+    assert.deepEqual([events, total], [[], 0])
   })
 
   it('страницы не теряют и не повторяют; лишняя — последняя', async () => {
@@ -1019,6 +1060,15 @@ describe('чтение журнала', () => {
         'logo',
       ],
     }
+    // Таблицы с триггером журнала — ровно те, что код умеет назвать.
+    const traced = await getDb().execute<{ name: string }>(
+      `select distinct tgrelid::regclass::text as name from pg_trigger
+       where tgfoid = 'audit_row'::regproc`,
+    )
+    assert.deepEqual(
+      traced.rows.map((r) => r.name).toSorted(),
+      Object.keys(AUDIT_FIELDS).toSorted(),
+    )
     const { rows } = await getDb().execute<{ entity: string; name: string }>(
       `select table_name as entity, column_name as name
        from information_schema.columns where table_schema = 'public'`,

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { auditEvents, type AuditNames, type AuditRow } from './audit'
+import {
+  auditEvents,
+  auditFilters,
+  auditSearch,
+  type AuditNames,
+  type AuditRow,
+} from './audit'
 
 const at = new Date('2026-12-26T07:00:00Z')
 const names: AuditNames = {
@@ -166,5 +172,97 @@ describe('событие журнала', () => {
       events.map((e) => e.lines.length),
       [1, 0],
     )
+  })
+})
+
+describe('причина и второстепенные строки', () => {
+  const moved = (action: AuditRow['action']) =>
+    row({
+      entity: 'booking_events',
+      action,
+      context: { kind: 'moved' },
+      [action === 'insert' ? 'after' : 'before']: { reason: 'Попросил клиент' },
+    })
+  const booking = { date: '2027-01-25', time: '12:00', format_id: 'f' }
+
+  it('причина переноса видна сразу, а не среди прочего', () => {
+    const event = only(
+      row({
+        entity: 'bookings',
+        context: booking,
+        before: { date: '2027-01-20' },
+        after: { date: '2027-01-25' },
+      }),
+      moved('insert'),
+    )
+    assert.deepEqual(event.notes, [
+      {
+        text: 'Перенос',
+        changes: [{ label: 'Причина', from: null, to: 'Попросил клиент' }],
+      },
+    ])
+    assert.deepEqual(event.lines, [])
+  })
+
+  it('снятая вместе с бронью история переносов — не новость', () => {
+    const event = only(
+      moved('delete'),
+      row({ entity: 'bookings', action: 'delete', context: booking }),
+    )
+    assert.deepEqual(event.notes, [])
+    assert.equal(event.lines.length, 1)
+  })
+
+  it('формат сразу с ценой: расчётная цена — со значением', () => {
+    const event = only(
+      row({
+        entity: 'placement_formats',
+        action: 'insert',
+        context: { name: 'Пост' },
+        after: { price_per_impression: 150, impressions: 1000 },
+      }),
+      row({
+        entity: 'prices',
+        action: 'insert',
+        context: { format_id: 'f' },
+        after: { price: 900000 },
+      }),
+    )
+    assert.deepEqual(
+      event.lines[0].changes.map((c) => c.label),
+      ['Цена показа', 'Показы'],
+    )
+  })
+})
+
+describe('отбор в адресе', () => {
+  const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+  const none = { section: '', actor: '', from: '', to: '', q: '' } as const
+
+  it('туда и обратно без потерь', () => {
+    const filters = {
+      section: 'payments',
+      actor: id,
+      from: '2026-12-01',
+      to: '2026-12-26',
+      q: '№ Д-12 & Ко',
+    } as const
+    const sp = Object.fromEntries(new URLSearchParams(auditSearch(filters, 3)))
+    assert.deepEqual(auditFilters(sp), { ...filters, page: 3 })
+  })
+
+  it('без страницы — первая, пустой отбор — пустой адрес', () => {
+    assert.equal(auditSearch({ ...none, section: 'prices' }), 'section=prices')
+    assert.equal(auditSearch({ ...none, q: '  ' }), '')
+  })
+
+  it('чужое и битое — как не выбранное', () => {
+    for (const page of ['0', '-1', 'abc', '1.5', '1e99', '']) {
+      const sp = { section: 'zzz', actor: '123', from: 'abc', to: '', page }
+      assert.deepEqual(auditFilters(sp), { ...none, page: 1 })
+    }
+    assert.equal(auditFilters({ actor: 'none' }).actor, 'none')
+    assert.equal(auditFilters({ section: ['access', 'x'] }).section, 'access')
+    assert.equal(auditFilters({ q: 'я'.repeat(500) }).q.length, 100)
   })
 })

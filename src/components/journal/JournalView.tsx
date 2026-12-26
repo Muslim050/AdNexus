@@ -12,20 +12,14 @@ import { Field } from '@/components/ui/Field'
 import { SelectField } from '@/components/ui/SelectField'
 import {
   AUDIT_SECTIONS,
+  auditSearch,
   type AuditChange,
   type AuditEvent,
+  type AuditFilters,
   type AuditSection,
 } from '@/lib/audit'
 import { cn } from '@/lib/cn'
 import { formatMoment } from '@/lib/dates'
-
-interface Query {
-  section: AuditSection | ''
-  actor: string
-  from: string
-  to: string
-  q: string
-}
 
 interface Props {
   events: AuditEvent[]
@@ -33,7 +27,7 @@ interface Props {
   page: number
   pageSize: number
   people: { id: string; name: string }[]
-  query: Query
+  filters: AuditFilters
 }
 
 const TONE: Record<AuditSection, BadgeTone> = {
@@ -53,17 +47,19 @@ export function JournalView({
   page,
   pageSize,
   people,
-  query,
+  filters,
 }: Props) {
   const router = useRouter()
   const pathname = usePathname()
   const [pending, start] = useTransition()
-  const [q, setQ] = useState(query.q)
-  // Запрос в адресе сменили не отсюда («Назад», вкладка) — поле идёт за ним.
-  const [sent, setSent] = useState(query.q)
-  if (!pending && query.q !== sent) {
-    setSent(query.q)
-    setQ(query.q)
+  // Отбор, который уже запросили: ответ ещё идёт, а следующий выбор
+  // добавляется к нему, а не к тому, что на экране.
+  const [asked, setAsked] = useState(filters)
+  const [q, setQ] = useState(filters.q)
+  // Адрес сменили не отсюда («Назад», вкладка) — поля идут за ним.
+  if (!pending && auditSearch(filters) !== auditSearch(asked)) {
+    setAsked(filters)
+    setQ(filters.q)
   }
 
   // Поиск по мере ввода, с небольшой паузой. Ушли со страницы — не ищем.
@@ -71,27 +67,32 @@ export function JournalView({
   useEffect(() => () => clearTimeout(timer.current), [])
 
   // Другой отбор — снова с первой страницы.
-  const go = (patch: Partial<Query>, toPage = 1) => {
-    const next = { ...query, q, ...patch }
-    next.q = next.q.trim().slice(0, 100)
-    setSent(next.q)
-    const params = new URLSearchParams()
-    for (const [key, value] of Object.entries(next)) {
-      if (value) params.set(key, value)
-    }
-    if (toPage > 1) params.set('page', String(toPage))
+  const go = (patch: Partial<AuditFilters>, toPage = 1) => {
+    const next = { ...asked, q, ...patch }
+    setAsked(next)
     clearTimeout(timer.current)
-    start(() => router.replace(`${pathname}?${params}`, { scroll: false }))
+    const search = auditSearch(next, toPage)
+    start(() =>
+      router.replace(search ? `${pathname}?${search}` : pathname, {
+        scroll: false,
+      }),
+    )
   }
-
   const search = (value: string) => {
     setQ(value)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => go({ q: value }), value ? 300 : 0)
   }
+  // Кнопка сброса исчезает — фокус остаётся у отбора, а не теряется.
+  const top = useRef<HTMLDivElement>(null)
+  const reset = () => {
+    top.current?.focus()
+    setQ('')
+    go({ section: '', actor: '', from: '', to: '', q: '' })
+  }
 
-  const filtered = !!(query.section || query.actor || query.from || query.to)
-  if (!total && !filtered && !query.q && !q) {
+  const filtered = !!(asked.section || asked.actor || asked.from || asked.to)
+  if (!total && !pending && !filtered && !filters.q && !q) {
     return (
       <EmptyState
         icon={History}
@@ -103,11 +104,15 @@ export function JournalView({
 
   return (
     <div className={cn('transition-opacity', pending && 'opacity-60')}>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div
+        ref={top}
+        tabIndex={-1}
+        className="mb-4 grid gap-3 outline-none sm:grid-cols-2 xl:grid-cols-4"
+      >
         <Field label="Раздел">
           <SelectField
             name="section"
-            value={query.section || ALL}
+            value={asked.section || ALL}
             onChange={(v) =>
               go({ section: v === ALL ? '' : (v as AuditSection) })
             }
@@ -123,7 +128,7 @@ export function JournalView({
         <Field label="Кто менял">
           <SelectField
             name="actor"
-            value={query.actor || ALL}
+            value={asked.actor || ALL}
             onChange={(v) => go({ actor: v === ALL ? '' : v })}
             options={[
               { value: ALL, label: 'Все' },
@@ -134,8 +139,8 @@ export function JournalView({
         <Field label="С даты">
           <DatePicker
             name="from"
-            value={query.from}
-            max={query.to || null}
+            value={asked.from}
+            max={asked.to || null}
             onChange={(from) => go({ from })}
             clearable
           />
@@ -143,13 +148,25 @@ export function JournalView({
         <Field label="По дату">
           <DatePicker
             name="to"
-            value={query.to}
-            min={query.from || null}
+            value={asked.to}
+            min={asked.from || null}
             onChange={(to) => go({ to })}
             clearable
           />
         </Field>
       </div>
+      {filtered && (
+        <p className="mb-3 flex flex-wrap items-baseline gap-x-3 text-sm text-ink-muted">
+          {!total && q ? 'Искали только среди отобранного выше.' : ''}
+          <button
+            type="button"
+            onClick={reset}
+            className="font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
+          >
+            Сбросить всё
+          </button>
+        </p>
+      )}
       <ListSearch
         value={q}
         onChange={search}
@@ -157,7 +174,7 @@ export function JournalView({
         found={total}
         total={total}
       />
-      {!total && !q && (
+      {!total && filtered && !q && !filters.q && (
         <EmptyState
           icon={History}
           title="За этот отбор записей нет"
@@ -207,6 +224,12 @@ function Event({ event }: { event: AuditEvent }) {
           </Badge>
         </div>
         <Changes changes={event.changes} />
+        {event.notes.map((note, i) => (
+          <div key={i} className="mt-2">
+            <p className="text-ink">{note.text}</p>
+            <Changes changes={note.changes} />
+          </div>
+        ))}
         {event.lines.length > 0 && (
           <details className="group mt-2">
             <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring [&::-webkit-details-marker]:hidden">

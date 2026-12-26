@@ -17,12 +17,15 @@ import {
   users,
 } from '@/db/schema'
 import {
+  AUDIT_FIELDS,
   AUDIT_SECTIONS,
+  NO_ACTOR,
   auditEvents,
   bookingName,
+  type AuditEntity,
+  type AuditFilters,
   type AuditNames,
   type AuditRow,
-  type AuditSection,
   type AuditValues,
 } from '@/lib/audit'
 import { requireRight } from '@/lib/auth'
@@ -59,8 +62,6 @@ export async function writeAs<
 /* ---------------------------------- чтение --------------------------------- */
 
 export const AUDIT_PAGE_SIZE = 30
-/** Отбор «Вне кабинета»: у таких правок нет автора. */
-export const NO_ACTOR = 'none'
 
 const isId = (value: unknown): value is string =>
   typeof value === 'string' && isUuid(value)
@@ -226,16 +227,18 @@ async function withOldPrices(rows: AuditRow[]): Promise<AuditRow[]> {
   `)
   const was = new Map(old.rows.map((r) => [r.id, r.price]))
   return rows.map((r) => {
-    const price = r.entity === 'prices' ? was.get(r.rowId) : null
+    const isNew = r.entity === 'prices' && r.action === 'insert'
+    const price = isNew ? was.get(r.rowId) : null
     return price ? { ...r, before: { ...r.before, price } } : r
   })
 }
 
 /** Договор или заказ по номеру — и всё, что к ним относится, живое и снятое. */
 const aboutNumber = (q: string) => {
-  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`
-  const number = q.replace(/^№\s*/, '')
-  return sql`exists (
+  // «№ Д-12» — так номер написан в кабинете: ищем «Д-12» с начала номера.
+  const number = q.replace(/^№\s*/, '') || q
+  const like = `${number === q ? '%' : ''}${number.replace(/[\\%_]/g, '\\$&')}%`
+  return sql`${auditLog.id} in (
     with c as (
       select id from ${contracts} where number ilike ${like}
     ), o as (
@@ -272,21 +275,18 @@ const aboutNumber = (q: string) => {
       select id from c union select id from o union select id from i
       union select id from b union select id from p
     )
-    select 1 from found f
-    where f.id = ${auditLog.rowId}
-      or f.id::text in (select x.value from jsonb_each_text(${auditLog.context}) x)
+    -- Услуги, зачёты и причины переносов в found не входят: их — по ссылке.
+    select id from ${auditLog}
+    where row_id in (select id from found)
+      or (context ->> 'order_item_id')::uuid in (select id from found)
+      or (context ->> 'booking_id')::uuid in (select id from found)
   )`
 }
 
-export interface AuditQuery {
-  section?: AuditSection
-  /** id сотрудника или `NO_ACTOR`. */
-  actor?: string
-  from?: string
-  to?: string
-  q?: string
-  page: number
-}
+/** Таблицы, которые этот код умеет назвать: база бывает новее кода. */
+const KNOWN = Object.keys(AUDIT_FIELDS) as AuditEntity[]
+
+export type AuditQuery = Partial<AuditFilters> & { page: number }
 
 /**
  * Страница журнала, новое сверху. Считаем действия, а не строки: отмена заказа
@@ -304,7 +304,10 @@ export async function listAudit({
   await requireRight('journal.read')
   const db = getDb()
   const where = and(
-    section && inArray(auditLog.entity, [...AUDIT_SECTIONS[section].entities]),
+    inArray(
+      auditLog.entity,
+      section ? [...AUDIT_SECTIONS[section].entities] : KNOWN,
+    ),
     actor === NO_ACTOR
       ? isNull(auditLog.actorId)
       : actor
@@ -348,7 +351,12 @@ export async function listAudit({
   const rows = await db
     .select()
     .from(auditLog)
-    .where(sql`(${auditLog.at}, ${auditLog.tx}) in ${shown}`)
+    .where(
+      and(
+        sql`(${auditLog.at}, ${auditLog.tx}) in ${shown}`,
+        inArray(auditLog.entity, KNOWN),
+      ),
+    )
     .orderBy(desc(auditLog.id))
 
   const priced = await withOldPrices(rows)

@@ -3,7 +3,9 @@ import { BOOKING_STATUS } from './bookings'
 import { CONTRACT_STATUS } from './contracts'
 import { formatDay, formatMoment } from './dates'
 import { formatSum } from './forms'
+import { isUuid } from './packages'
 import { ROLE_INFO } from './roles'
+import { isIsoDate } from './week'
 
 /*
   Журнал изменений: строки базы → события словами. Строку пишет триггер, одно
@@ -45,6 +47,63 @@ export type AuditValues = Record<string, string | number | boolean | null>
 export const isAuditSection = (value: string): value is AuditSection =>
   Object.hasOwn(AUDIT_SECTIONS, value)
 
+/** Отбор «Вне кабинета»: у таких правок нет автора. */
+export const NO_ACTOR = 'none'
+
+/** Отбор журнала; пустая строка — не выбрано. */
+export interface AuditFilters {
+  section: AuditSection | ''
+  /** id сотрудника или `NO_ACTOR`. */
+  actor: string
+  from: string
+  to: string
+  q: string
+}
+
+const QUERY_MAX = 100
+
+/** Адрес страницы → отбор: чужое и битое — как не выбранное. */
+export function auditFilters(
+  sp: Record<string, string | string[] | undefined>,
+): AuditFilters & { page: number } {
+  const one = (key: string) => {
+    const value = sp[key]
+    return (Array.isArray(value) ? value[0] : value) ?? ''
+  }
+  const day = (key: string) => (isIsoDate(one(key)) ? one(key) : '')
+  const [section, actor, page] = [
+    one('section'),
+    one('actor'),
+    Number(one('page')),
+  ]
+  return {
+    section: isAuditSection(section) ? section : '',
+    actor: actor === NO_ACTOR || isUuid(actor) ? actor : '',
+    from: day('from'),
+    to: day('to'),
+    q: one('q').trim().slice(0, QUERY_MAX),
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  }
+}
+
+/** Отбор → строка адреса. Без `page` — первая страница. */
+export function auditSearch(filters: AuditFilters, page = 1) {
+  const { section, actor, from, to, q } = filters
+  const params = new URLSearchParams()
+  const chosen = {
+    section,
+    actor,
+    from,
+    to,
+    q: q.trim().slice(0, QUERY_MAX),
+    page: page > 1 ? String(page) : '',
+  }
+  for (const [key, value] of Object.entries(chosen)) {
+    if (value) params.set(key, value)
+  }
+  return params.toString()
+}
+
 export interface AuditRow {
   tx: number
   at: Date
@@ -82,6 +141,8 @@ export interface AuditEvent extends AuditLine {
   /** Пусто — правка мимо кабинета. */
   actor: string
   section: AuditSection
+  /** Перенос и превышение с причиной: видны сразу. */
+  notes: AuditLine[]
   /** Остальное, что изменилось тем же действием. */
   lines: AuditLine[]
 }
@@ -135,8 +196,8 @@ export const AUDIT_FIELDS: Record<AuditEntity, Record<string, FieldInfo>> = {
     created_by: AUTHOR,
   },
   placement_formats: {
-    price_per_impression: { label: 'Цена показа', show: money },
-    impressions: { label: 'Показы', show: count },
+    price_per_impression: { label: 'Цена показа', show: money, key: true },
+    impressions: { label: 'Показы', show: count, key: true },
   },
   contracts: {
     number: { label: 'Номер', named: true },
@@ -418,15 +479,18 @@ export function auditEvents(rows: AuditRow[], names: AuditNames): AuditEvent[] {
     const group = newestFirst.toReversed()
     const rank = (r: AuditRow) => MAIN.indexOf(r.entity)
     const main = group.reduce((a, b) => (rank(b) < rank(a) ? b : a))
+    const isNote = (r: AuditRow) =>
+      r.entity === 'booking_events' && r.action === 'insert'
+    const rest = group.filter((r) => r !== main)
+    const said = (r: AuditRow) => line(r, names, false, false)
     return {
       id,
       at: main.at.toISOString(),
       actor: main.actor,
       section: sectionOf(main.entity),
       ...line(main, names, true, true),
-      lines: group
-        .filter((r) => r !== main)
-        .map((r) => line(r, names, false, false)),
+      notes: rest.filter(isNote).map(said),
+      lines: rest.filter((r) => !isNote(r)).map(said),
     }
   })
 }
