@@ -582,6 +582,50 @@ export const payments = pgTable(
   ],
 )
 
+/** Повтор отправки формы затрат: имя индекса нужно действию. */
+export const COST_REQUEST_INDEX = 'order_costs_request_key'
+
+/**
+ * Прямая затрата заказа: только уже понесённый расход, без зарплат и плановой
+ * себестоимости. Пока запись есть, заказ и её позицию не удалить: внешние ключи
+ * без каскада.
+ */
+export const orderCosts = pgTable(
+  'order_costs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    /** Пусто — затрата на весь заказ. */
+    orderItemId: uuid('order_item_id').references(() => orderItems.id),
+    category: text('category').notNull(),
+    amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+    spentOn: date('spent_on', { mode: 'string' }).notNull(),
+    supplier: text('supplier').notNull().default(''),
+    /** Основание: акт, счёт, договор с подрядчиком. */
+    basis: text('basis').notNull(),
+    file: jsonb('file').$type<AttachedFile>(),
+    /** Ключ открытой формы: повтор отправки вторую затрату не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    /** Кто и когда подтвердил; пусто — ещё не подтверждена. */
+    approvedBy: text('approved_by'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex(COST_REQUEST_INDEX).on(t.requestKey),
+    index('order_costs_order_idx').on(t.orderId, t.spentOn),
+    index('order_costs_item_idx').on(t.orderItemId),
+    check('order_costs_amount_check', sql`${t.amount} > 0`),
+    check(
+      'order_costs_approved_check',
+      sql`num_nonnulls(${t.approvedBy}, ${t.approvedAt}) <> 1`,
+    ),
+  ],
+)
+
 /**
  * Зачёт: сколько из поступления ушло в публикацию или в позицию заказа без
  * публикаций (услугу). Снимают публикацию или позицию — уходит и зачёт, а

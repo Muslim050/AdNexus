@@ -265,13 +265,20 @@ describe('директор и финансы', () => {
 describe('загрузка файлов', () => {
   it('в папку пускает право на то, что в ней лежит', async () => {
     process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_test_secret'
-    const every = ['contracts', 'bookings', 'formats', 'logos', 'facts']
+    const every = [
+      'contracts',
+      'bookings',
+      'formats',
+      'logos',
+      'facts',
+      'costs',
+    ]
     const { cola, a } = await market(admin)
     const people: [Person, string[]][] = [
       [admin, every],
       [staff.director, every],
-      [await person('manager'), every],
-      [staff.finance, []],
+      [await person('manager'), every.filter((f) => f !== 'costs')],
+      [staff.finance, ['costs']],
       [staff.editor, ['bookings', 'facts']],
       [staff.viewer, []],
       [cola.user, ['bookings']],

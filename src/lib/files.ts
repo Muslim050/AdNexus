@@ -15,13 +15,15 @@ export interface AttachedFile {
 
 /** Папки хранилища — по сущностям. Загрузка в другие запрещена. */
 // formats — превью форматов, logos — логотипы брендов: их видит любой вошедший.
-// facts — скриншоты публикаций для стыковки.
+// facts — скриншоты публикаций для стыковки. costs — документы затрат: только
+// тем, кто видит затраты.
 export const FILE_FOLDERS = [
   'contracts',
   'bookings',
   'formats',
   'logos',
   'facts',
+  'costs',
 ] as const
 export type FileFolder = (typeof FILE_FOLDERS)[number]
 

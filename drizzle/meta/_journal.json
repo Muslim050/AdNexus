@@ -162,6 +162,13 @@
       "when": 1798225902407,
       "tag": "0022_client_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798261503860,
+      "tag": "0023_order_costs",
+      "breakpoints": true
     }
   ]
 }

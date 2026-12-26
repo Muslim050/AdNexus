@@ -22,6 +22,7 @@ import {
 } from '@/app/actions/orders'
 import { addOrderPayment, creditOrder } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
+import { CostsBlock } from '@/components/costs/CostsBlock'
 import {
   BookingFields,
   type AdvertiserChoice,
@@ -40,6 +41,7 @@ import { Badge } from '@/components/ui/Badge'
 import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Button } from '@/components/ui/Button'
 import type { ReportRow } from '@/lib/data/clientReports'
+import type { CostRow } from '@/lib/data/costs'
 import { Block, Item } from '@/components/ui/DetailBlock'
 import { FormError } from '@/components/ui/FormError'
 import { Modal } from '@/components/ui/Modal'
@@ -66,6 +68,8 @@ interface Props {
   plan: OrderPlan
   /** null — рекламодателю раздел не показываем. */
   reports: ReportRow[] | null
+  /** null — затраты этой роли не показываем. */
+  costs: CostRow[] | null
   role: Role
   today: string
   /** Справочники для правки; null — заказ только смотрят. */
@@ -80,9 +84,21 @@ interface Props {
 }
 
 /** Карточка заказа: итоги, позиции с публикациями и услугами. */
-export function PlanDetails({ plan, reports, role, today, editing }: Props) {
+export function PlanDetails({
+  plan,
+  reports,
+  costs,
+  role,
+  today,
+  editing,
+}: Props) {
   const { summary: s, items } = plan
   const canPay = can({ role }, 'payments.write')
+  /** С позицией ушла бы затрата: её или, если позиция последняя, всего заказа. */
+  const hasCosts = (item: PlanItem) =>
+    !!costs?.some(
+      (c) => c.itemId === item.id || (items.length === 1 && !c.itemId),
+    )
   // Открытую бронь берём из свежих данных: после правки карточка обновится.
   const [openedId, setOpenedId] = useState<string | null>(null)
   const slots = items.flatMap((i) => i.slots)
@@ -112,12 +128,18 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
         subtitle={`${plan.advertiserName} · ${plan.campaignName}`}
       >
         <OrderBadge summary={s} />
-        {editing && !items.some(isBlocked) && (
-          <Button variant="danger" size="sm" onClick={() => setRemoving({})}>
-            <Trash2 size={15} />
-            Отменить заказ
-          </Button>
-        )}
+        {editing &&
+          !items.some(isBlocked) &&
+          (costs?.length ? (
+            <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
+              Внесены затраты — отменить заказ нельзя
+            </p>
+          ) : (
+            <Button variant="danger" size="sm" onClick={() => setRemoving({})}>
+              <Trash2 size={15} />
+              Отменить заказ
+            </Button>
+          ))}
       </PageHeader>
 
       <div className="space-y-5">
@@ -234,6 +256,7 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
               <Position
                 key={item.id}
                 item={item}
+                hasCosts={hasCosts(item)}
                 today={today}
                 canManage={!!editing}
                 canPay={canPay}
@@ -253,6 +276,18 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
           paying={paying}
           onPaying={setPaying}
         />
+
+        {costs && (
+          <CostsBlock
+            costs={costs}
+            orders={[{ id: plan.id, total: s.total }]}
+            adding={{
+              orderId: plan.id,
+              items: items.map(({ id, name }) => ({ id, name })),
+            }}
+            role={role}
+          />
+        )}
 
         {reports && (
           <ReportsBlock
@@ -445,6 +480,7 @@ const itemLeft = (item: PlanItem) =>
 
 function Position({
   item,
+  hasCosts,
   today,
   canManage,
   canPay,
@@ -454,6 +490,7 @@ function Position({
   onPay,
 }: {
   item: PlanItem
+  hasCosts: boolean
   today: string
   canManage: boolean
   canPay: boolean
@@ -504,9 +541,10 @@ function Position({
           </Button>
         )}
         {canManage &&
-          (isBlocked(item) ? (
+          (isBlocked(item) || hasCosts ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
-              Есть факт выхода — снять позицию нельзя
+              {isBlocked(item) ? 'Есть факт выхода' : 'Внесены затраты'} — снять
+              позицию нельзя
             </p>
           ) : (
             <Button

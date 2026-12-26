@@ -14,7 +14,7 @@ import { can, isStaffRole, type SessionUser } from '@/lib/roles'
 
 /**
  * Отдаёт файл из приватного Blob вошедшему пользователю. Сотрудникам — любой,
- * кроме сканов договоров чужих клиентов, рекламодателю — только файлы его
+ * кроме сканов договоров чужих клиентов и документов затрат, рекламодателю — только файлы его
  * договоров, броней и их стыковки.
  *
  *   /api/files?path=contracts/scan-abc.pdf&name=Договор.pdf[&download=1]
@@ -27,6 +27,11 @@ export async function GET(request: Request) {
   const path = url.searchParams.get('path') ?? ''
   if (!isStoredPath(path)) {
     return new Response('Файл не найден', { status: 404 })
+  }
+
+  // Документ затрат говорит о себестоимости, даже если путь кто-то переслал.
+  if (path.startsWith('costs/') && !can(user, 'costs.read')) {
+    return new Response('Нет доступа', { status: 403 })
   }
 
   // Клиенту — только файлы его договоров и публикаций, которые он видит.

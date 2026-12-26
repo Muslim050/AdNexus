@@ -48,6 +48,7 @@ import { orderCatalog } from '@/lib/data/orderCatalog'
 import { visibleOrders } from '@/lib/data/clientScope'
 import { notYourClient } from '@/lib/data/ownership'
 import { checkParties } from '@/lib/data/parties'
+import { costsOn } from '@/lib/data/costs'
 import { lockContract, lockOrder, noUnseenMoney } from '@/lib/data/payments'
 import { formatDay } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
@@ -75,7 +76,7 @@ import {
   type Target,
 } from '@/lib/orders'
 import { isUuid, uuids } from '@/lib/packages'
-import type { SessionUser } from '@/lib/roles'
+import { can, type SessionUser } from '@/lib/roles'
 import { isIsoDate } from '@/lib/week'
 
 type Errors = Record<string, string>
@@ -750,7 +751,7 @@ export async function removeOrderItem(
   if (!isUuid(itemId)) return { error: 'Позиция не найдена' }
   const foreign = await notYourClient('orders.write', 'order', orderId, user)
   if (foreign) return foreign
-  return removeItems(orderId, itemId, seen)
+  return removeItems(orderId, itemId, seen, user)
 }
 
 /** Отменить заказ целиком. */
@@ -761,7 +762,7 @@ export async function cancelOrder(
   const user = await requireRight('orders.write')
   const foreign = await notYourClient('orders.write', 'order', orderId, user)
   if (foreign) return foreign
-  return removeItems(orderId, null, seen)
+  return removeItems(orderId, null, seen, user)
 }
 
 /** itemId — одна позиция заказа, null — все. */
@@ -769,6 +770,7 @@ async function removeItems(
   orderId: string,
   itemId: string | null,
   raw: Seen,
+  user: SessionUser,
 ): Promise<FormState> {
   if (!isUuid(orderId)) return { error: ORDER_GONE }
   const seen: Seen = {
@@ -804,7 +806,12 @@ async function removeItems(
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId))
   const theirMoney = sql`a.order_item_id in (${scope}) or a.booking_id in (select b.id from ${bookings} b where b.order_item_id in (${scope}))`
-  const asSeen = and(notExists(unseenDone), sql`(${sameItems})`)
+  const asSeen = and(
+    notExists(unseenDone),
+    sql`(${sameItems})`,
+    // Понесённые расходы не стираем: сначала их удаляют сами.
+    sql`not exists (${costsOn(orderId, scope)})`,
+  )
 
   // Сначала запираем строки: выплата, факт, материал и отметка услуги, которые
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
@@ -877,7 +884,7 @@ async function removeItems(
     ])
   if (!items.length) {
     refresh()
-    return { error: await removalRefusal(orderId, itemId, seen) }
+    return { error: await removalRefusal(orderId, itemId, seen, user) }
   }
 
   const files = new Map(
@@ -901,9 +908,19 @@ async function removalRefusal(
   orderId: string,
   itemId: string | null,
   seen: Seen,
+  user: SessionUser,
 ): Promise<string> {
   const db = getDb()
-  const [items, done, facts] = await Promise.all([
+  const scope = db
+    .select({ id: orderItems.id })
+    .from(orderItems)
+    .where(
+      and(
+        eq(orderItems.orderId, orderId),
+        itemId ? eq(orderItems.id, itemId) : undefined,
+      ),
+    )
+  const [items, done, facts, costs] = await Promise.all([
     db
       .select({ id: orderItems.id })
       .from(orderItems)
@@ -930,6 +947,7 @@ async function removalRefusal(
           itemId ? eq(orderItems.id, itemId) : undefined,
         ),
       ),
+    db.execute(costsOn(orderId, scope)),
   ])
   if (itemId ? !items.some((i) => i.id === itemId) : !items.length) {
     return itemId ? 'Позиция не найдена — возможно, её уже сняли' : ORDER_GONE
@@ -943,9 +961,15 @@ async function removalRefusal(
   if (done.some((s) => !seen.done.includes(s.id))) {
     return `Уже выполнены услуги: ${done.map((s) => `«${s.name}»`).join(', ')}. Проверьте заказ и подтвердите ещё раз`
   }
-  return facts.length
-    ? 'Есть факт выхода — сначала удалите его'
-    : 'Оплата изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз'
+  if (facts.length) return 'Есть факт выхода — сначала удалите его'
+  // Кому затраты не видны, о них не говорим.
+  if (costs.rows.length) {
+    const what = itemId ? 'снять позицию' : 'отменить заказ'
+    return can(user, 'costs.read')
+      ? `Внесены затраты, ${what} нельзя — сначала удалите их`
+      : `Есть финансовые записи, ${what} нельзя. Обратитесь к директору`
+  }
+  return 'Оплата изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз'
 }
 
 /** «Оплатить до» заказа; пустая строка убирает срок. */
