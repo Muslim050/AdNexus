@@ -688,6 +688,7 @@ describe('факт', () => {
     const { cleared, message } = await release(old.id, when)
     assert.equal(cleared, null)
     assert.match(message, /стыковалась/)
+    assert.equal((await release(old.id, when, '12:05')).cleared, null)
     const missed = await post(own, { date: when })
     succeeded(
       await as(staff.editor, () =>
