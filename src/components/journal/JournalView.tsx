@@ -91,6 +91,9 @@ export function JournalView({
     go({ section: '', actor: '', from: '', to: '', q: '' })
   }
 
+  // На экране ещё прежний ответ, а не то, что набрано.
+  const searching =
+    pending || auditSearch({ ...filters, q }) !== auditSearch(filters)
   const filtered = !!(asked.section || asked.actor || asked.from || asked.to)
   if (!total && !pending && !filtered && !filters.q && !q) {
     return (
@@ -157,7 +160,9 @@ export function JournalView({
       </div>
       {filtered && (
         <p className="mb-3 flex flex-wrap items-baseline gap-x-3 text-sm text-ink-muted">
-          {!total && q ? 'Искали только среди отобранного выше.' : ''}
+          {!total && q && !searching
+            ? 'Искали только среди отобранного выше.'
+            : ''}
           <button
             type="button"
             onClick={reset}
@@ -173,8 +178,9 @@ export function JournalView({
         placeholder="Номер договора или заказа"
         found={total}
         total={total}
+        searching={searching}
       />
-      {!total && filtered && !q && !filters.q && (
+      {!total && !searching && filtered && !q && (
         <EmptyState
           icon={History}
           title="За этот отбор записей нет"

@@ -280,6 +280,8 @@ const aboutNumber = (q: string) => {
     where row_id in (select id from found)
       or (context ->> 'order_item_id')::uuid in (select id from found)
       or (context ->> 'booking_id')::uuid in (select id from found)
+      -- Зачёт брони, которую потом перевели на другой договор.
+      or (context ->> 'payment_id')::uuid in (select id from found)
   )`
 }
 

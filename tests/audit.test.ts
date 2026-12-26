@@ -12,6 +12,7 @@ import {
   contracts,
   packages,
   paymentAllocations,
+  payments,
   prices,
 } from '@/db/schema'
 import { createAdvertiser, updateAdvertiser } from '@/app/actions/advertisers'
@@ -885,6 +886,40 @@ describe('чтение журнала', () => {
     )
   })
 
+  it('№ — с начала номера; один знак поиск не ломает', async () => {
+    const { contract } = await brand()
+    const tail = contract.number.replace(/^\D+/, '')
+    const sections = async (q: string) =>
+      (await read({ q, section: 'contracts' })).events.map((e) => e.text)
+    const mine = `Договор ${contract.number} добавлен`
+    assert.ok((await sections(tail)).includes(mine))
+    assert.ok(!(await sections(`№ ${tail}`)).includes(mine))
+    assert.deepEqual(await sections('№'), [])
+  })
+
+  it('зачёт находится по договору оплаты, даже если бронь уже на другом', async () => {
+    const [payer, other] = [await brand(), await brand()]
+    const b = await single(other, (await format()).id)
+    const [payment] = await getDb()
+      .insert(payments)
+      .values({
+        contractId: payer.contract.id,
+        amount: '100000',
+        paidAt: new Date(),
+        requestKey: crypto.randomUUID(),
+        createdBy: 'тест',
+      })
+      .returning()
+    await getDb().insert(paymentAllocations).values({
+      paymentId: payment.id,
+      bookingId: b.id,
+      amount: '40000',
+      createdBy: 'тест',
+    })
+    const { events } = await read({ q: payer.contract.number })
+    assert.match(events[0].text, /^Зачёт 40\s000 сум внесён$/)
+  })
+
   it('отбор: раздел, автор, дни по Ташкенту', async () => {
     const boss = await person('admin')
     const client = await brand()
@@ -966,6 +1001,17 @@ describe('чтение журнала', () => {
     )
     const { events, total } = await read({ actor: stranger })
     assert.deepEqual([events, total], [[], 0])
+    // И рядом со знакомой в том же действии.
+    await getDb().execute(
+      `insert into audit_log (tx, actor_id, actor, entity, row_id, action, context, before, after)
+       select 2, '${stranger}', 'Новее', entity, '${stranger}', 'update', '{"number":"Я-1"}', '{}', '{}'
+       from unnest(array['из_будущего', 'contracts']) entity`,
+    )
+    const mixed = await read({ actor: stranger })
+    assert.deepEqual(
+      mixed.events.map((e) => [e.text, e.lines.length]),
+      [['Договор Я-1 изменён', 0]],
+    )
   })
 
   it('страницы не теряют и не повторяют; лишняя — последняя', async () => {

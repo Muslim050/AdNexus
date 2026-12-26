@@ -264,5 +264,6 @@ describe('отбор в адресе', () => {
     assert.equal(auditFilters({ actor: 'none' }).actor, 'none')
     assert.equal(auditFilters({ section: ['access', 'x'] }).section, 'access')
     assert.equal(auditFilters({ q: 'я'.repeat(500) }).q.length, 100)
+    assert.equal(auditFilters({ q: '\0Д-1\0' }).q, 'Д-1')
   })
 })

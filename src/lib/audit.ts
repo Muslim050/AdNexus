@@ -81,7 +81,8 @@ export function auditFilters(
     actor: actor === NO_ACTOR || isUuid(actor) ? actor : '',
     from: day('from'),
     to: day('to'),
-    q: one('q').trim().slice(0, QUERY_MAX),
+    // Нулевой символ база в запросе не принимает.
+    q: one('q').replaceAll('\0', '').trim().slice(0, QUERY_MAX),
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
   }
 }
