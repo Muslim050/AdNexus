@@ -6,12 +6,13 @@ import Link from 'next/link'
 import { ArrowLeft, Wallet } from 'lucide-react'
 import { addContractPayment } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
+import { ContractClearance } from '@/components/clearance/ContractClearance'
 import { CostsBlock } from '@/components/costs/CostsBlock'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { DocumentsBlock } from '@/components/documents/DocumentsBlock'
 import { shortDay } from '@/components/orders/shortDay'
 import { PaymentForm } from '@/components/payments/PaymentForm'
-import { PaymentParts } from '@/components/payments/PaymentParts'
+import { PaymentParts, RemovalHint } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Button } from '@/components/ui/Button'
@@ -45,6 +46,7 @@ export function ContractFinanceView({
   role: Role
 }) {
   const canPay = can({ role }, 'payments.write')
+  const canRemove = can({ role }, 'payments.remove')
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -75,6 +77,15 @@ export function ContractFinanceView({
       />
       <div className="space-y-6">
         <MoneyTiles totals={f.totals} />
+
+        {f.clearance && (
+          <ContractClearance
+            key={f.id}
+            contractId={f.id}
+            clearance={f.clearance}
+            canGrant={can({ role }, 'clearance.grant')}
+          />
+        )}
 
         <Section title={`Заказы: ${f.orders.length}`}>
           {f.orders.length === 0 ? (
@@ -173,18 +184,19 @@ export function ContractFinanceView({
                   whole={p}
                   amount={p.amount}
                   payment={p}
-                  canDelete={canPay}
+                  canDelete={canRemove}
                   onDeleted={() => heading.current?.focus()}
                 >
                   <PaymentParts
                     payment={p}
-                    canEdit={canPay}
+                    canEdit={canRemove}
                     onReturned={() => heading.current?.focus()}
                   />
                 </PaymentRow>
               ))}
             </ol>
           )}
+          {canPay && !canRemove && f.payments.length > 0 && <RemovalHint />}
         </section>
 
         {costs && f.orders.length > 0 && (

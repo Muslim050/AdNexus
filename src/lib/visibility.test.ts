@@ -2,6 +2,7 @@ import type { AttachedFile } from './files'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { CalendarSlot } from '@/components/calendar/types'
+import type { Clearance } from './clearance'
 import {
   NOT_YOUR_CLIENT,
   bookingAccess,
@@ -150,6 +151,14 @@ describe('forViewer', () => {
       outcome: 'published' as const,
       impressions: 777,
       screenshot: null as AttachedFile | null,
+      paymentCleared: false as boolean | null,
+    },
+    clearance: {
+      state: 'blocked' as const,
+      late: 777,
+      need: 777,
+      prepaid: 1,
+      until: null as string | null,
     },
     stat: { id: 's', version: 1, value: 777, status: 'approved' as const },
     stats: [{ source: secret }],
@@ -172,6 +181,8 @@ describe('forViewer', () => {
     // Проверка показов — внутренняя: сами показы проверены, версии не видны.
     assert.deepEqual(forViewer(row, client('brand-1')), {
       ...whole,
+      fact: { ...whole.fact, paymentCleared: null },
+      clearance: null,
       stat: null,
       stats: [],
     })
@@ -205,7 +216,8 @@ describe('forViewer', () => {
         status,
         planImpressions,
         file,
-        fact,
+        fact: { ...fact, paymentCleared: null },
+        clearance: null,
         stat: null,
         stats: [],
         materials,
@@ -251,10 +263,25 @@ describe('forViewer', () => {
       )
       assert.deepEqual(seen.fact, {
         ...row.fact,
+        paymentCleared: null,
         impressions: null,
         unverified: true,
       })
     }
+  })
+
+  it('допуск без сумм и причин — сотруднику, которому суммы не видны', () => {
+    const editor = { ...staff, role: 'editor' as const }
+    const seen = (clearance: Clearance) =>
+      forViewer({ ...row, clearance }, editor).clearance
+    const hidden = { late: 0, need: 0, prepaid: 0, until: null }
+    assert.deepEqual(seen(row.clearance), { ...hidden, state: 'blocked' })
+    // Разрешение тоже говорит о долге: для редактора это просто «есть».
+    assert.deepEqual(
+      seen({ ...row.clearance, state: 'permitted', until: '2027-01-01' }),
+      { ...hidden, state: 'cleared' },
+    )
+    assert.equal(forViewer(row, editor).fact?.paymentCleared, false)
   })
 
   it('в чужой остаются только слот и формат', () => {

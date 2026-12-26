@@ -48,9 +48,11 @@ import { revalidated } from './stubs/cache'
 
 let manager: Awaited<ReturnType<typeof person>>
 let viewer: typeof manager
+let finance: typeof manager
 let client: Awaited<ReturnType<typeof brand>>
 setupStand(async () => {
   manager = await person('manager')
+  finance = await person('finance')
   viewer = await person('viewer')
   client = await brand()
 })
@@ -97,7 +99,7 @@ const remove = (p: {
   paymentId?: string
   parts: { id: string }[]
 }) =>
-  as(manager, () =>
+  as(finance, () =>
     deletePayment(
       p.paymentId ?? p.id,
       p.parts.map((part) => part.id),
@@ -488,7 +490,10 @@ describe('правка оплаченной брони', () => {
     const low = await changesNothing(() =>
       update(booking, { amount: '299999.99' }),
     )
-    assert.match(low.errors?.amount ?? '', /Уже оплачено 300\s000 сум/)
+    assert.match(
+      low.errors?.amount ?? '',
+      /Уже оплачено 300\s000 сум.*финансы или администратор/,
+    )
     const other = await brand()
     const moved = await changesNothing(() =>
       update(booking, {
@@ -570,7 +575,7 @@ describe('аванс', () => {
     )
   const credit = (id: string) => as(manager, () => creditOrder(id))
   const bookingCredit = (id: string) => as(manager, () => creditBooking(id))
-  const giveBack = (id: string) => as(manager, () => returnToAdvance(id))
+  const giveBack = (id: string) => as(finance, () => returnToAdvance(id))
   const ordered = async (own: typeof client) =>
     placed(own, manager, [
       slot(await format(), day(0)),

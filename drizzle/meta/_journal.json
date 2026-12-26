@@ -218,6 +218,20 @@
       "when": 1798274457549,
       "tag": "0030_fact_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798285721511,
+      "tag": "0031_clearance",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798287816075,
+      "tag": "0032_bookings_contract_idx",
+      "breakpoints": true
     }
   ]
 }

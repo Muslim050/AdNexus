@@ -1,12 +1,14 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, contracts, type ContractStatus } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
+import { hasOverdue } from '@/lib/data/clearance'
 import { notYourClient } from '@/lib/data/ownership'
+import { lockContract } from '@/lib/data/payments'
 import { dropFile } from '@/lib/blob'
 import { parseAttachedFile } from '@/lib/files'
 import {
@@ -16,6 +18,9 @@ import {
   text,
   type FormState,
 } from '@/lib/forms'
+import { DUE_KEPT } from '@/lib/clearance'
+import { isUuid } from '@/lib/packages'
+import { can } from '@/lib/roles'
 
 const STATUSES: ContractStatus[] = ['active', 'completed', 'terminated']
 
@@ -30,9 +35,10 @@ function readContract(fd: FormData) {
     paymentDate: dateField(fd, 'paymentDate'),
     status: text(fd, 'status', 20) as ContractStatus,
     discount: percentField(fd, 'discount'),
+    prepayPercent: percentField(fd, 'prepayPercent'),
     file: parseAttachedFile(fd.get('file'), 'contracts'),
   }
-  const { startDate, endDate, paymentDate, discount } = values
+  const { startDate, endDate, paymentDate, discount, prepayPercent } = values
 
   const errors: Record<string, string> = {}
   if (!values.advertiserId) errors.advertiserId = 'Выберите рекламодателя'
@@ -45,9 +51,13 @@ function readContract(fd: FormData) {
   }
   if (!STATUSES.includes(values.status)) errors.status = 'Выберите статус'
   if (discount === false) errors.discount = 'Скидка — число от 0 до 100'
+  if (prepayPercent === false) {
+    errors.prepayPercent = 'Предоплата — число от 0 до 100'
+  }
   if (
     Object.keys(errors).length ||
     discount === false ||
+    prepayPercent === false ||
     startDate === false ||
     endDate === false ||
     paymentDate === false
@@ -62,14 +72,19 @@ function readContract(fd: FormData) {
       endDate: endDate || null,
       paymentDate: paymentDate || null,
       discount: discount.toFixed(2),
+      prepayPercent: prepayPercent.toFixed(2),
     },
   }
 }
+
+const CONTRACT_GONE = 'Договор не найден — возможно, его удалили'
+const PREPAY_KEPT = 'Снизить предоплату может директор или администратор'
 
 // Номер уникален по всей базе — иначе он всплывёт у двух брендов.
 const NUMBER_TAKEN = { errors: { number: 'Договор с таким номером уже есть' } }
 
 function refresh() {
+  revalidatePath('/today')
   revalidatePath('/advertisers/contracts')
   revalidatePath('/advertisers')
   revalidatePath('/advertisers/agencies')
@@ -130,6 +145,11 @@ export async function createContract(
 /**
  * Правка договора. Бренд не меняется: к договору привязаны брони. Суммы
  * прежних броней остаются как были — новая скидка войдёт в новые брони.
+ *
+ * От срока оплаты и предоплаты зависит допуск к публикации. Чтобы его не
+ * обходили, при просрочке срок меняют только директор и admin, они же снижают
+ * предоплату. Раньше срок тоже не поставить: брони, оформленные после него,
+ * остались бы без срока и просрочкой быть перестали.
  */
 export async function updateContract(
   _prev: FormState,
@@ -139,6 +159,7 @@ export async function updateContract(
   const id = text(fd, 'id', 36)
   const foreign = await notYourClient('contracts.write', 'contract', id, user)
   if (foreign) return foreign
+  if (!isUuid(id)) return { error: CONTRACT_GONE }
   const read = readContract(fd)
   if (!read.ok) return { errors: read.errors }
   const { advertiserId, ...values } = read.values
@@ -149,18 +170,48 @@ export async function updateContract(
     .from(contracts)
     .where(eq(contracts.id, id))
     .limit(1)
-  if (!existing) return { error: 'Договор не найден — возможно, его удалили' }
+  if (!existing) return { error: CONTRACT_GONE }
   if (existing.advertiserId !== advertiserId) {
     return { errors: { advertiserId: 'Бренд договора не меняется' } }
   }
 
+  const trusted = can(user, 'clearance.grant')
+  // Имена колонок — текстом: рядом в подзапросе есть свои contracts.
+  const sameDue = sql`contracts.payment_date is not distinct from ${values.paymentDate}::date`
+  let updated: { id: string }[]
   try {
-    await writeAs(user, [
-      db.update(contracts).set(values).where(eq(contracts.id, id)),
+    ;[, updated] = await writeAs(user, [
+      lockContract(id),
+      db
+        .update(contracts)
+        .set(values)
+        .where(
+          and(
+            eq(contracts.id, id),
+            trusted
+              ? undefined
+              : sql`contracts.prepay_percent <= ${values.prepayPercent}::numeric
+                  and (${sameDue} or not ${hasOverdue(sql`${id}::uuid`)})`,
+          ),
+        )
+        .returning({ id: contracts.id }),
     ])
   } catch (err) {
     if (isUniqueViolation(err)) return NUMBER_TAKEN
     throw err
+  }
+  if (!updated.length) {
+    const [now] = await db
+      .select({ prepayPercent: contracts.prepayPercent })
+      .from(contracts)
+      .where(eq(contracts.id, id))
+    if (!now) return { error: CONTRACT_GONE }
+    return {
+      errors:
+        Number(now.prepayPercent) > Number(values.prepayPercent)
+          ? { prepayPercent: PREPAY_KEPT }
+          : { paymentDate: DUE_KEPT },
+    }
   }
   if (existing.file && existing.file.pathname !== values.file?.pathname) {
     await dropFile(existing.file)

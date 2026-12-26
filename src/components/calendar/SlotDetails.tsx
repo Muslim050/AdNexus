@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Pencil, Trash2 } from 'lucide-react'
 import { deleteBooking, setBookingStatus } from '@/app/actions/bookings'
 import { BrandAvatar } from '@/components/ui/BrandAvatar'
+import { SlotClearance } from '@/components/clearance/SlotClearance'
 import { FactBlock } from '@/components/facts/FactBlock'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { Button } from '@/components/ui/Button'
@@ -321,9 +322,23 @@ export function SlotDetails({
             />
           </Block>
 
+          {slot.clearance && (
+            <Block title="Финансовый допуск" plain>
+              <SlotClearance
+                slot={slot}
+                clearance={slot.clearance}
+                started={started}
+              />
+            </Block>
+          )}
+
           {!slot.moneyHidden && (
             <Block title="Оплата" plain>
-              <PaymentsBlock slot={slot} canEdit={may('payments.write')} />
+              <PaymentsBlock
+                slot={slot}
+                canEdit={may('payments.write')}
+                canRemove={may('payments.remove')}
+              />
             </Block>
           )}
 

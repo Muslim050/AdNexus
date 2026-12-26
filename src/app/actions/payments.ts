@@ -383,9 +383,9 @@ export async function creditBooking(bookingId: string): Promise<FormState> {
 
 /** Вернуть зачёт в аванс: деньги остаются на договоре. */
 export async function returnToAdvance(id: string): Promise<FormState> {
-  const user = await requireRight('payments.write')
+  const user = await requireRight('payments.remove')
   if (!isUuid(id)) return { error: 'Зачёт уже возвращён' }
-  const foreign = await notYourClient('payments.write', 'allocation', id, user)
+  const foreign = await notYourClient('payments.remove', 'allocation', id, user)
   if (foreign) return foreign
   const db = getDb()
   const [, removed] = await writeAs(user, [
@@ -415,9 +415,9 @@ export async function deletePayment(
   id: string,
   seen: string[] = [],
 ): Promise<FormState> {
-  const user = await requireRight('payments.write')
+  const user = await requireRight('payments.remove')
   if (!isUuid(id)) return { error: PAYMENT_GONE }
-  const foreign = await notYourClient('payments.write', 'payment', id, user)
+  const foreign = await notYourClient('payments.remove', 'payment', id, user)
   if (foreign) return foreign
   const db = getDb()
   const [, removed, left] = await writeAs(user, [

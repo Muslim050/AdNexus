@@ -503,6 +503,7 @@ export function OrdersView({
           <PaymentsBlock
             slot={paying}
             canEdit={can({ role }, 'payments.write')}
+            canRemove={can({ role }, 'payments.remove')}
           />
         )}
       </Modal>

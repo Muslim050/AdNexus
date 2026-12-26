@@ -204,7 +204,10 @@ describe('редактор', () => {
     ])
     const counts = (await as(staff.editor, attentionItems)).map((i) => i.count)
     assert.ok(counts[1] >= 1 && counts[2] >= 1, `${counts} ${past.id}`)
-    assert.equal((await bell(staff.director)).length, 8)
+    // Директору — всё, и допуск, который снимает только он и admin.
+    const all = await bell(staff.director)
+    assert.equal(all.length, 9)
+    assert.ok(all.includes('clearance'))
     // Финансам — только просрочки, наблюдателю делать нечего.
     assert.deepEqual(await bell(staff.finance), ['overdue'])
     assert.deepEqual(await bell(staff.viewer), [])

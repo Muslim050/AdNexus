@@ -29,6 +29,7 @@ import {
 import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
+import { DUE_KEPT, removalKept } from '@/lib/clearance'
 import {
   blockText,
   isOver,
@@ -44,6 +45,7 @@ import {
   lockChannels,
   type Placed,
 } from '@/lib/data/channels'
+import { hasOverdue, isLateKept, keepsLate } from '@/lib/data/clearance'
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { keepsOffer, lockOffers, offerRefusal } from '@/lib/data/offers'
@@ -838,8 +840,8 @@ async function removeItems(
   // Сначала запираем строки: выплата, факт, материал и отметка услуги, которые
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
   // не найдут брони. Условие общее на все позиции: снимаем всё или ничего.
-  const [, , , , , materials, [returned], removed, items, [cancelled]] =
-    await writeAs(user, [
+  const remove = () =>
+    writeAs(user, [
       lockContract(
         sql`(select o.contract_id from ${orders} o where o.id = ${orderId}::uuid)`,
       ),
@@ -862,6 +864,16 @@ async function removeItems(
         .where(inArray(orderServices.orderItemId, scope))
         .orderBy(asc(orderServices.id))
         .for('update'),
+      // Снятая позиция унесла бы просроченный долг или вернула бы в аванс деньги,
+      // которыми его закроют.
+      keepsLate(
+        can(user, 'clearance.grant')
+          ? sql`false`
+          : sql`(c.order_item_id in (${scope}) or c.booking_id in (select b.id from ${bookings} b where b.order_item_id in (${scope})))`,
+        can(user, 'clearance.grant')
+          ? undefined
+          : sql`(exists (select 1 from payment_allocations a where ${theirMoney}) and ${hasOverdue(sql`(select o.contract_id from orders o where o.id = ${orderId}::uuid)`)})`,
+      ),
       db
         .select({ file: bookingMaterials.file })
         .from(bookingMaterials)
@@ -904,6 +916,15 @@ async function removeItems(
         )
         .returning({ number: orders.number }),
     ])
+  let done: Awaited<ReturnType<typeof remove>>
+  try {
+    done = await remove()
+  } catch (err) {
+    if (!isLateKept(err)) throw err
+    refresh()
+    return { error: removalKept(itemId ? 'снять позицию' : 'отменить заказ') }
+  }
+  const [, , , , , , materials, [returned], removed, items, [cancelled]] = done
   if (!items.length) {
     refresh()
     return { error: await removalRefusal(orderId, itemId, seen, user) }
@@ -994,7 +1015,11 @@ async function removalRefusal(
   return 'Оплата изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз'
 }
 
-/** «Оплатить до» заказа; пустая строка убирает срок. */
+/**
+ * «Оплатить до» заказа; пустая строка убирает срок. Пока по договору есть
+ * просрочка, срок меняют только директор и admin: иначе перенос вернул бы
+ * допуск к публикации без оплаты.
+ */
 export async function setPaymentDue(
   orderId: string,
   value: string,
@@ -1004,17 +1029,28 @@ export async function setPaymentDue(
   if (foreign) return foreign
   const paymentDue = dueField(value)
   if (paymentDue === false) return { error: 'Неверная дата' }
-  const [updated] = isUuid(orderId)
-    ? await writeAs(user, [
-        getDb()
-          .update(orders)
-          .set({ paymentDue, updatedAt: new Date() })
-          .where(eq(orders.id, orderId))
-          .returning({ id: orders.id }),
-      ])
-    : [[]]
+  if (!isUuid(orderId)) return { error: ORDER_GONE }
+  const db = getDb()
+  const contractId = sql`(select o.contract_id from orders o where o.id = ${orderId}::uuid)`
+  const [, updated, found] = await writeAs(user, [
+    lockContract(contractId),
+    db
+      .update(orders)
+      .set({ paymentDue, updatedAt: new Date() })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          can(user, 'clearance.grant')
+            ? undefined
+            : sql`(orders.payment_due is not distinct from ${paymentDue}::date
+                or not ${hasOverdue(contractId)})`,
+        ),
+      )
+      .returning({ id: orders.id }),
+    db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)),
+  ])
   refresh()
-  if (!updated.length) return { error: ORDER_GONE }
+  if (!updated.length) return { error: found.length ? DUE_KEPT : ORDER_GONE }
   return {
     ok: true,
     message: paymentDue

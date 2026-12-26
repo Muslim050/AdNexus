@@ -103,7 +103,7 @@ export function TodayView({
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Panel
           title="Требуют внимания"
-          empty="Всё готово: материалы согласованы, факты внесены."
+          empty="Всё готово: допуск есть, материалы согласованы, факты внесены."
         >
           {attention.map((slot) => (
             <SlotRow

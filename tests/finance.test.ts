@@ -224,7 +224,9 @@ describe('просрочка', () => {
       [card?.paymentDue, card?.summary.late, card?.summary.lateDays],
       [at(-2), 100_000, 2],
     )
-    succeeded(await as(manager, () => setPaymentDue(order.id, '')))
+    // Убрать срок у просроченного менеджер уже не вправе.
+    const director = await person('director')
+    succeeded(await as(director, () => setPaymentDue(order.id, '')))
     assert.deepEqual(await debt(own), [0, 0, 100_000])
   })
 
@@ -267,8 +269,9 @@ describe('просрочка', () => {
 
     // «Зачесть» раскладывает в том же порядке.
     const { payments } = (await as(manager, () => orderPlan(order.id)))!
+    const finance = await person('finance')
     for (const part of payments.flatMap((p) => p.parts)) {
-      succeeded(await as(manager, () => returnToAdvance(part.id)))
+      succeeded(await as(finance, () => returnToAdvance(part.id)))
     }
     assert.deepEqual(await paid(), [0, 0])
     succeeded(await as(manager, () => creditOrder(order.id)))

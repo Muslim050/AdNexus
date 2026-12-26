@@ -21,6 +21,7 @@ import {
   placementFormats,
 } from '@/db/schema'
 import { requireUser } from '@/lib/auth'
+import { clearanceNotes } from '@/lib/clearance'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { deadlineAt } from '@/lib/deadline'
 import { formatSum } from '@/lib/forms'
@@ -29,6 +30,7 @@ import { LEADS, can, isLead, type Right, type SessionUser } from '@/lib/roles'
 import type { StatStatus } from '@/lib/stats'
 import { AHEAD_DAYS } from '@/lib/today'
 import { addDays, todayTashkent } from '@/lib/week'
+import { clearanceAt, clearancesOf } from './clearance'
 import { ownClient, pricedBookings } from './clientScope'
 import { planned } from './facts'
 import { charges } from './payments'
@@ -48,6 +50,7 @@ export interface AttentionTask {
 
 export type TaskKind =
   | 'request'
+  | 'clearance'
   | 'material'
   | 'review'
   | 'fact'
@@ -68,6 +71,7 @@ export interface AttentionItem {
 /** Дело приходит тому, кто вправе его сделать. */
 const RIGHT: Record<TaskKind, Right> = {
   request: 'bookings.status',
+  clearance: 'bookings.status',
   material: 'materials.review',
   review: 'materials.review',
   fact: 'facts.write',
@@ -204,6 +208,24 @@ const movedRows = (user: SessionUser) =>
     .orderBy(desc(bookingEvents.createdAt), asc(bookingEvents.id))
     .limit(TASK_ROWS)
 
+/** Публикации ближайших дней, которые выпускать нельзя, и почему. */
+const blockedRows = async (where: SQL | undefined, today: string) => {
+  const rows = await rowsOf(
+    and(
+      where,
+      sql`${bookings.id} in (select x.booking_id from ${clearanceAt(
+        sql`b.date between ${today}::date and ${addDays(today, AHEAD_DAYS)}::date`,
+        sql`now()`,
+      )} x where not x.cleared)`,
+    ),
+  )
+  const why = await clearancesOf(rows.map((r) => r.id))
+  return rows.map((r) => {
+    const clearance = why.get(r.id)
+    return { ...r, reasons: clearance ? clearanceNotes(clearance) : [] }
+  })
+}
+
 /** Договоры с просрочкой — то же «Просрочено», что в «Финансах». */
 const overdueRows = async (user: SessionUser, today: string) => {
   const own = ownClient(sql.raw('k.advertiser_id'), user, RIGHT.overdue)
@@ -251,43 +273,54 @@ export async function attentionItems(): Promise<AttentionItem[]> {
     ask(kind, async () => rowsOf(and(his(user, RIGHT[kind]), where)))
 
   const author = sql`t.created_by_id = ${user.id}::uuid`
-  const [request, material, review, fact, stat, statReturned, moved, overdue] =
-    await Promise.all([
-      mine('request', eq(bookings.status, 'sent')),
-      mine('material', and(soon, sql`${materialNow} in ('none', 'returned')`)),
-      mine('review', and(soon, sql`${materialNow} = 'pending'`)),
-      mine(
-        'fact',
-        and(sql`${planned} <= now()`, isNull(bookingFacts.bookingId)),
+  const [
+    request,
+    clearance,
+    material,
+    review,
+    fact,
+    stat,
+    statReturned,
+    moved,
+    overdue,
+  ] = await Promise.all([
+    mine('request', eq(bookings.status, 'sent')),
+    // Разрешает директор, поэтому ему и admin — по всем клиентам, менеджеру —
+    // по его.
+    ask('clearance', () =>
+      blockedRows(and(pricedBookings(user, RIGHT.clearance), soon), today),
+    ),
+    mine('material', and(soon, sql`${materialNow} in ('none', 'returned')`)),
+    mine('review', and(soon, sql`${materialNow} = 'pending'`)),
+    mine('fact', and(sql`${planned} <= now()`, isNull(bookingFacts.bookingId))),
+    // Менеджер свои показы проверить не вправе, поэтому директору и admin это
+    // дело по всем клиентам, а не только по своим.
+    ask('stat', async () =>
+      rowsOf(
+        and(
+          pricedBookings(user, RIGHT.stat),
+          statIs('pending', sql`(${author}) is not true`),
+        ),
       ),
-      // Менеджер свои показы проверить не вправе, поэтому директору и admin это
-      // дело по всем клиентам, а не только по своим.
-      ask('stat', async () =>
-        rowsOf(
-          and(
-            pricedBookings(user, RIGHT.stat),
-            statIs('pending', sql`(${author}) is not true`),
+    ),
+    // Исправляет тот, кто ведёт клиента, или тот, кто внёс; остальным
+    // редакторам и менеджерам данных чужой возврат — не дело.
+    ask('statReturned', async () =>
+      rowsOf(
+        and(
+          pricedBookings(user, RIGHT.statReturned),
+          or(
+            statIs('returned', author),
+            isLead(user.role)
+              ? and(his(user, RIGHT.statReturned), statIs('returned'))
+              : undefined,
           ),
         ),
       ),
-      // Исправляет тот, кто ведёт клиента, или тот, кто внёс; остальным
-      // редакторам и менеджерам данных чужой возврат — не дело.
-      ask('statReturned', async () =>
-        rowsOf(
-          and(
-            pricedBookings(user, RIGHT.statReturned),
-            or(
-              statIs('returned', author),
-              isLead(user.role)
-                ? and(his(user, RIGHT.statReturned), statIs('returned'))
-                : undefined,
-            ),
-          ),
-        ),
-      ),
-      ask('moved', async () => movedRows(user)),
-      ask('overdue', () => overdueRows(user, today)),
-    ])
+    ),
+    ask('moved', async () => movedRows(user)),
+    ask('overdue', () => overdueRows(user, today)),
+  ])
 
   const group = (
     kind: TaskKind,
@@ -309,6 +342,13 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       '/orders?status=sent&month=all',
       request,
       request.map((r) => task(r)),
+    ),
+    group(
+      'clearance',
+      'Нет допуска — сегодня и 3 дня вперёд',
+      '/today',
+      clearance,
+      clearance.map(({ reasons, ...r }) => task(r, reasons)),
     ),
     group(
       'material',

@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react'
 import { addBookingPayment, creditBooking } from '@/app/actions/payments'
 import { MoneyAction } from '@/components/payments/MoneyAction'
 import { PaymentForm } from '@/components/payments/PaymentForm'
-import { ReturnButton } from '@/components/payments/PaymentParts'
+import { RemovalHint, ReturnButton } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Button } from '@/components/ui/Button'
 import { Progress } from '@/components/ui/Progress'
@@ -16,14 +16,17 @@ import { isBundled, type CalendarSlot } from './types'
 
 /**
  * Оплата брони, как в Setanta: сумма, оплачено, остаток и история выплат.
- * admin вносит и удаляет поступления; остальные видят только историю.
+ * Вносят admin, финансы и менеджер, снимают admin и финансы; остальные видят
+ * только историю.
  */
 export function PaymentsBlock({
   slot,
   canEdit,
+  canRemove,
 }: {
   slot: CalendarSlot
   canEdit: boolean
+  canRemove: boolean
 }) {
   const amount = Number(slot.amount)
   const paid = Number(slot.paid)
@@ -129,7 +132,7 @@ export function PaymentsBlock({
                 whole={{ id: p.paymentId, amount: p.total, parts: p.parts }}
                 amount={p.amount}
                 payment={p}
-                canDelete={canEdit}
+                canDelete={canRemove}
                 onDeleted={() => heading.current?.focus()}
               >
                 <span className="flex flex-wrap gap-x-2 text-xs text-ink-muted">
@@ -138,7 +141,7 @@ export function PaymentsBlock({
                       Часть поступления {formatSum(p.total)}
                     </span>
                   )}
-                  {canEdit && (
+                  {canRemove && (
                     <ReturnButton
                       id={p.id}
                       name={formatSum(p.amount)}
@@ -150,6 +153,7 @@ export function PaymentsBlock({
             ))}
           </ol>
         )}
+        {canEdit && !canRemove && slot.payments.length > 0 && <RemovalHint />}
       </div>
     </div>
   )

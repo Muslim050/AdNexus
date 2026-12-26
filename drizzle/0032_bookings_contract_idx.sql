@@ -1,0 +1,1 @@
+CREATE INDEX "bookings_contract_idx" ON "bookings" USING btree ("contract_id");

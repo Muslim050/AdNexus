@@ -1,4 +1,5 @@
 import type { BookingEventKind } from '@/db/schema'
+import { withoutTerms, type Clearance } from './clearance'
 import {
   grantOf,
   isStaffRole,
@@ -132,18 +133,31 @@ const HIDDEN = {
   planImpressions: 0,
   fact: null,
   stat: null,
+  clearance: null,
 } as const
 
 interface Checked {
-  fact: Pick<BookingFact, 'outcome' | 'impressions' | 'screenshot'> | null
+  fact: Pick<
+    BookingFact,
+    'outcome' | 'impressions' | 'screenshot' | 'paymentCleared'
+  > | null
   stat: StatMark | null
+  /** null — факт уже внесён, договора нет или допуск не читали. */
+  clearance?: Clearance | null
 }
 
-/** Проверка показов — внутренняя: клиенту только проверенное число. */
+/**
+ * Проверка показов и допуск — внутренние: клиенту только проверенное число, а о
+ * выходе без допуска он не узнаёт и по итогу стыковки.
+ */
 const forClient = <T extends Checked>(row: T) => ({
   ...row,
-  fact: row.fact && clientFact(row.fact as NonNullable<T['fact']>, row.stat),
+  fact: row.fact && {
+    ...clientFact(row.fact as NonNullable<T['fact']>, row.stat),
+    paymentCleared: null,
+  },
   stat: null,
+  clearance: null,
   stats: [] as StatVersion[],
 })
 
@@ -159,7 +173,12 @@ export function forViewer<T extends Owned & Checked>(
   const seen = isStaffRole(user.role) ? row : forClient(row)
   if (access === 'full') return seen
   return access === 'noMoney'
-    ? { ...seen, ...NO_MONEY, payments: [] }
+    ? {
+        ...seen,
+        ...NO_MONEY,
+        clearance: withoutTerms(seen.clearance ?? null),
+        payments: [],
+      }
     : {
         ...seen,
         ...HIDDEN,

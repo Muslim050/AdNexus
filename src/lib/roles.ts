@@ -145,13 +145,24 @@ export const RIGHTS = {
     own: ['manager'],
   },
   'payments.write': {
-    label: 'Вносить и удалять оплаты',
+    label: 'Вносить оплаты и зачитывать аванс',
     all: ['admin', 'finance'],
     own: ['manager'],
+  },
+  // Менеджеру нельзя: переложив зачёт, он вывел бы просроченную публикацию из
+  // долга и вернул деньги на место.
+  'payments.remove': {
+    label: 'Снимать зачёты и удалять поступления',
+    all: ['admin', 'finance'],
   },
   'payments.overdue': {
     label: 'Получать просрочки оплаты в списке дел',
     all: ['admin', 'director', 'finance'],
+  },
+  'clearance.grant': {
+    label:
+      'Разрешать публикации при просрочке, менять при ней срок оплаты, снижать предоплату',
+    all: COMMERCE,
   },
   'costs.read': {
     label: 'Видеть прямые затраты заказов и результат',

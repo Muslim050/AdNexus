@@ -14,10 +14,18 @@ import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
+import { clearedAt, isLateKept, keepsLate } from '@/lib/data/clearance'
 import { isInReport } from '@/lib/data/clientReports'
 import { BOOKING_GONE } from '@/lib/bookings'
+import { MISS_KEPT, checksClearance, lateKept } from '@/lib/clearance'
 import { lockBooking } from '@/lib/data/materials'
-import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
+import {
+  VERDICT,
+  checkFact,
+  isFactOutcome,
+  plannedAt,
+  type BookingFact,
+} from '@/lib/facts'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
@@ -27,6 +35,7 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
+import { can } from '@/lib/roles'
 import { addStat, unsourced } from '@/lib/data/stats'
 import { isUuid } from '@/lib/packages'
 import { isStatStatus } from '@/lib/stats'
@@ -167,13 +176,25 @@ export async function saveFact(
     materialApproved:
       approvalAtRelease(outcome, true, booking.fact) &&
       sql<boolean>`coalesce((select m.status = 'approved' from ${bookingMaterials} m where m.booking_id = ${bookingId} order by m.version desc limit 1), false)`,
+    // Допуск — на время выхода, а не записи: оплата или разрешение, которые
+    // появились после, нарушение не стирают.
+    paymentCleared:
+      publishedAt && checksClearance(outcome, booking.fact)
+        ? clearedAt(bookingId, publishedAt)
+        : null,
     createdBy: user.name,
   }
-  let saved: { materialApproved: boolean | null }
+  let saved: Pick<BookingFact, 'materialApproved' | 'paymentCleared'>
   let toReview: boolean
   try {
-    const [, stat, rows] = await db.batch([
+    const [, , stat, rows] = await db.batch([
       lockBooking(bookingId),
+      // «Не вышла» убирает публикацию из долга.
+      keepsLate(
+        published || can(user, 'clearance.grant')
+          ? sql`false`
+          : sql`c.booking_id = ${bookingId}::uuid`,
+      ),
       addStat({
         bookingId,
         value: values.impressions,
@@ -187,13 +208,29 @@ export async function saveFact(
         .values({ bookingId, ...values })
         .onConflictDoUpdate({
           target: bookingFacts.bookingId,
-          set: { ...values, updatedAt: new Date() },
+          set: {
+            ...values,
+            // Пока время выхода прежнее, ответ уже записан: договор с тех пор
+            // мог измениться, а правка показов или ссылки его не пересматривает.
+            paymentCleared: sql`case when booking_facts.outcome = 'published' and booking_facts.published_at = excluded.published_at then booking_facts.payment_cleared else excluded.payment_cleared end`,
+            updatedAt: new Date(),
+          },
         })
-        .returning({ materialApproved: bookingFacts.materialApproved }),
+        .returning({
+          materialApproved: bookingFacts.materialApproved,
+          paymentCleared: bookingFacts.paymentCleared,
+        }),
     ])
     saved = rows[0]
     toReview = stat.rows.length > 0
   } catch (err) {
+    if (isLateKept(err)) {
+      return {
+        error: can(user, 'money.read')
+          ? lateKept('отметить «Не вышла»')
+          : MISS_KEPT,
+      }
+    }
     // Бронь сняли после проверки выше: факт не записан.
     if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
     throw err

@@ -98,6 +98,7 @@ export function ContractDetails({
           <Item label="Срок" value={formatPeriod(c.startDate, c.endDate)} />
           <Item label="Оплата до" value={formatDay(c.paymentDate)} />
           <Item label="Скидка" value={formatPercent(c.discount)} />
+          <Item label="Предоплата" value={formatPercent(c.prepayPercent)} />
         </Block>
 
         <Block title="Файл" plain>

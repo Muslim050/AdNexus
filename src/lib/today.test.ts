@@ -8,6 +8,7 @@ const row = {
   status: 'active',
   fact: null,
   materials: [{ version: 1, status: 'approved' }],
+  clearance: { state: 'cleared' },
 } as const
 const base = { ...row, materials: [...row.materials] }
 const at = (time: string) => new Date(`2027-01-05T${time}+05:00`)
@@ -36,6 +37,14 @@ describe('attentionReasons', () => {
       labels({ materials: [{ version: 1, status: 'returned' }] }),
       ['На доработке'],
     )
+  })
+
+  it('без допуска — причина до выхода, по разрешению и без договора — нет', () => {
+    const blocked = { clearance: { state: 'blocked' } } as const
+    assert.deepEqual(labels(blocked), ['Нет допуска'])
+    assert.deepEqual(labels(blocked, at('18:00:00')), ['Факт не внесён'])
+    assert.deepEqual(labels({ clearance: { state: 'permitted' } }), [])
+    assert.deepEqual(labels({ clearance: null }), [])
   })
 
   it('новая заявка без материала — две причины', () => {

@@ -31,6 +31,7 @@ import { requireRight } from '@/lib/auth'
 import { advancesOf, partsOf } from './payments'
 import { LEADS, isStaffRole } from '@/lib/roles'
 import { forViewer, visibleEvents } from '@/lib/visibility'
+import { clearancesOf } from './clearance'
 import { clientManagerId, visibleBookings } from './clientScope'
 import { statNow, statsOf } from './stats'
 
@@ -70,6 +71,7 @@ export const bookingFields = {
     comment: bookingFacts.comment,
     createdBy: bookingFacts.createdBy,
     materialApproved: bookingFacts.materialApproved,
+    paymentCleared: bookingFacts.paymentCleared,
   },
   /** Последняя версия показов: проверены ли они. */
   stat: statNow,
@@ -164,12 +166,18 @@ async function loadDetails(ids: string[]) {
 export async function withDetails<T extends BookingRow>(rows: T[]) {
   const user = await requireRight('bookings.read')
   const internal = isStaffRole(user.role)
-  const [{ payments, parts, materials, events, stats }, advances] =
+  const [{ payments, parts, materials, events, stats }, advances, clearances] =
     await Promise.all([
       loadDetails(rows.map((r) => r.id)),
       advancesOf([
         ...new Set(rows.flatMap((r) => (r.contractId ? [r.contractId] : []))),
       ]),
+      // Допуск — внутренний: для клиента его и не читаем.
+      clearancesOf(
+        internal
+          ? rows.filter((r) => r.contractId && !r.fact).map((r) => r.id)
+          : [],
+      ),
     ])
   return rows.map((r) => {
     const own = payments
@@ -238,6 +246,8 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           })),
         internal,
       ),
+      /** Финансовый допуск; null — факт внесён или договора нет. */
+      clearance: clearances.get(r.id) ?? null,
       masked: false,
       moneyHidden: false,
     }
