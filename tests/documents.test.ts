@@ -29,6 +29,7 @@ import {
   forbidden,
   formData,
   format,
+  pack,
   pay,
   person,
   placed,
@@ -362,6 +363,34 @@ describe('акт', () => {
     succeeded(await as(staff.manager, () => voidDocument(second.id)))
     const third = await issued(plan.id, 'act')
     assert.equal((await dataOf(third.id)).total, 700_000)
+  })
+
+  it('готова только услуга из пакета — акта на 0 не будет', async () => {
+    const client = await brand()
+    await assign(client, staff.manager)
+    const [post, work] = [await format(), await format({ kind: 'service' })]
+    const bundle = await pack([post, work])
+    const plan = await placed(client, staff.admin, [
+      {
+        id: bundle.id,
+        kind: 'package',
+        slots: [{ formatId: post.id, date: day(0) }],
+        services: [{ formatId: work.id, due: day(1) }],
+        amount: 3_000_000,
+      },
+    ])
+    await getDb()
+      .update(orderServices)
+      .set({ doneAt: new Date(), doneBy: 'тест' })
+      .where(eq(orderServices.id, plan.services[0].id))
+    const early = await changesNothing(() =>
+      issue(staff.manager, plan.id, 'act'),
+    )
+    assert.match(early.error ?? '', /Сумма акта — 0/)
+    await publish(plan.slots[0].id)
+    const doc = await issued(plan.id, 'act')
+    const { rows, total } = await dataOf(doc.id)
+    assert.deepEqual([rows.length, total], [2, 3_000_000])
   })
 
   it('два акта сразу одну публикацию не закроют', async () => {

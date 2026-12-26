@@ -174,6 +174,16 @@ export const RIGHTS = {
     all: ['admin', 'director', 'finance'],
     own: ['manager'],
   },
+  'offers.read': {
+    label: 'Смотреть коммерческие предложения',
+    all: MONEY,
+    own: ['manager'],
+  },
+  'offers.write': {
+    label: 'Составлять КП, отмечать согласие клиента и аннулировать',
+    all: COMMERCE,
+    own: ['manager'],
+  },
   'seller.write': {
     label: 'Менять реквизиты продавца для документов',
     all: ['admin', 'director', 'finance'],

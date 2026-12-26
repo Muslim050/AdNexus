@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { HOME } from '@/lib/routes'
 import { SESSION_COOKIE, decodeSession } from '@/lib/token'
 
-const PUBLIC = /^\/((api\/)?report\/[^/]+\/[^/]+(\/\d+)?|doc\/[^/]+\/[^/]+)$/
+const PUBLIC =
+  /^\/((api\/)?report\/[^/]+\/[^/]+(\/\d+)?|(doc|offer)\/[^/]+\/[^/]+)$/
 
 /**
  * Оптимистичная проверка до рендера: без валидной cookie — на вход,

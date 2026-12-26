@@ -15,6 +15,7 @@ import { FormError } from '@/components/ui/FormError'
 import { SelectField } from '@/components/ui/SelectField'
 import { contractsFor } from '@/lib/agencies'
 import { CONTRACT_STATUS, contractHint } from '@/lib/contracts'
+import type { OfferListRow } from '@/lib/data/offers'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { formatPercent, solidSum, type FormState } from '@/lib/forms'
 import { MAX_POSITIONS, orderTotal, type OrderCatalog } from '@/lib/orders'
@@ -24,8 +25,10 @@ import {
   emptyPosition,
   newRequestKey,
   nextDue,
+  offerPositions,
   positionQuote,
   shownSlots,
+  suggestedDue,
   toRequest,
   type PositionState,
 } from './orderForm'
@@ -39,6 +42,38 @@ export interface OrderFieldsProps {
   advertisers: AdvertiserChoice[]
   contracts: ContractChoice[]
   currentUserId: string
+  /** Принятое КП, из которого оформляют заказ. */
+  offer?: Pick<
+    OfferListRow,
+    'id' | 'number' | 'advertiserId' | 'campaign' | 'rows'
+  >
+}
+
+/** С чего начинается форма: пусто или из принятого КП. */
+function startOf(
+  offer: OrderFieldsProps['offer'],
+  catalog: OrderCatalog,
+  advertisers: AdvertiserChoice[],
+  contracts: ContractChoice[],
+) {
+  if (!offer) {
+    return {
+      advertiserId: '',
+      contract: undefined,
+      positions: [emptyPosition(0)],
+      lastKey: 0,
+    }
+  }
+  // Агентство, новый клиент и бренд без договора: выберут в форме.
+  const brand = advertisers.find(
+    (a) => a.id === offer.advertiserId && a.kind === 'brand',
+  )
+  const own = brand ? contractsFor(brand.id, contracts) : []
+  return {
+    advertiserId: own.length ? offer.advertiserId! : '',
+    contract: own.length === 1 ? own[0] : undefined,
+    ...offerPositions(offer.rows, catalog),
+  }
 }
 
 /** Поля заказа: клиент и договор → позиции с датами → итог. */
@@ -49,20 +84,26 @@ export function OrderFields({
   advertisers,
   contracts,
   currentUserId,
+  offer,
 }: OrderFieldsProps) {
   // Один на открытую форму: по нему сервер узнаёт повтор отправки.
   const [requestKey] = useState(newRequestKey)
-  const [advertiserId, setAdvertiserId] = useState('')
-  const [contractId, setContractId] = useState('')
-  const [campaignName, setCampaignName] = useState('')
-  const [due, setDue] = useState('')
+  const [start] = useState(() =>
+    startOf(offer, catalog, advertisers, contracts),
+  )
+  const [advertiserId, setAdvertiserId] = useState(start.advertiserId)
+  const [contractId, setContractId] = useState(start.contract?.id ?? '')
+  const [campaignName, setCampaignName] = useState(
+    offer?.campaign || start.contract?.campaignName || '',
+  )
+  const [due, setDue] = useState(() =>
+    suggestedDue(start.contract, todayTashkent()),
+  )
   // Поле причины то есть, то нет — смотря по датам: текст держим здесь.
   const [reason, setReason] = useState('')
-  const [positions, setPositions] = useState<PositionState[]>(() => [
-    emptyPosition(0),
-  ])
+  const [positions, setPositions] = useState<PositionState[]>(start.positions)
   // Ключи позиций, публикаций и услуг: по ним возвращаются ошибки сервера.
-  const lastKey = useRef(0)
+  const lastKey = useRef(start.lastKey)
   const newKey = () => ++lastKey.current
 
   const brand = advertisers.find((a) => a.id === advertiserId)
@@ -127,6 +168,15 @@ export function OrderFields({
   return (
     <>
       <input type="hidden" name="requestKey" value={requestKey} />
+      <input type="hidden" name="offerId" value={offer?.id ?? ''} />
+      {offer && (
+        <p className="border-l-2 border-info bg-info/8 px-3 py-2 text-sm text-ink-soft">
+          Состав и суммы — из принятого КП № {offer.number}.{' '}
+          {start.advertiserId
+            ? 'Осталось назначить даты и выбрать договор.'
+            : 'Осталось выбрать клиента, договор и даты. Новому клиенту сначала заведите карточку и договор.'}
+        </p>
+      )}
       {/* Сервер считает сам и сверяет: не разошлось ли с тем, что видно. */}
       <input type="hidden" name="total" value={orderTotal(quotes)} />
       <input

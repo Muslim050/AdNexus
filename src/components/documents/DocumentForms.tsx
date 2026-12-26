@@ -37,6 +37,7 @@ function InlineForm({
   failed,
   title,
   submitLabel,
+  topic = '',
   onDone,
   onCancel,
   children,
@@ -46,6 +47,8 @@ function InlineForm({
   failed: string
   title: string
   submitLabel: string
+  /** О чём форма сейчас: сменили — прежний отказ уже не про неё. */
+  topic?: string
   onDone: () => void
   onCancel: () => void
   children: (errors: FormState['errors']) => ReactNode
@@ -53,6 +56,7 @@ function InlineForm({
   const toast = useToast()
   const formRef = useDraftRef()
   const [waitUpload, setWaitUpload] = useState(false)
+  const [sent, setSent] = useState(topic)
   const [state, send, pending] = useActionState<FormState, FormData>(
     async (prev, fd) => {
       const result = await safeAction(
@@ -85,6 +89,7 @@ function InlineForm({
     const uploading = !!e.currentTarget.querySelector('[data-uploading]')
     setWaitUpload(uploading)
     if (uploading) return
+    setSent(topic)
     const fd = new FormData(e.currentTarget)
     startTransition(() => send(fd))
   }
@@ -105,7 +110,7 @@ function InlineForm({
           Дождитесь окончания загрузки файла.
         </FormError>
       )}
-      {state.error && <FormError>{state.error}</FormError>}
+      {state.error && sent === topic && <FormError>{state.error}</FormError>}
       <div className="flex justify-end gap-2">
         <Button
           variant="secondary"
@@ -144,6 +149,7 @@ export function IssueForm({
   return (
     <InlineForm
       action={issueDocument}
+      topic={kind}
       failed="Сервер не ответил. Отправьте ещё раз: если документ уже создан, второго не будет."
       title={
         base ? `${base.title}: версия ${base.version + 1}` : 'Новый документ'

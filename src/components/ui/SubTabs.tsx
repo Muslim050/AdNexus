@@ -3,22 +3,27 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { cn } from '@/lib/cn'
+import { can, type Right } from '@/lib/roles'
 
 /** Вкладки-указатели внутри раздела: планка снизу у выбранной. */
 export function SubTabs({
   tabs,
   children,
 }: {
-  tabs: { href: string; label: string; count?: number }[]
+  /** right — вкладка только тем, у кого есть это право. */
+  tabs: { href: string; label: string; count?: number; right?: Right }[]
   /** Справа в той же строке — например, переключатель вида. */
   children?: ReactNode
 }) {
   const pathname = usePathname()
+  const user = useSessionUser()
+  const shown = tabs.filter((t) => !t.right || can(user, t.right))
   return (
     <div className="-mt-4 mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
       <nav className="flex gap-1">
-        {tabs.map((tab) => {
+        {shown.map((tab) => {
           const active = pathname === tab.href
           return (
             <Link

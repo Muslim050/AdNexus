@@ -44,10 +44,13 @@ export function DocumentsBlock({
   }
   /** Строка изменилась: закрываем форму про неё, чужую не трогаем. */
   const changed = (id: string) => {
-    setForm((f) =>
-      f && (f.kind === 'sign' ? f.id : f.base?.id) === id ? null : f,
+    flushSync(() =>
+      setForm((f) =>
+        f && (f.kind === 'sign' ? f.id : f.base?.id) === id ? null : f,
+      ),
     )
-    heading.current?.focus()
+    // Человек уже в другой форме — фокус не отбираем.
+    if (!document.activeElement?.closest('form')) heading.current?.focus()
   }
 
   return (

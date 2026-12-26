@@ -24,8 +24,12 @@ export function dateField(fd: FormData, key: string): string | null | false {
 }
 
 /** Процент 0–100 с запятой или точкой; пусто — 0, неверно — false. */
-export function percentField(fd: FormData, key: string): number | false {
-  const raw = text(fd, key, 10).replace(',', '.').replace('%', '').trim()
+export const percentField = (fd: FormData, key: string) =>
+  readPercent(text(fd, key, 10))
+
+/** То же из строки: форма считает той же скидкой, что и сервер. */
+export function readPercent(typed: string): number | false {
+  const raw = typed.replace(',', '.').replace('%', '').trim()
   if (!raw) return 0
   const value = Number(raw)
   if (!Number.isFinite(value) || value < 0 || value > 100) return false

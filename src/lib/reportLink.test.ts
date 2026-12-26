@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { docHref, isDocKey, isReportKey, reportHref } from './reportLink'
+import {
+  docHref,
+  isDocKey,
+  isOfferKey,
+  isReportKey,
+  offerHref,
+  reportHref,
+} from './reportLink'
 
 it('ключ подходит только к своему id и своему виду ссылки', () => {
   const id = crypto.randomUUID()
@@ -8,6 +15,7 @@ it('ключ подходит только к своему id и своему в
   const links = [
     { key: keyOf(reportHref(id)), fits: isReportKey },
     { key: keyOf(docHref(id)), fits: isDocKey },
+    { key: keyOf(offerHref(id)), fits: isOfferKey },
   ]
   for (const { key, fits } of links) {
     for (const other of links) {

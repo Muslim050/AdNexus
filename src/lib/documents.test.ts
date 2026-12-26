@@ -127,3 +127,10 @@ it('состояние: аннулирован важнее, подписанн�
   assert.ok(isDocKind('act'))
   assert.ok(!isDocKind('toString'))
 })
+
+it('количество не сливается с единицей, где уже есть число', () => {
+  const rows = (quantity: number) =>
+    orderRows({ items: [item({ quantity, unit: '1 пост' })] }, false)
+  assert.equal(rows(2)[0].quantity, '2 × 1 пост')
+  assert.equal(rows(1)[0].quantity, '1 пост')
+})

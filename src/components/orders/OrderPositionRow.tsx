@@ -491,7 +491,7 @@ function Arrange({
 }
 
 /** Пакеты, затем форматы и услуги — то, что продаётся само по себе. */
-const targetOptions = ({ formats, packages }: OrderCatalog) => [
+export const targetOptions = ({ formats, packages }: OrderCatalog) => [
   ...packages
     .filter((p) => p.isActive)
     .map((p) => ({

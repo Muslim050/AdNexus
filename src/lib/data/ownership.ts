@@ -37,6 +37,11 @@ const LEAD = {
     ),
   document: (id) =>
     ofContract(sql`select d.contract_id from documents d where d.id = ${id}`),
+  /** КП — ответственного за клиента, а без карточки клиента — автора. */
+  offer: (id) =>
+    sql`select case when f.advertiser_id is null then f.owner_id
+      else (select a.manager_id from advertisers a where a.id = f.advertiser_id)
+      end as manager_id from offers f where f.id = ${id}`,
   link: (id) =>
     ofClient(sql`select l.agency_id from agency_brands l where l.id = ${id}`),
   booking: (id) => ofBooking(sql`select ${id}`),

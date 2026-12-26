@@ -3,7 +3,12 @@ import { PrintButton } from '@/components/reports/PrintButton'
 import { Badge, type BadgeTone } from '@/components/ui/Badge'
 import type { OpenedDocument } from '@/lib/data/documents'
 import { formatDay } from '@/lib/dates'
-import { dayInTashkent, type DocParty, type DocState } from '@/lib/documents'
+import {
+  dayInTashkent,
+  type DocParty,
+  type DocRow,
+  type DocState,
+} from '@/lib/documents'
 import { formatSum } from '@/lib/forms'
 
 export const DOC_STATE: Record<DocState, { label: string; tone: BadgeTone }> = {
@@ -33,13 +38,14 @@ export function DocumentPage({ doc }: { doc: OpenedDocument }) {
         </div>
         <header className="space-y-2">
           <h1 className="font-display text-2xl font-bold sm:text-3xl">
-            {doc.title} от {formatDay(dayInTashkent(d.takenAt))}
+            {doc.title}
+            {doc.version > 1 && `, версия ${doc.version}`} от{' '}
+            {formatDay(dayInTashkent(d.takenAt))}
           </h1>
           <p className="text-ink-soft [overflow-wrap:anywhere]">
             К договору № {d.contract.number}
             {d.contract.date && ` от ${formatDay(d.contract.date)}`}, заказ №{' '}
             {d.order}
-            {doc.version > 1 && `, версия ${doc.version}`}
           </p>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-soft">
             <Badge tone={DOC_STATE[state].tone}>{DOC_STATE[state].label}</Badge>
@@ -66,41 +72,7 @@ export function DocumentPage({ doc }: { doc: OpenedDocument }) {
           </p>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left [&_td]:border [&_td]:border-line [&_td]:px-3 [&_td]:py-2 [&_td]:align-top [&_th]:border [&_th]:border-line [&_th]:px-3 [&_th]:py-2">
-            <thead className="bg-paper text-xs text-ink-muted">
-              <tr>
-                <th scope="col">№</th>
-                <th scope="col" className="w-full">
-                  Наименование
-                </th>
-                <th scope="col">Количество</th>
-                <th scope="col" className="text-right">
-                  Сумма
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.rows.map((r, i) => (
-                <tr key={i} className="break-inside-avoid">
-                  <td className="tnum">{i + 1}</td>
-                  <td className="min-w-48 [overflow-wrap:anywhere]">
-                    <p className="font-semibold">{r.name}</p>
-                    {r.about.map((line, n) => (
-                      <p key={n} className="text-xs text-ink-muted">
-                        {line}
-                      </p>
-                    ))}
-                  </td>
-                  <td className="whitespace-nowrap tnum">{r.quantity}</td>
-                  <td className="whitespace-nowrap text-right tnum">
-                    {r.amount === null ? 'в цене пакета' : formatSum(r.amount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DocTable rows={d.rows} />
 
         <section className="ml-auto max-w-sm break-inside-avoid space-y-1 text-right">
           <p className="font-display text-lg font-bold tnum">
@@ -133,7 +105,53 @@ export function DocumentPage({ doc }: { doc: OpenedDocument }) {
   )
 }
 
-const Party = ({ label, party }: { label: string; party: DocParty }) => (
+/** Строки документа; на телефоне количество — под названием. */
+export const DocTable = ({ rows }: { rows: DocRow[] }) => (
+  <div className="overflow-x-auto">
+    <table className="w-full border-collapse text-left [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-2 sm:[&_td]:px-3 [&_td]:align-top [&_th]:border [&_th]:border-line [&_th]:px-3 [&_th]:py-2">
+      <thead className="bg-paper text-xs text-ink-muted">
+        <tr>
+          <th scope="col">№</th>
+          <th scope="col" className="w-full">
+            Наименование
+          </th>
+          <th scope="col" className="hidden sm:table-cell print:table-cell">
+            Количество
+          </th>
+          <th scope="col" className="text-right">
+            Сумма
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i} className="break-inside-avoid">
+            <td className="tnum">{i + 1}</td>
+            <td className="[overflow-wrap:anywhere] sm:min-w-48">
+              <p className="font-semibold">{r.name}</p>
+              <p className="text-xs tnum sm:hidden print:hidden">
+                {r.quantity}
+              </p>
+              {r.about.map((line, n) => (
+                <p key={n} className="text-xs text-ink-muted">
+                  {line}
+                </p>
+              ))}
+            </td>
+            <td className="hidden whitespace-nowrap tnum sm:table-cell print:table-cell">
+              {r.quantity}
+            </td>
+            <td className="whitespace-nowrap text-right tnum">
+              {r.amount === null ? 'в цене пакета' : formatSum(r.amount)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)
+
+export const Party = ({ label, party }: { label: string; party: DocParty }) => (
   <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
     <h2 className="text-xs text-ink-muted">{label}</h2>
     <p className="font-semibold">{party.name}</p>

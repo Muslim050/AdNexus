@@ -35,6 +35,8 @@ const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
   'reports.write': [A, A, O, _, _, _, _],
   'documents.read': [A, A, O, A, _, A, _],
   'documents.write': [A, A, O, A, _, _, _],
+  'offers.read': [A, A, O, A, _, A, _],
+  'offers.write': [A, A, O, _, _, _, _],
   'seller.write': [A, A, _, A, _, _, _],
   'clients.read': [A, A, A, A, _, A, _],
   'clients.create': [A, A, A, _, _, _, _],

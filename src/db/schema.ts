@@ -24,6 +24,7 @@ import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
 import type { FormatKind } from '../lib/formats'
 import type { MaterialStatus } from '../lib/materials'
+import type { OfferData } from '../lib/offers'
 import type { Role } from '../lib/roles'
 
 /*
@@ -344,7 +345,50 @@ export const prices = pgTable(
   ],
 )
 
+export const OFFER_REQUEST_INDEX = 'offers_request_unique'
+
+/**
+ * Коммерческое предложение — до договора и заказа: слотов не держит и продажей
+ * не считается. `data` — снимок, правка идёт новой версией с тем же номером.
+ */
+export const offers = pgTable(
+  'offers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    number: integer('number').notNull(),
+    version: integer('version').notNull(),
+    /** Пусто — клиента ещё нет в базе, его имя в снимке. */
+    advertiserId: uuid('advertiser_id').references(() => advertisers.id),
+    /** Кто составил: без карточки клиента КП — его. */
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    data: jsonb('data').$type<OfferData>().notNull(),
+    /** Последний день, когда предложение можно принять. */
+    validUntil: date('valid_until', { mode: 'string' }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedBy: text('accepted_by').notNull().default(''),
+    /** Чем клиент подтвердил согласие. */
+    acceptedNote: text('accepted_note').notNull().default(''),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: text('voided_by').notNull().default(''),
+    /** До какого дня открывается по ссылке без входа. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** Ключ открытой формы: повтор отправки второе КП не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex(OFFER_REQUEST_INDEX).on(t.requestKey),
+    uniqueIndex('offers_number_unique').on(t.number, t.version),
+    index('offers_advertiser_idx').on(t.advertiserId),
+  ],
+)
+
 export const ORDER_REQUEST_INDEX = 'orders_request_key_unique'
+/** Из одного КП — один заказ. Отменили заказ — КП снова свободно. */
+export const ORDER_OFFER_INDEX = 'orders_offer_unique'
 
 /**
  * Заказ: публикации, пакеты и услуги одного клиента по одному договору.
@@ -371,12 +415,15 @@ export const orders = pgTable(
     paymentDue: date('payment_due', { mode: 'string' }),
     /** Ключ открытой формы: повтор отправки второй заказ не создаёт. */
     requestKey: uuid('request_key').notNull(),
+    /** Принятое КП, из которого оформлен заказ. */
+    offerId: uuid('offer_id').references(() => offers.id),
     createdBy: text('created_by').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex(ORDER_REQUEST_INDEX).on(t.requestKey),
+    uniqueIndex(ORDER_OFFER_INDEX).on(t.offerId),
     index('orders_advertiser_idx').on(t.advertiserId),
     index('orders_contract_idx').on(t.contractId),
   ],

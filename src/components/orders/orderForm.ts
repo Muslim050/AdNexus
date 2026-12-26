@@ -150,6 +150,31 @@ export function withTarget(
   }
 }
 
+/**
+ * Позиции заказа из принятого КП: состав и количество из него, суммы вписаны —
+ * клиент согласился на них. Даты назначают в форме.
+ */
+export function offerPositions(
+  rows: { kind: string; id: string; units: number; amount: number }[],
+  catalog: OrderCatalog,
+) {
+  let key = rows.length
+  const newKey = () => ++key
+  const positions = rows.map((r, row) => {
+    const chosen = withTarget(
+      emptyPosition(row),
+      `${r.kind}:${r.id}`,
+      catalog,
+      newKey,
+    )
+    return {
+      ...withQuantity(chosen, String(r.units), catalog, newKey),
+      amount: String(r.amount),
+    }
+  })
+  return { positions, lastKey: key }
+}
+
 export function positionQuote(
   position: PositionState,
   catalog: OrderCatalog,

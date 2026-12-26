@@ -1,4 +1,5 @@
 import { formatDay } from './dates'
+import { unitCount } from './packages'
 
 /** Документы заказа. КП сюда не входит: у него ещё нет ни договора, ни заказа. */
 export const DOC_KINDS = {
@@ -82,9 +83,6 @@ export interface DocSource {
   }[]
 }
 
-const count = (quantity: number, unit: string) =>
-  `${quantity.toLocaleString('ru-RU')} ${unit || 'шт.'}`
-
 /** Счёт и спецификация — весь заказ по позициям. */
 export const orderRows = (
   { items }: DocSource,
@@ -103,7 +101,7 @@ export const orderRows = (
             ),
             ...i.services.map((s) =>
               [
-                `до ${formatDay(s.dueDate)} — ${s.name}, ${count(s.quantity, s.unit)}`,
+                `до ${formatDay(s.dueDate)} — ${s.name}, ${unitCount(s.quantity, s.unit)}`,
                 s.note,
               ]
                 .filter(Boolean)
@@ -115,7 +113,7 @@ export const orderRows = (
         ? [`Скидка ${Number(i.discount).toLocaleString('ru-RU')} %`]
         : []),
     ],
-    quantity: count(i.quantity, i.unit),
+    quantity: unitCount(i.quantity, i.unit),
     amount: Number(i.amount),
   }))
 
@@ -144,7 +142,7 @@ export const actRows = (
           `Вышла ${formatDay(s.date)}, ${s.time}`,
           ...(s.formatName === i.name ? [] : [i.name]),
         ],
-        quantity: count(1, ''),
+        quantity: unitCount(1, ''),
         amount: Number(s.amount),
       }))
     const done = i.services.filter(
@@ -156,7 +154,7 @@ export const actRows = (
             key: s.id,
             name: s.name,
             about: [i.name],
-            quantity: count(s.quantity, s.unit),
+            quantity: unitCount(s.quantity, s.unit),
             amount: null,
           }))
         : // Цена у позиции одна, поэтому в акт она идёт целиком и когда готова вся.
@@ -167,8 +165,8 @@ export const actRows = (
                 name: i.name,
                 about: i.services
                   .filter((s) => s.name !== i.name)
-                  .map((s) => `${s.name}, ${count(s.quantity, s.unit)}`),
-                quantity: count(i.quantity, i.unit),
+                  .map((s) => `${s.name}, ${unitCount(s.quantity, s.unit)}`),
+                quantity: unitCount(i.quantity, i.unit),
                 amount: Number(i.amount),
               },
             ]

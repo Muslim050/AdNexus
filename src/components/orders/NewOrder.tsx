@@ -7,17 +7,19 @@ import { OrderFields, type OrderFieldsProps } from './OrderFields'
 
 /** Кнопка «Новый заказ» и широкая панель с формой — для сотрудников. */
 export function NewOrder(props: Omit<OrderFieldsProps, 'state'>) {
+  const { offer } = props
   return (
     <CreateDrawer
-      label="Новый заказ"
-      title="Новый заказ"
+      label={offer ? 'Оформить заказ' : 'Новый заказ'}
+      title={offer ? `Заказ по КП № ${offer.number}` : 'Новый заказ'}
       description="Публикации, пакеты и услуги одного клиента. Сохраняется целиком: если занят хоть один слот, не запишется ничего."
       icon={ClipboardList}
       action={createOrder}
       submitLabel="Оформить заказ"
       panel="xl"
-      variant="secondary"
-      className="h-[42px]"
+      size={offer && 'sm'}
+      variant={offer ? 'primary' : 'secondary'}
+      className={offer ? undefined : 'h-[42px]'}
       disabled={props.contracts.length === 0}
       disabledHint="Для заказа нужен договор"
     >

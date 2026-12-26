@@ -16,6 +16,7 @@ import {
 import type { BatchItem } from 'drizzle-orm/batch'
 import { getDb } from '@/db'
 import {
+  ORDER_OFFER_INDEX,
   bookingEvents,
   bookingFacts,
   bookingMaterials,
@@ -44,6 +45,7 @@ import {
 } from '@/lib/data/channels'
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
+import { keepsOffer, lockOffers, offerRefusal } from '@/lib/data/offers'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { visibleOrders } from '@/lib/data/clientScope'
 import { notYourClient } from '@/lib/data/ownership'
@@ -82,6 +84,7 @@ import { isIsoDate } from '@/lib/week'
 type Errors = Record<string, string>
 
 function refresh() {
+  revalidatePath('/orders/offers')
   revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
@@ -228,30 +231,44 @@ async function placeOrder(
   const checked = await checkPositions(user, fd, values, errors)
   if ('state' in checked) return checked.state
   const { items, placements, reason, overReason } = checked
+  const offerId = text(fd, 'offerId', 36) || null
+  const refusal = offerId && (await offerRefusal(offerId, values, user))
+  if (refusal) return { error: refusal }
 
   const db = getDb()
   const orderId = crypto.randomUUID()
-  return save(placements, () =>
-    db.batch([
-      // Первым — сам заказ: вторая отправка той же формы ждёт здесь.
-      db.insert(orders).values({
-        ...values,
-        paymentDue: paymentDue || null,
-        id: orderId,
-        requestKey,
-        createdBy: user.name,
-      }),
-      ...positionRows({
-        orderId,
-        values,
-        reason,
-        user,
-        items,
-        placements,
-        overReason,
-      }),
-    ]),
-  )
+  const saved = await save(placements, () => {
+    // Вторая отправка той же формы ждёт на самом заказе.
+    const order = db.insert(orders).values({
+      ...values,
+      paymentDue: paymentDue || null,
+      offerId,
+      id: orderId,
+      requestKey,
+      createdBy: user.name,
+    })
+    const rows = positionRows({
+      orderId,
+      values,
+      reason,
+      user,
+      items,
+      placements,
+      overReason,
+    })
+    // Замок — раньше заказа: иначе КП успеют заменить или аннулировать.
+    return db.batch(
+      offerId
+        ? [lockOffers(), keepsOffer(offerId), order, ...rows]
+        : [order, ...rows],
+    )
+  })
+  // Батч отменило КП, а не занятость канала — называем причину.
+  const changed =
+    offerId &&
+    saved?.error === RULES_CHANGED &&
+    (await offerRefusal(offerId, values, user))
+  return changed ? { error: changed } : saved
 }
 
 /**
@@ -408,6 +425,9 @@ async function save(
     await write()
   } catch (err) {
     if (isRuleBroken(err)) return { error: RULES_CHANGED }
+    if (isUniqueViolation(err, ORDER_OFFER_INDEX)) {
+      return { error: 'По этому КП заказ уже оформлен' }
+    }
     if (!isUniqueViolation(err)) throw err
     // Слот или файл заняли, пока мы проверяли. Не записано ничего.
     const taken = await takenErrors(placements)
