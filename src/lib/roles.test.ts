@@ -29,6 +29,7 @@ const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
   'services.write': [A, A, O, _, _, _, _, _],
   'payments.write': [A, _, O, A, _, _, _, _],
   'payments.overdue': [A, A, _, A, _, _, _, _],
+  'clearance.grant': [A, A, _, _, _, _, _, _],
   'costs.read': [A, A, _, A, _, _, _, _],
   'costs.write': [A, A, _, A, _, _, _, _],
   'costs.approve': [A, A, _, _, _, _, _, _],

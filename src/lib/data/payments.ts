@@ -49,20 +49,29 @@ export const paidSql = sql<string>`coalesce((select sum(a.amount) from payment_a
 /** Оплачено по позиции без публикаций. */
 export const itemPaidSql = sql<string>`coalesce((select sum(a.amount) from payment_allocations a where a.order_item_id = order_items.id), 0)`
 
+/** Зачтено по строке `target`; с `at` — деньгами, поступившими к тому моменту. */
+export const creditedSql = (target: SQL, at?: SQL) =>
+  at
+    ? sql`coalesce((select sum(a.amount) from payment_allocations a join payments p on p.id = a.payment_id where ${target} and p.paid_at <= ${at}), 0)`
+    : sql`coalesce((select sum(a.amount) from payment_allocations a where ${target}), 0)`
+
 /**
  * Всё, за что платят: публикации и позиции заказа без публикаций. `day` — дата
  * публикации или ранний срок услуги, `due` — сколько осталось: переплата одной
  * строки не гасит долг другой. `pay_by` — срок оплаты: у заказа свой, у одиночной
  * брони — договора, если её оформили не позже этой даты. `owed` — за строку уже
  * можно торопить: заявку ещё не приняли, а невышедшую публикацию не выпустили.
+ *
+ * С `at` — как было на тот момент: без строк, оформленных позже, и без денег,
+ * поступивших позже. Снятый с тех пор зачёт или прежний срок не восстановить.
  */
-export const charges = sql`(
+export const chargesAt = (at?: SQL) => sql`(
   select c.*, greatest(c.amount - c.paid, 0) as due,
     c.status <> 'sent' and c.outcome is distinct from 'missed' as owed
   from (
     select b.id as booking_id, null::uuid as order_item_id, i.order_id,
       b.contract_id, b.advertiser_id, b.date as day, b.time, b.status, b.amount,
-      coalesce((select sum(a.amount) from payment_allocations a where a.booking_id = b.id), 0) as paid,
+      ${creditedSql(sql`a.booking_id = b.id`, at)} as paid,
       case
         when i.id is not null then o.payment_due
         when k.payment_date >= (b.created_at at time zone 'Asia/Tashkent')::date then k.payment_date
@@ -73,17 +82,22 @@ export const charges = sql`(
     left join orders o on o.id = i.order_id
     left join contracts k on k.id = b.contract_id
     left join booking_facts f on f.booking_id = b.id
+    ${at ? sql`where b.created_at <= ${at}` : sql``}
     union all
     select null, i.id, i.order_id, o.contract_id, o.advertiser_id,
       (select min(s.due_date) from order_services s where s.order_item_id = i.id),
       '', 'received', i.amount,
-      coalesce((select sum(a.amount) from payment_allocations a where a.order_item_id = i.id), 0),
+      ${creditedSql(sql`a.order_item_id = i.id`, at)},
       o.payment_due, null
     from order_items i
     join orders o on o.id = i.order_id
     where not exists (select 1 from bookings b where b.order_item_id = i.id)
+      ${at ? sql`and o.created_at <= ${at}` : sql``}
   ) c
 )`
+
+/** Те же строки, как они есть сейчас. */
+export const charges = chargesAt()
 
 /**
  * Раскладывает незачтённые деньги договора по неоплаченным строкам `target`

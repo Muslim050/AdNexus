@@ -167,12 +167,52 @@ export const contracts = pgTable(
     discount: numeric('discount', { precision: 5, scale: 2 })
       .notNull()
       .default('0'),
+    /** Сколько процентов суммы нужно зачесть до выхода; 0 — оплата по сроку. */
+    prepayPercent: numeric('prepay_percent', { precision: 5, scale: 2 })
+      .notNull()
+      .default('0'),
     /** Скан договора в приватном Blob. */
     file: jsonb('file').$type<AttachedFile>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('contracts_advertiser_idx').on(t.advertiserId)],
+  (t) => [
+    index('contracts_advertiser_idx').on(t.advertiserId),
+    check(
+      'contracts_prepay_percent_check',
+      sql`${t.prepayPercent} between 0 and 100`,
+    ),
+  ],
+)
+
+export const PERMIT_REQUEST_INDEX = 'publication_permits_request_unique'
+
+/**
+ * Разрешения выпускать публикации договора, несмотря на просрочку. Строки не
+ * удаляем: по ним видно, было ли разрешение в момент выхода.
+ */
+export const publicationPermits = pgTable(
+  'publication_permits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id),
+    /** Последний плановый день, на который оно действует. */
+    untilDate: date('until_date', { mode: 'string' }).notNull(),
+    reason: text('reason').notNull(),
+    /** Ключ открытой формы: повтор отправки второе разрешение не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    /** Кто отозвал или заменил новым; пусто — не отозвано. */
+    revokedBy: text('revoked_by').notNull().default(''),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex(PERMIT_REQUEST_INDEX).on(t.requestKey),
+    index('publication_permits_contract_idx').on(t.contractId, t.createdAt),
+  ],
 )
 
 /**
@@ -736,6 +776,8 @@ export const bookingFacts = pgTable('booking_facts', {
   screenshot: jsonb('screenshot').$type<AttachedFile>(),
   /** Согласован ли был материал к выходу; null — факт старше этого правила. */
   materialApproved: boolean('material_approved'),
+  /** Был ли к выходу финансовый допуск; null — факт старше этого правила. */
+  paymentCleared: boolean('payment_cleared'),
   comment: text('comment').notNull().default(''),
   createdBy: text('created_by').notNull(),
   createdAt: createdAt(),

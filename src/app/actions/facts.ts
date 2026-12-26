@@ -14,10 +14,18 @@ import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
+import { clearedAt } from '@/lib/data/clearance'
 import { isInReport } from '@/lib/data/clientReports'
 import { BOOKING_GONE } from '@/lib/bookings'
+import { checksClearance } from '@/lib/clearance'
 import { lockBooking } from '@/lib/data/materials'
-import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
+import {
+  VERDICT,
+  checkFact,
+  isFactOutcome,
+  plannedAt,
+  type BookingFact,
+} from '@/lib/facts'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
@@ -167,9 +175,15 @@ export async function saveFact(
     materialApproved:
       approvalAtRelease(outcome, true, booking.fact) &&
       sql<boolean>`coalesce((select m.status = 'approved' from ${bookingMaterials} m where m.booking_id = ${bookingId} order by m.version desc limit 1), false)`,
+    // Допуск — на время выхода, а не записи: оплата или разрешение, которые
+    // появились после, нарушение не стирают.
+    paymentCleared:
+      publishedAt && checksClearance(outcome, booking.fact)
+        ? clearedAt(bookingId, publishedAt)
+        : null,
     createdBy: user.name,
   }
-  let saved: { materialApproved: boolean | null }
+  let saved: Pick<BookingFact, 'materialApproved' | 'paymentCleared'>
   let toReview: boolean
   try {
     const [, stat, rows] = await db.batch([
@@ -189,7 +203,10 @@ export async function saveFact(
           target: bookingFacts.bookingId,
           set: { ...values, updatedAt: new Date() },
         })
-        .returning({ materialApproved: bookingFacts.materialApproved }),
+        .returning({
+          materialApproved: bookingFacts.materialApproved,
+          paymentCleared: bookingFacts.paymentCleared,
+        }),
     ])
     saved = rows[0]
     toReview = stat.rows.length > 0

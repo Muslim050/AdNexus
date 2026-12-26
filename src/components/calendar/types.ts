@@ -3,6 +3,7 @@ import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import type { PaymentEntry } from '@/lib/data/payments'
 import type { BookingFact } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
+import type { Clearance } from '@/lib/clearance'
 import type { MaterialVersion } from '@/lib/materials'
 import type { StatMark, StatVersion } from '@/lib/stats'
 
@@ -45,6 +46,8 @@ export interface CalendarSlot {
   /** Последняя версия показов и все версии, новые сверху; клиенту — пусто. */
   stat: StatMark | null
   stats: StatVersion[]
+  /** Финансовый допуск; null — факт внесён, договора нет или смотрит клиент. */
+  clearance: Clearance | null
   /** Агентство, по договору которого размещён бренд. */
   agencyName: string | null
   contractNumber: string | null

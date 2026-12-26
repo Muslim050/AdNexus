@@ -29,6 +29,7 @@ import {
 import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
+import { DUE_KEPT } from '@/lib/clearance'
 import {
   blockText,
   isOver,
@@ -44,6 +45,7 @@ import {
   lockChannels,
   type Placed,
 } from '@/lib/data/channels'
+import { hasOverdue } from '@/lib/data/clearance'
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { keepsOffer, lockOffers, offerRefusal } from '@/lib/data/offers'
@@ -994,7 +996,11 @@ async function removalRefusal(
   return 'Оплата изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз'
 }
 
-/** «Оплатить до» заказа; пустая строка убирает срок. */
+/**
+ * «Оплатить до» заказа; пустая строка убирает срок. Пока по договору есть
+ * просрочка, срок меняют только директор и admin: иначе перенос вернул бы
+ * допуск к публикации без оплаты.
+ */
 export async function setPaymentDue(
   orderId: string,
   value: string,
@@ -1004,17 +1010,28 @@ export async function setPaymentDue(
   if (foreign) return foreign
   const paymentDue = dueField(value)
   if (paymentDue === false) return { error: 'Неверная дата' }
-  const [updated] = isUuid(orderId)
-    ? await writeAs(user, [
-        getDb()
-          .update(orders)
-          .set({ paymentDue, updatedAt: new Date() })
-          .where(eq(orders.id, orderId))
-          .returning({ id: orders.id }),
-      ])
-    : [[]]
+  if (!isUuid(orderId)) return { error: ORDER_GONE }
+  const db = getDb()
+  const contractId = sql`(select o.contract_id from orders o where o.id = ${orderId}::uuid)`
+  const [, updated, found] = await writeAs(user, [
+    lockContract(contractId),
+    db
+      .update(orders)
+      .set({ paymentDue, updatedAt: new Date() })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          can(user, 'clearance.grant')
+            ? undefined
+            : sql`(orders.payment_due is not distinct from ${paymentDue}::date
+                or not ${hasOverdue(contractId)})`,
+        ),
+      )
+      .returning({ id: orders.id }),
+    db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)),
+  ])
   refresh()
-  if (!updated.length) return { error: ORDER_GONE }
+  if (!updated.length) return { error: found.length ? DUE_KEPT : ORDER_GONE }
   return {
     ok: true,
     message: paymentDue

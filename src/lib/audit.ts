@@ -210,6 +210,7 @@ export const AUDIT_FIELDS: Record<AuditEntity, Record<string, FieldInfo>> = {
     payment_date: { label: 'Срок оплаты', show: day },
     status: { label: 'Статус', show: one(CONTRACT_STATUS) },
     discount: { label: 'Скидка', show: percent },
+    prepay_percent: { label: 'Предоплата', show: percent },
     file: { label: 'Скан договора заменён или убран', mark: true },
   },
   orders: {

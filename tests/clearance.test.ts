@@ -1,0 +1,883 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { eq } from 'drizzle-orm'
+import { getDb } from '@/db'
+import {
+  bookingFacts,
+  bookingMaterials,
+  bookings,
+  contracts,
+  orders,
+  paymentAllocations,
+  payments,
+  publicationPermits,
+} from '@/db/schema'
+import { grantPermit, revokePermit } from '@/app/actions/clearance'
+import { createContract, updateContract } from '@/app/actions/contracts'
+import { deleteFact, saveFact } from '@/app/actions/facts'
+import { setPaymentDue } from '@/app/actions/orders'
+import { bookingsBetween } from '@/lib/data/bookings'
+import { contractClearance } from '@/lib/data/clearance'
+import { factsForReport, listFacts } from '@/lib/data/facts'
+import { contractFinance } from '@/lib/data/finance'
+import type { Role } from '@/lib/roles'
+import { addDays, todayTashkent } from '@/lib/week'
+import { cabinet, linked } from './db/market'
+import {
+  as,
+  bookingRow,
+  brand,
+  changesNothing,
+  day,
+  during,
+  file,
+  forbidden,
+  format,
+  formData,
+  pack,
+  person,
+  placed,
+  service,
+  setupStand,
+  single,
+  slot,
+  succeeded,
+} from './db/stand'
+import { revalidated } from './stubs/cache'
+
+/* Финансовый допуск: просрочка, предоплата, разрешения и кто что видит. */
+
+type Person = Awaited<ReturnType<typeof person>>
+type Client = Awaited<ReturnType<typeof brand>>
+type Contract = { contract: { id: string } }
+const staff = {} as Record<Role, Person>
+setupStand(async () => {
+  for (const role of [
+    'admin',
+    'director',
+    'manager',
+    'finance',
+    'editor',
+    'data',
+    'viewer',
+  ] as const) {
+    staff[role] = await person(role)
+  }
+})
+
+const today = todayTashkent()
+const due = addDays(today, -5)
+const soon = addDays(today, 2)
+const at = (date: string, time = '12:00') =>
+  new Date(`${date}T${time}:00+05:00`)
+
+const contractRow = async (id: string) =>
+  (await getDb().select().from(contracts).where(eq(contracts.id, id)))[0]
+const setContract = (
+  own: Contract,
+  values: Partial<typeof contracts.$inferInsert>,
+) =>
+  getDb().update(contracts).set(values).where(eq(contracts.id, own.contract.id))
+
+/** Публикация; материал согласован, чтобы расхождение было только из-за денег. */
+async function post(
+  own: { id: string; contract: { id: string } },
+  values: Partial<typeof bookings.$inferInsert> = {},
+) {
+  const row = await single(own, (await format()).id, {
+    date: soon,
+    status: 'active',
+    ...values,
+  })
+  await getDb().insert(bookingMaterials).values({
+    bookingId: row.id,
+    version: 1,
+    status: 'approved',
+    file: file(),
+    createdBy: 'тест',
+  })
+  return row
+}
+
+/** Клиент с долгом 500 000, срок которого прошёл `due`. */
+async function debtor(client?: Client) {
+  const own = client ?? (await brand())
+  await setContract(own, { paymentDate: due })
+  const debt = await post(own, {
+    date: addDays(today, -15),
+    createdAt: at(addDays(today, -20)),
+  })
+  return { own, debt }
+}
+
+/** Деньги с датой поступления, зачтённые в публикацию. */
+async function paid(bookingId: string, amount: string, paidAt = new Date()) {
+  const { contractId } = await bookingRow(bookingId)
+  const [payment] = await getDb()
+    .insert(payments)
+    .values({
+      contractId: contractId!,
+      amount,
+      paidAt,
+      requestKey: crypto.randomUUID(),
+      createdBy: 'касса',
+    })
+    .returning()
+  await getDb()
+    .insert(paymentAllocations)
+    .values({ paymentId: payment.id, bookingId, amount, createdBy: 'касса' })
+}
+
+/** Разрешение, выданное в прошлом. */
+const permitted = (
+  own: Contract,
+  untilDate: string,
+  createdAt: Date,
+  revokedAt: Date | null = null,
+) =>
+  getDb().insert(publicationPermits).values({
+    contractId: own.contract.id,
+    untilDate,
+    reason: 'было',
+    requestKey: crypto.randomUUID(),
+    createdBy: 'директор',
+    createdAt,
+    revokedAt,
+  })
+
+const slotOf = async (who: Person, id: string) => {
+  const { date } = await bookingRow(id)
+  const found = (await as(who, () => bookingsBetween(date, date))).find(
+    (r) => r.id === id,
+  )
+  assert.ok(found)
+  return found
+}
+const clearance = async (id: string, who: Person = staff.admin) =>
+  (await slotOf(who, id)).clearance
+const state = async (id: string) => (await clearance(id))?.state
+
+const grantForm = (own: Contract, over: Record<string, string> = {}) =>
+  formData({
+    contractId: own.contract.id,
+    requestKey: crypto.randomUUID(),
+    until: soon,
+    reason: 'Клиент платит в пятницу',
+    ...over,
+  })
+const grant = (own: Contract, over = {}, who: Person = staff.director) =>
+  as(who, () => grantPermit({}, grantForm(own, over)))
+const permits = (own: Contract) =>
+  getDb()
+    .select()
+    .from(publicationPermits)
+    .where(eq(publicationPermits.contractId, own.contract.id))
+    .orderBy(publicationPermits.createdAt)
+
+/** Внести факт выхода и прочитать отметку и сообщение. */
+async function release(id: string, date: string, time = '12:00') {
+  const { message } = succeeded(
+    await as(staff.editor, () =>
+      saveFact(
+        {},
+        formData({ bookingId: id, outcome: 'published', date, time }),
+      ),
+    ),
+  )
+  const [fact] = await getDb()
+    .select()
+    .from(bookingFacts)
+    .where(eq(bookingFacts.bookingId, id))
+  return { cleared: fact.paymentCleared, message: message ?? '' }
+}
+
+describe('просрочка', () => {
+  it('закрывает все публикации договора, но не других клиентов', async () => {
+    const { own, debt } = await debtor()
+    const [a, b] = [await post(own), await post(own, { status: 'sent' })]
+    const other = await post(await brand())
+    assert.equal(await state(a.id), 'blocked')
+    assert.equal(await state(b.id), 'blocked')
+    assert.equal(await state(other.id), 'cleared')
+    assert.equal((await clearance(a.id))?.late, 500_000)
+    // Долг погасили — допуск вернулся сам.
+    await paid(debt.id, '499999.99')
+    assert.equal(await state(a.id), 'blocked')
+    await paid(debt.id, '0.01')
+    assert.equal(await state(a.id), 'cleared')
+  })
+
+  it('в день срока её ещё нет, на следующий — есть', async () => {
+    const { own } = await debtor()
+    const next = await post(own)
+    await setContract(own, { paymentDate: today })
+    assert.equal(await state(next.id), 'cleared')
+    await setContract(own, { paymentDate: addDays(today, -1) })
+    assert.equal(await state(next.id), 'blocked')
+  })
+
+  it('та же, что в «Финансах»: заявка, невышедшая и аванс не в счёт', async () => {
+    const { own, debt } = await debtor()
+    const next = await post(own)
+    const late = async () => {
+      const finance = await as(staff.admin, () =>
+        contractFinance(own.contract.id),
+      )
+      const now = (await clearance(next.id))?.late
+      assert.equal(now, finance?.totals.late)
+      return now
+    }
+    assert.equal(await late(), 500_000)
+    // Деньги пришли, но никуда не зачтены.
+    await getDb().insert(payments).values({
+      contractId: own.contract.id,
+      amount: '900000',
+      paidAt: new Date(),
+      requestKey: crypto.randomUUID(),
+      createdBy: 'касса',
+    })
+    assert.equal(await late(), 500_000)
+    await getDb()
+      .update(bookings)
+      .set({ status: 'sent' })
+      .where(eq(bookings.id, debt.id))
+    assert.equal(await late(), 0)
+    await getDb()
+      .update(bookings)
+      .set({ status: 'active' })
+      .where(eq(bookings.id, debt.id))
+    await getDb()
+      .insert(bookingFacts)
+      .values({ bookingId: debt.id, outcome: 'missed', createdBy: 'тест' })
+    assert.equal(await late(), 0)
+  })
+
+  it('долг заказа — по его сроку; без договора не проверяем', async () => {
+    const own = await brand()
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+    ])
+    const next = await post(own)
+    assert.equal(await state(next.id), 'cleared')
+    await getDb()
+      .update(orders)
+      .set({ paymentDue: due })
+      .where(eq(orders.id, plan.id))
+    assert.equal(await state(next.id), 'blocked')
+    const loose = await post(own, { contractId: null })
+    assert.equal(await clearance(loose.id), null)
+    const out = await post(own, { contractId: null, date: due })
+    assert.equal((await release(out.id, due)).cleared, true)
+  })
+})
+
+describe('предоплата', () => {
+  /** Публикация за 100 000.01 по договору с этим процентом. */
+  const withPrepay = async (prepayPercent: string) => {
+    const own = await brand()
+    await setContract(own, { prepayPercent })
+    return post(own, { amount: '100000.01' })
+  }
+
+  it('0 % — не нужна, 50 и 100 % — до последнего тийина', async () => {
+    assert.equal(await state((await withPrepay('0')).id), 'cleared')
+    for (const [percent, almost] of [
+      ['50', '50000.00'],
+      ['100', '100000.00'],
+    ]) {
+      const row = await withPrepay(percent)
+      assert.equal(await state(row.id), 'blocked')
+      assert.equal((await clearance(row.id))?.need, Number(almost) + 0.01)
+      await paid(row.id, almost)
+      assert.equal(await state(row.id), 'blocked', percent)
+      await paid(row.id, '0.01')
+      assert.equal(await state(row.id), 'cleared', percent)
+    }
+  })
+
+  it('аванс без зачёта и деньги соседней публикации не считаются', async () => {
+    const own = await brand()
+    await setContract(own, { prepayPercent: '50' })
+    const [a, b] = [await post(own), await post(own)]
+    await paid(b.id, '500000')
+    assert.deepEqual(
+      [await state(a.id), await state(b.id)],
+      ['blocked', 'cleared'],
+    )
+    const c = await clearance(a.id)
+    assert.deepEqual([c?.need, c?.prepaid], [250_000, 0])
+  })
+
+  it('пакет — целиком: у публикации с нулевой долей допуска тоже нет', async () => {
+    const own = await brand()
+    await setContract(own, { prepayPercent: '50' })
+    const formats = [await format(), await format()]
+    const plan = await placed(own, staff.manager, [
+      {
+        id: (await pack(formats)).id,
+        kind: 'package',
+        slots: formats.map((f) => ({ formatId: f.id, date: day(0) })),
+        amount: 3_000_000,
+      },
+    ])
+    const [first, zero] = plan.slots
+    // Вся сумма — на первой публикации.
+    await getDb()
+      .update(bookings)
+      .set({ amount: '3000000' })
+      .where(eq(bookings.id, first.id))
+    await getDb()
+      .update(bookings)
+      .set({ amount: '0' })
+      .where(eq(bookings.id, zero.id))
+    await paid(first.id, '1499999.99')
+    assert.equal(await state(zero.id), 'blocked')
+    assert.equal((await clearance(zero.id))?.need, 1_500_000)
+    await paid(first.id, '0.01')
+    assert.equal(await state(zero.id), 'cleared')
+    assert.equal(await state(first.id), 'cleared')
+  })
+})
+
+describe('разрешение', () => {
+  it('действует до плановой даты включительно и только на просрочку', async () => {
+    const { own } = await debtor()
+    const [inside, outside] = [
+      await post(own),
+      await post(own, { date: addDays(soon, 1) }),
+    ]
+    succeeded(await grant(own))
+    const c = await clearance(inside.id)
+    assert.deepEqual([c?.state, c?.until], ['permitted', soon])
+    assert.equal(await state(outside.id), 'blocked')
+    // Долг остался долгом.
+    assert.equal(c?.late, 500_000)
+    await setContract(own, { prepayPercent: '10' })
+    assert.equal(await state(inside.id), 'blocked')
+    await paid(inside.id, '50000')
+    assert.equal(await state(inside.id), 'permitted')
+  })
+
+  it('отзыв закрывает снова; повторный отзыв не меняет первого', async () => {
+    const { own } = await debtor()
+    const next = await post(own)
+    succeeded(await grant(own))
+    const [permit] = await permits(own)
+    succeeded(await as(staff.admin, () => revokePermit(permit.id)))
+    assert.equal(await state(next.id), 'blocked')
+    const again = await as(staff.director, () => revokePermit(permit.id))
+    assert.match(again.error ?? '', /уже отозвано/)
+    const [saved] = await permits(own)
+    assert.equal(saved.revokedBy, staff.admin.name)
+    assert.ok(saved.revokedAt)
+  })
+
+  it('новое заменяет прежнее, а повтор отправки второго не создаёт', async () => {
+    const { own } = await debtor()
+    const next = await post(own)
+    const requestKey = crypto.randomUUID()
+    succeeded(await grant(own, { requestKey }))
+    const repeat = succeeded(
+      await grant(own, { requestKey, until: addDays(soon, 5) }),
+    )
+    assert.match(repeat.message ?? '', /уже выдано/)
+    const [only, ...more] = await permits(own)
+    assert.deepEqual(
+      [only.untilDate, only.revokedAt, more.length],
+      [soon, null, 0],
+    )
+    // Короче прежнего: действует новое, а не то, что длиннее.
+    succeeded(await grant(own, { until: today }))
+    const all = await permits(own)
+    assert.equal(all.length, 2)
+    assert.equal(all[0].revokedBy, staff.director.name)
+    assert.equal(await state(next.id), 'blocked')
+  })
+
+  it('две выдачи и двойной клик разом: действующее одно', async () => {
+    const { own } = await debtor()
+    const requestKey = crypto.randomUUID()
+    const states = await during(
+      (tx) =>
+        tx.query('select id from contracts where id = $1 for update', [
+          own.contract.id,
+        ]),
+      () =>
+        Promise.all([
+          grant(own, { requestKey }),
+          grant(own, { requestKey }),
+          grant(own, {}, staff.admin),
+        ]),
+      3,
+    )
+    states.forEach(succeeded)
+    const all = await permits(own)
+    assert.equal(all.length, 2)
+    assert.equal(all.filter((p) => !p.revokedAt).length, 1)
+  })
+
+  it('кончившееся остаётся в истории неотозванным', async () => {
+    const { own } = await debtor()
+    await permitted(own, addDays(today, -1), at(addDays(today, -4)))
+    succeeded(await grant(own))
+    const { permits: listed, late } = await contractClearance(own.contract.id)
+    assert.equal(late, 500_000)
+    assert.deepEqual(
+      listed.map((p) => [p.untilDate, p.active, p.revokedAt]),
+      [
+        [soon, true, null],
+        [addDays(today, -1), false, null],
+      ],
+    )
+  })
+
+  it('без причины, с прошедшей и битой датой не выдаётся', async () => {
+    const { own } = await debtor()
+    for (const [over, field] of [
+      [{ reason: '  ' }, 'reason'],
+      [{ until: '' }, 'until'],
+      [{ until: '2027-02-31' }, 'until'],
+      [{ until: addDays(today, -1) }, 'until'],
+    ] as const) {
+      const { errors } = await changesNothing(() => grant(own, over))
+      assert.deepEqual(Object.keys(errors ?? {}), [field])
+    }
+    for (const over of [
+      { contractId: 'нет' },
+      { contractId: crypto.randomUUID() },
+      { requestKey: '' },
+    ]) {
+      assert.ok((await changesNothing(() => grant(own, over))).error)
+    }
+    succeeded(await grant(own, { until: today }))
+  })
+
+  it('выдают и отзывают только директор и admin', async () => {
+    const { own } = await debtor()
+    succeeded(await grant(own, {}, staff.admin))
+    const [permit] = await permits(own)
+    for (const who of [
+      staff.manager,
+      staff.finance,
+      staff.editor,
+      staff.data,
+      staff.viewer,
+      own.user,
+    ]) {
+      await forbidden(who, () => grantPermit({}, grantForm(own)))
+      await forbidden(who, () => revokePermit(permit.id))
+    }
+  })
+
+  it('выдача и отзыв обновляют все экраны, где виден допуск', async () => {
+    const { own } = await debtor()
+    const screens = [
+      '/today',
+      '/facts',
+      '/calendar',
+      '/orders',
+      '/orders/plans',
+      '/orders/plans/[id]',
+      '/orders/finance',
+      '/orders/finance/[contractId]',
+    ]
+    succeeded(await grant(own))
+    for (const path of screens) assert.ok(revalidated.has(path), path)
+    revalidated.clear()
+    const [permit] = await permits(own)
+    succeeded(await as(staff.director, () => revokePermit(permit.id)))
+    for (const path of screens) assert.ok(revalidated.has(path), path)
+  })
+})
+
+describe('факт', () => {
+  it('без допуска — расхождение, «Выполнен» не ставится', async () => {
+    const { own } = await debtor()
+    const out = await post(own, { date: addDays(today, -2) })
+    const { cleared, message } = await release(out.id, out.date)
+    assert.equal(cleared, false)
+    assert.match(message, /расхождение · Вышла без финансового допуска/)
+    assert.equal((await bookingRow(out.id)).status, 'active')
+    const { rows } = await as(staff.editor, () =>
+      listFacts({ page: 1, advertiserId: own.id }),
+    )
+    assert.equal(rows.find((r) => r.id === out.id)?.verdict, 'mismatch')
+    // Допуск уже записан в факте: второй раз на экране его не считаем.
+    assert.equal((await slotOf(staff.admin, out.id)).clearance, null)
+  })
+
+  it('с допуском — «Выполнен»', async () => {
+    const out = await post(await brand(), { date: addDays(today, -2) })
+    assert.equal((await release(out.id, out.date)).cleared, true)
+    assert.equal((await bookingRow(out.id)).status, 'completed')
+  })
+
+  it('сроки — на день выхода: в день срока можно, на следующий — нет', async () => {
+    const { own } = await debtor()
+    const [a, b] = [
+      await post(own, { date: due }),
+      await post(own, { date: addDays(due, 1) }),
+    ]
+    assert.equal((await release(a.id, due, '23:59')).cleared, true)
+    assert.equal((await release(b.id, addDays(due, 1), '00:00')).cleared, false)
+  })
+
+  it('оплата после выхода нарушение не стирает, до выхода — засчитана', async () => {
+    const when = addDays(today, -2)
+    for (const [paidAt, cleared] of [
+      [at(when, '12:01'), false],
+      [at(when, '12:00'), true],
+    ] as const) {
+      const { own, debt } = await debtor()
+      const out = await post(own, { date: when })
+      await paid(debt.id, '500000', paidAt)
+      assert.equal((await release(out.id, when)).cleared, cleared)
+    }
+  })
+
+  it('предоплата после выхода — тоже нет', async () => {
+    const when = addDays(today, -2)
+    for (const [paidAt, cleared] of [
+      [at(when, '12:01'), false],
+      [at(when, '12:00'), true],
+    ] as const) {
+      const own = await brand()
+      await setContract(own, { prepayPercent: '100' })
+      const out = await post(own, { date: when })
+      await paid(out.id, '500000', paidAt)
+      assert.equal((await release(out.id, when)).cleared, cleared)
+    }
+  })
+
+  it('разрешение: выдано до выхода и к нему не отозвано', async () => {
+    const when = addDays(today, -2)
+    const [before, after] = [at(when, '11:00'), at(when, '12:01')]
+    for (const [name, until, created, revoked, cleared] of [
+      ['выдано до', when, before, null, true],
+      ['выдано после', when, after, null, false],
+      ['отозвано до', when, before, at(when, '11:59'), false],
+      ['отозвано после', when, before, after, true],
+      ['плановая дата позже', addDays(when, -1), before, null, false],
+    ] as const) {
+      const { own } = await debtor()
+      await permitted(own, until, created, revoked)
+      const out = await post(own, { date: when })
+      assert.equal((await release(out.id, when)).cleared, cleared, name)
+    }
+  })
+
+  it('решает плановая дата, а не день выхода', async () => {
+    const plan = addDays(today, -3)
+    const { own } = await debtor()
+    await permitted(own, plan, at(addDays(today, -4)))
+    const out = await post(own, { date: plan })
+    assert.equal((await release(out.id, addDays(today, -1))).cleared, true)
+  })
+
+  it('долг, оформленный после выхода, его не портит', async () => {
+    const when = addDays(today, -2)
+    const own = await brand()
+    const out = await post(own, {
+      date: when,
+      createdAt: at(addDays(today, -20)),
+    })
+    // Срок заказа прошёл раньше выхода, но сам заказ появился сегодня.
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+      service(await format({ kind: 'service' })),
+    ])
+    await getDb()
+      .update(orders)
+      .set({ paymentDue: due })
+      .where(eq(orders.id, plan.id))
+    assert.equal((await release(out.id, when)).cleared, true)
+    const next = await post(own)
+    assert.equal(await state(next.id), 'blocked')
+  })
+
+  it('не внесён, а время прошло — допуск на плановое время', async () => {
+    const when = addDays(today, -2)
+    const { own, debt } = await debtor()
+    const out = await post(own, { date: when })
+    await paid(debt.id, '500000')
+    assert.equal(await state(out.id), 'blocked')
+    assert.equal(await state((await post(own)).id), 'cleared')
+  })
+
+  it('удалили и внесли снова — тот же итог; правка считает заново', async () => {
+    const when = addDays(today, -2)
+    const { own } = await debtor()
+    const out = await post(own, { date: when })
+    assert.equal((await release(out.id, when)).cleared, false)
+    succeeded(await grant(own))
+    assert.equal((await release(out.id, when)).cleared, false)
+    succeeded(await as(staff.editor, () => deleteFact(out.id)))
+    assert.equal((await release(out.id, when)).cleared, false)
+    // Время исправили на раннее, когда срок ещё не прошёл.
+    assert.equal((await release(out.id, due)).cleared, true)
+  })
+
+  it('внесённый до правила и невышедшая — без отметки', async () => {
+    const when = addDays(today, -2)
+    const { own } = await debtor()
+    const old = await post(own, { date: when })
+    await getDb()
+      .insert(bookingFacts)
+      .values({
+        bookingId: old.id,
+        outcome: 'published',
+        publishedAt: at(when),
+        materialApproved: true,
+        createdBy: 'раньше',
+      })
+    const { cleared, message } = await release(old.id, when)
+    assert.equal(cleared, null)
+    assert.match(message, /стыковалась/)
+    const missed = await post(own, { date: when })
+    succeeded(
+      await as(staff.editor, () =>
+        saveFact(
+          {},
+          formData({
+            bookingId: missed.id,
+            outcome: 'missed',
+            comment: 'сняли',
+          }),
+        ),
+      ),
+    )
+    const [fact] = await getDb()
+      .select()
+      .from(bookingFacts)
+      .where(eq(bookingFacts.bookingId, missed.id))
+    assert.equal(fact.paymentCleared, null)
+  })
+
+  it('допуск считается при записи, а не до неё', async () => {
+    const when = addDays(today, -2)
+    const { own, debt } = await debtor()
+    const out = await post(own, { date: when })
+    // Пока факт ждёт бронь, приходит оплата с датой до выхода.
+    const saved = await during(
+      (tx) =>
+        tx.query('select id from bookings where id = $1 for update', [out.id]),
+      () => release(out.id, when),
+      1,
+      () => paid(debt.id, '500000', at(when, '11:00')),
+    )
+    assert.equal(saved.cleared, true)
+  })
+})
+
+describe('срок и предоплату не меняют в обход допуска', () => {
+  const contractForm = async (
+    own: Client,
+    over: Record<string, string> = {},
+  ) => {
+    const c = await contractRow(own.contract.id)
+    return formData({
+      id: c.id,
+      advertiserId: own.id,
+      number: c.number,
+      campaignName: c.campaignName,
+      startDate: c.startDate ?? '',
+      endDate: c.endDate ?? '',
+      paymentDate: c.paymentDate ?? '',
+      status: c.status,
+      discount: c.discount,
+      prepayPercent: c.prepayPercent,
+      ...over,
+    })
+  }
+  const edit = async (who: Person, own: Client, over = {}) => {
+    const fd = await contractForm(own, over)
+    return as(who, () => updateContract({}, fd))
+  }
+
+  it('договор с просрочкой: менеджеру нельзя ни позже, ни раньше, ни убрать', async () => {
+    const { own } = await debtor()
+    for (const paymentDate of [addDays(today, 5), addDays(today, -30), '']) {
+      const { errors } = await changesNothing(() =>
+        edit(staff.manager, own, { paymentDate, campaignName: 'другая' }),
+      )
+      assert.match(errors?.paymentDate ?? '', /просрочена/)
+    }
+    // Остальное менять можно.
+    succeeded(await edit(staff.manager, own, { campaignName: 'другая' }))
+    assert.equal((await contractRow(own.contract.id)).campaignName, 'другая')
+    succeeded(await edit(staff.director, own, { paymentDate: soon }))
+    // Просрочки больше нет — менеджер снова может.
+    succeeded(await edit(staff.manager, own, { paymentDate: '' }))
+  })
+
+  it('снизить предоплату может директор, поднять — и менеджер', async () => {
+    const own = await brand()
+    succeeded(await edit(staff.manager, own, { prepayPercent: '50' }))
+    for (const prepayPercent of ['49,99', '0', '']) {
+      const { errors } = await changesNothing(() =>
+        edit(staff.manager, own, { prepayPercent }),
+      )
+      assert.deepEqual(Object.keys(errors ?? {}), ['prepayPercent'])
+    }
+    succeeded(await edit(staff.manager, own, { prepayPercent: '50' }))
+    succeeded(await edit(staff.admin, own, { prepayPercent: '20' }))
+    assert.equal((await contractRow(own.contract.id)).prepayPercent, '20.00')
+    for (const prepayPercent of ['101', '-1', 'много']) {
+      assert.ok(
+        (await edit(staff.admin, own, { prepayPercent })).errors?.prepayPercent,
+      )
+    }
+  })
+
+  it('новый договор — сразу с предоплатой', async () => {
+    const own = await brand()
+    const number = `Н-${crypto.randomUUID()}`
+    const fd = await contractForm(own, { number, prepayPercent: '30' })
+    succeeded(await as(staff.manager, () => createContract({}, fd)))
+    const [made] = await getDb()
+      .select()
+      .from(contracts)
+      .where(eq(contracts.number, number))
+    assert.equal(made.prepayPercent, '30.00')
+  })
+
+  it('срок заказа: пока по договору просрочка — только директор и admin', async () => {
+    const { own, debt } = await debtor()
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+    ])
+    const move = (who: Person, value: string) =>
+      as(who, () => setPaymentDue(plan.id, value))
+    for (const value of [day(1), '']) {
+      await getDb()
+        .update(orders)
+        .set({ paymentDue: due })
+        .where(eq(orders.id, plan.id))
+      const { error } = await changesNothing(() => move(staff.manager, value))
+      assert.match(error ?? '', /просрочена/)
+      succeeded(await move(staff.manager, due))
+      succeeded(await move(staff.director, value))
+    }
+    await paid(debt.id, '500000')
+    succeeded(await move(staff.manager, day(2)))
+    const { error } = await as(staff.manager, () =>
+      setPaymentDue(crypto.randomUUID(), ''),
+    )
+    assert.match(error ?? '', /не найден/)
+  })
+
+  it('просрочка появилась, пока правка ждала договор, — отказ', async () => {
+    const { own, debt } = await debtor()
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+    ])
+    for (const act of [
+      () => edit(staff.manager, own, { paymentDate: '' }),
+      () => as(staff.manager, () => setPaymentDue(plan.id, day(1))),
+    ]) {
+      await paid(debt.id, '500000')
+      const state = await during(
+        (tx) =>
+          tx.query('select id from contracts where id = $1 for update', [
+            own.contract.id,
+          ]),
+        act,
+        1,
+        (tx) =>
+          tx.query('delete from payment_allocations where booking_id = $1', [
+            debt.id,
+          ]),
+      )
+      assert.match(state.errors?.paymentDate ?? state.error ?? '', /просрочена/)
+    }
+  })
+
+  it('правка договора и срока заказа обновляет «Рабочий день» и «Стыковку»', async () => {
+    const own = await brand()
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+    ])
+    for (const act of [
+      () => edit(staff.manager, own),
+      () => as(staff.manager, () => setPaymentDue(plan.id, day(1))),
+    ]) {
+      revalidated.clear()
+      succeeded(await act())
+      assert.ok(revalidated.has('/today') && revalidated.has('/facts'))
+    }
+  })
+})
+
+describe('кто что видит', () => {
+  it('суммы и причина — тем, кто видит деньги клиента', async () => {
+    const { own } = await debtor()
+    const next = await post(own)
+    for (const role of [
+      'admin',
+      'director',
+      'manager',
+      'finance',
+      'viewer',
+    ] as const) {
+      assert.equal((await clearance(next.id, staff[role]))?.late, 500_000, role)
+    }
+    const hidden = { late: 0, need: 0, prepaid: 0, until: null }
+    const stranger = await person('manager')
+    for (const who of [staff.editor, staff.data, stranger]) {
+      assert.deepEqual(await clearance(next.id, who), {
+        ...hidden,
+        state: 'blocked',
+      })
+    }
+    succeeded(await grant(own))
+    for (const who of [staff.editor, staff.data, stranger]) {
+      assert.deepEqual(await clearance(next.id, who), {
+        ...hidden,
+        state: 'cleared',
+      })
+    }
+  })
+
+  it('рекламодатель и агентство о допуске не узнают нигде', async () => {
+    const { media, client, buyer } = await linked()
+    const own = { ...media, contract: media.contract }
+    await setContract(own, { paymentDate: due, prepayPercent: '40' })
+    await post(buyer, {
+      date: addDays(today, -15),
+      createdAt: at(addDays(today, -20)),
+    })
+    const [next, out] = [
+      await post(buyer),
+      await post(buyer, { date: addDays(today, -2) }),
+    ]
+    assert.equal((await release(out.id, out.date)).cleared, false)
+    succeeded(await grant(own, { reason: 'ТАЙНАЯ-ПРИЧИНА' }))
+    assert.equal(await state(next.id), 'blocked')
+    for (const who of [media.user, client.user]) {
+      for (const id of [next.id, out.id]) {
+        const row = await slotOf(who, id)
+        assert.equal(row.clearance, null)
+        assert.equal(row.fact?.paymentCleared ?? null, null)
+      }
+      const seen = JSON.stringify(await cabinet(who, []))
+      assert.doesNotMatch(
+        seen,
+        /ТАЙНАЯ-ПРИЧИНА|"paymentCleared":(true|false)|"state":"(blocked|permitted)"|prepayPercent/,
+      )
+      const finance = await as(who, () => contractFinance(own.contract.id))
+      assert.doesNotMatch(JSON.stringify(finance), /ТАЙНАЯ|prepay|permits/)
+    }
+  })
+
+  it('отчёт «Стыковки» называет причину сотруднику', async () => {
+    const { own } = await debtor()
+    const out = await post(own, { date: addDays(today, -2) })
+    await release(out.id, out.date)
+    const { rows } = await as(staff.viewer, () =>
+      factsForReport({ advertiserId: own.id }),
+    )
+    assert.deepEqual(rows.find((r) => r.id === out.id)?.notes, [
+      'Вышла без финансового допуска',
+    ])
+  })
+})

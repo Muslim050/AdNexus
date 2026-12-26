@@ -224,7 +224,9 @@ describe('просрочка', () => {
       [card?.paymentDue, card?.summary.late, card?.summary.lateDays],
       [at(-2), 100_000, 2],
     )
-    succeeded(await as(manager, () => setPaymentDue(order.id, '')))
+    // Убрать срок у просроченного менеджер уже не вправе.
+    const director = await person('director')
+    succeeded(await as(director, () => setPaymentDue(order.id, '')))
     assert.deepEqual(await debt(own), [0, 0, 100_000])
   })
 

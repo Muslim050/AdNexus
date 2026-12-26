@@ -153,6 +153,11 @@ export const RIGHTS = {
     label: 'Получать просрочки оплаты в списке дел',
     all: ['admin', 'director', 'finance'],
   },
+  'clearance.grant': {
+    label:
+      'Разрешать публикации при просрочке, менять при ней срок оплаты, снижать предоплату',
+    all: COMMERCE,
+  },
   'costs.read': {
     label: 'Видеть прямые затраты заказов и результат',
     all: ['admin', 'director', 'finance'],
