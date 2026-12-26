@@ -1,7 +1,7 @@
 import 'server-only'
 import { sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { ownsClient, seesAllClients, type SessionUser } from '@/lib/roles'
+import { grantOf, ownsClient, type Right, type SessionUser } from '@/lib/roles'
 import { NOT_YOUR_CLIENT } from '@/lib/visibility'
 import { clientManagerId } from './clientScope'
 
@@ -45,15 +45,17 @@ const LEAD = {
 } satisfies Record<string, (id: SQL) => SQL>
 
 /**
- * Отказ сотруднику, если запись — чужого клиента; null — можно. Записи уже нет
+ * Отказ сотруднику, если право `right` до клиента этой записи не достаёт; null
+ * — можно. Записи уже нет
  * — тоже null: об этом скажет само действие.
  */
 export async function notYourClient(
+  right: Right,
   what: keyof typeof LEAD,
   id: string,
   user: SessionUser,
 ): Promise<{ error: string } | null> {
-  if (seesAllClients(user.role)) return null
+  if (grantOf(user.role, right) === 'all') return null
   // Postgres читает uuid и без дефисов, и в скобках: действие такую запись
   // найдёт, значит и проверка должна. Остальное он не примет вовсе.
   const hex = id.replace(/[^0-9a-f]/gi, '')
@@ -61,7 +63,7 @@ export async function notYourClient(
   const { rows } = await getDb().execute<{ manager_id: string | null }>(
     LEAD[what](sql`${hex}::uuid`),
   )
-  return !rows.length || ownsClient(user, rows[0].manager_id)
+  return !rows.length || ownsClient(user, rows[0].manager_id, right)
     ? null
     : { error: NOT_YOUR_CLIENT }
 }

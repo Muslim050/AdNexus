@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, eq, isNull, or, sql, type Column, type SQL } from 'drizzle-orm'
 import { bookings, contracts, orders } from '@/db/schema'
-import { isStaffRole, seesAllClients } from '@/lib/roles'
+import { grantOf, isStaffRole, type Right } from '@/lib/roles'
 import type { Viewer } from '@/lib/visibility'
 
 /*
@@ -14,23 +14,32 @@ import type { Viewer } from '@/lib/visibility'
 
 const NOTHING = sql`false`
 
-/** Клиент этого человека: сам рекламодатель или те, за кого отвечает менеджер. */
+/**
+ * Клиенты, до которых у человека достаёт право: все, те, за кого отвечает
+ * менеджер, или сам рекламодатель. Права нет — никто.
+ */
 export function ownClient(
   clientId: Column | SQL,
   user: Viewer,
+  right: Right = 'money.read',
 ): SQL | undefined {
-  if (seesAllClients(user.role)) return undefined
-  if (user.role === 'manager') {
+  const grant = grantOf(user.role, right)
+  if (grant === 'all') return undefined
+  if (grant === 'own' && isStaffRole(user.role)) {
     return sql`${clientId} in (select m.id from advertisers m where m.manager_id = ${user.id}::uuid)`
   }
-  return user.role === 'advertiser' && user.advertiserId
+  return grant === 'own' && user.advertiserId
     ? sql`${clientId} = ${user.advertiserId}::uuid`
     : NOTHING
 }
 
 /** Договор его клиента: по нему видны деньги. */
-export function ownContract(contractId: Column, user: Viewer): SQL | undefined {
-  const own = ownClient(sql.raw('k.advertiser_id'), user)
+export function ownContract(
+  contractId: Column,
+  user: Viewer,
+  right?: Right,
+): SQL | undefined {
+  const own = ownClient(sql.raw('k.advertiser_id'), user, right)
   return (
     own && sql`${contractId} in (select k.id from contracts k where ${own})`
   )
@@ -51,22 +60,27 @@ export function visibleBookings(user: Viewer): SQL | undefined {
     : ownClient(bookings.advertiserId, user)
 }
 
-/** Публикации, у которых видны суммы и договор. */
-export function pricedBookings(user: Viewer): SQL | undefined {
-  const own = ownContract(bookings.contractId, user)
+/** Публикации, у которых видны суммы и договор, а с `right` — доступно оно. */
+export function pricedBookings(user: Viewer, right?: Right): SQL | undefined {
+  const own = ownContract(bookings.contractId, user, right)
   if (!own) return undefined
   return and(
     visibleBookings(user),
     or(
       own,
-      and(isNull(bookings.contractId), ownClient(bookings.advertiserId, user)),
+      and(
+        isNull(bookings.contractId),
+        ownClient(bookings.advertiserId, user, right),
+      ),
     ),
   )
 }
 
 /** Публикации, которые человек вправе менять. Агентство только смотрит. */
-export const writableBookings = (user: Viewer): SQL | undefined =>
-  user.isAgency ? NOTHING : pricedBookings(user)
+export const writableBookings = (
+  user: Viewer,
+  right: Right,
+): SQL | undefined => (user.isAgency ? NOTHING : pricedBookings(user, right))
 
 export const visibleContracts = (user: Viewer): SQL | undefined =>
   ownClient(contracts.advertiserId, user)

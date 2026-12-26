@@ -2,7 +2,7 @@ import 'server-only'
 import { cache } from 'react'
 import { redirect } from 'next/navigation'
 import { HOME, NAV } from './nav'
-import type { Role, SessionUser } from './roles'
+import { can, type Right, type SessionUser } from './roles'
 import { getSession } from './session'
 import { getUserById } from './users'
 
@@ -31,16 +31,16 @@ export async function requireUser(): Promise<SessionUser> {
   return user
 }
 
-/** Пользователь с одной из ролей — иначе на стартовый раздел. */
-export async function requireRole(roles: readonly Role[]) {
+/** Пользователь с этим правом — иначе на стартовый раздел. */
+export async function requireRight(right: Right) {
   const user = await requireUser()
-  if (!roles.includes(user.role)) redirect(HOME)
+  if (!can(user, right)) redirect(HOME)
   return user
 }
 
-/** Доступ к разделу меню — по ролям из NAV. */
+/** Доступ к разделу меню — по праву из NAV. */
 export async function requireSection(href: string) {
   const item = NAV.find((n) => n.href === href)
   if (!item) throw new Error(`Раздел ${href} не описан в NAV`)
-  return requireRole(item.roles)
+  return requireRight(item.right)
 }

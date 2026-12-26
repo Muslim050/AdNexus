@@ -18,7 +18,10 @@ export const metadata: Metadata = { title: 'Сотрудники и роли' }
 
 const ROLE_TONE: Record<StaffRole, BadgeTone> = {
   admin: 'success',
+  director: 'info',
   manager: 'indigo',
+  finance: 'warning',
+  editor: 'lime',
   viewer: 'muted',
 }
 

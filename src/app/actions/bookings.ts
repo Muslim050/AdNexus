@@ -15,7 +15,7 @@ import {
   placementFormats,
   type BookingEventKind,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import {
   blockText,
@@ -59,7 +59,7 @@ import {
 import { formatRefusal } from '@/lib/formats'
 import { termErrors } from '@/lib/orderPlan'
 import { requestAmount } from '@/lib/pricing'
-import { BOOKERS, EDITORS, isEditor, type SessionUser } from '@/lib/roles'
+import { can, type SessionUser } from '@/lib/roles'
 import { AGENCY_READS, changeDenied } from '@/lib/visibility'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -219,7 +219,7 @@ async function readBooking(
       .where(eq(placementFormats.id, values.formatId))
       .limit(1),
     formatPrices(values.formatId),
-    checkParties(values, current, user),
+    checkParties(values, current, user, 'bookings.write'),
   ])
   const refusal = formatRefusal(format, current?.formatId)
   if (!format || refusal) {
@@ -405,7 +405,7 @@ function refresh() {
 }
 
 /**
- * Бронь, которую пользователь вправе менять: admin — любую, менеджер — своих
+ * Бронь, которую пользователь вправе менять: admin и директор — любую, менеджер — своих
  * клиентов, рекламодатель — свою, по своему договору и пока «Отправлен».
  */
 async function editableBooking(id: string, user: SessionUser) {
@@ -432,7 +432,7 @@ async function editableBooking(id: string, user: SessionUser) {
     .where(eq(bookings.id, id))
     .limit(1)
   if (!row) return { error: BOOKING_GONE }
-  const denied = changeDenied(row, user)
+  const denied = changeDenied(row, user, 'bookings.write')
   if (denied) return { error: denied }
   if (user.role === 'advertiser') {
     if (row.status !== 'sent' || row.orderItemId) {
@@ -453,7 +453,7 @@ export async function createBooking(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+  const user = await requireRight('bookings.write')
   if (user.isAgency) return { error: AGENCY_READS }
   const read = await readBooking(fd, user)
   if (!read.ok) return read.state
@@ -461,7 +461,9 @@ export async function createBooking(
 
   const requested = text(fd, 'status', 20)
   const status: BookingStatus =
-    isEditor(user.role) && isBookingStatus(requested) ? requested : 'sent'
+    can(user, 'bookings.status') && isBookingStatus(requested)
+      ? requested
+      : 'sent'
 
   const booked: FormState = {
     ok: true,
@@ -579,7 +581,7 @@ async function paidRefusal(
     })
     .from(bookings)
     // Бронь уже у агентства — про его оплату бренду не говорим.
-    .where(and(eq(bookings.id, id), writableBookings(user)))
+    .where(and(eq(bookings.id, id), writableBookings(user, 'bookings.write')))
   const paid = Number(row?.paid ?? 0)
   if (!row || paid === 0) return null
   const errors: Record<string, string> = {}
@@ -603,7 +605,7 @@ export async function updateBooking(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+  const user = await requireRight('bookings.write')
   const id = text(fd, 'id', 36)
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
@@ -615,7 +617,7 @@ export async function updateBooking(
 
   const requested = text(fd, 'status', 20)
   const status =
-    isEditor(user.role) && isBookingStatus(requested)
+    can(user, 'bookings.status') && isBookingStatus(requested)
       ? requested
       : existing.status
 
@@ -667,7 +669,7 @@ export async function updateBooking(
         .where(
           and(
             eq(bookings.id, id),
-            writableBookings(user),
+            writableBookings(user, 'bookings.write'),
             // Условия проверили по этой позиции заказа — или по одиночной
             // брони.
             sql`${bookings.orderItemId} is not distinct from ${existing.orderItemId}::uuid`,
@@ -788,9 +790,9 @@ export async function setBookingStatus(
   id: string,
   status: string,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('bookings.status')
   if (!isBookingStatus(status)) return { error: 'Неизвестный статус' }
-  const foreign = await notYourClient('booking', id, user)
+  const foreign = await notYourClient('bookings.status', 'booking', id, user)
   if (foreign) return foreign
   const db = getDb()
   const updated = await db
@@ -823,7 +825,7 @@ export async function deleteBooking(
   id: string,
   seen: string[] = [],
 ): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+  const user = await requireRight('bookings.write')
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
   if (found.row.orderItemId) {
@@ -860,7 +862,7 @@ export async function deleteBooking(
           eq(bookings.id, id),
           // Публикацию заказа снимают только вместе с позицией.
           isNull(bookings.orderItemId),
-          writableBookings(user),
+          writableBookings(user, 'bookings.write'),
           user.role === 'advertiser' ? eq(bookings.status, 'sent') : undefined,
           noUnseenMoney(
             sql`a.booking_id = ${bookings.id}`,

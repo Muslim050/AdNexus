@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/Button'
 import type { ReportRow } from '@/lib/data/clientReports'
 import type { ContractFinance } from '@/lib/data/finance'
 import { formatDay } from '@/lib/dates'
-import { isEditor, type Role } from '@/lib/roles'
+import { can, type Role } from '@/lib/roles'
 import { MoneyCells } from './MoneyCells'
 import { MoneyTiles } from './MoneyTiles'
 
@@ -34,7 +34,7 @@ export function ContractFinanceView({
   reports: ReportRow[] | null
   role: Role
 }) {
-  const canEdit = isEditor(role)
+  const canPay = can({ role }, 'payments.write')
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -131,7 +131,7 @@ export function ContractFinanceView({
             >
               Поступления: {f.payments.length}
             </h2>
-            {canEdit && !adding && (
+            {canPay && !adding && (
               <Button
                 ref={addButton}
                 size="sm"
@@ -143,7 +143,7 @@ export function ContractFinanceView({
               </Button>
             )}
           </div>
-          {canEdit && adding && (
+          {canPay && adding && (
             <PaymentForm
               action={addContractPayment}
               target={{ contractId: f.id }}
@@ -163,12 +163,12 @@ export function ContractFinanceView({
                   whole={p}
                   amount={p.amount}
                   payment={p}
-                  canDelete={canEdit}
+                  canDelete={canPay}
                   onDeleted={() => heading.current?.focus()}
                 >
                   <PaymentParts
                     payment={p}
-                    canEdit={canEdit}
+                    canEdit={canPay}
                     onReturned={() => heading.current?.focus()}
                   />
                 </PaymentRow>
@@ -181,7 +181,7 @@ export function ContractFinanceView({
           <ReportsBlock
             target={{ contractId: f.id }}
             reports={reports}
-            canEdit={canEdit}
+            canEdit={can({ role }, 'reports.write')}
           />
         )}
       </div>

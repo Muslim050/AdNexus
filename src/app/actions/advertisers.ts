@@ -6,13 +6,13 @@ import { del } from '@vercel/blob'
 import { getDb } from '@/db'
 import { advertisers } from '@/db/schema'
 import { NO_MANAGER, isAdvertiserStatus, isBrandColor } from '@/lib/advertisers'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { parseAttachedFile } from '@/lib/files'
 import { notYourClient } from '@/lib/data/ownership'
 import { leadsBookings } from '@/lib/data/parties'
 import { isEmail, text, type FormState } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
-import { EDITORS, isOwner, type SessionUser } from '@/lib/roles'
+import { can, grantOf, type SessionUser } from '@/lib/roles'
 
 /** Поля рекламодателя из формы — общие для создания и правки. */
 function readAdvertiser(fd: FormData) {
@@ -53,7 +53,7 @@ async function readManager(
   user: SessionUser,
   current: string | null = null,
 ): Promise<{ managerId?: string | null; error?: string }> {
-  if (!isOwner(user.role) || !fd.has('managerId')) return {}
+  if (!can(user, 'clients.assign') || !fd.has('managerId')) return {}
   const id = text(fd, 'managerId', 36)
   if (!id || id === NO_MANAGER) return { managerId: null }
   // Прежнего могли отключить — остальную правку клиента это не держит.
@@ -77,13 +77,15 @@ export async function createAdvertiser(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('clients.create')
   const read = readAdvertiser(fd)
   if (!read.ok) return { errors: read.errors }
   const picked = await readManager(fd, user)
   if (picked.error) return { errors: { managerId: picked.error } }
-  // Кто завёл клиента, тот за него и отвечает; admin назначает сам.
-  const managerId = isOwner(user.role) ? picked.managerId : user.id
+  // Менеджер отвечает за клиента, которого завёл; admin назначает сам, а у
+  // директора видны все клиенты — ответственного назначат позже.
+  const mine = grantOf(user.role, 'clients.write') === 'own'
+  const managerId = mine ? user.id : picked.managerId
   // Вид — только здесь: правка его не меняет.
   const kind = text(fd, 'kind', 10) === 'agency' ? 'agency' : 'brand'
 
@@ -93,7 +95,7 @@ export async function createAdvertiser(
   refresh()
   return {
     ok: true,
-    message: `${kind === 'agency' ? 'Агентство' : 'Рекламодатель'} ${read.values.name} ${kind === 'agency' ? 'добавлено' : 'добавлен'}${isOwner(user.role) ? '' : ', ответственный — вы'}`,
+    message: `${kind === 'agency' ? 'Агентство' : 'Рекламодатель'} ${read.values.name} ${kind === 'agency' ? 'добавлено' : 'добавлен'}${mine ? ', ответственный — вы' : ''}`,
   }
 }
 
@@ -102,9 +104,9 @@ export async function updateAdvertiser(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('clients.write')
   const id = text(fd, 'id', 36)
-  const foreign = await notYourClient('client', id, user)
+  const foreign = await notYourClient('clients.write', 'client', id, user)
   if (foreign) return foreign
   const read = readAdvertiser(fd)
   if (!read.ok) return { errors: read.errors }

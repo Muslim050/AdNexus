@@ -1,36 +1,58 @@
 /**
- * Роли платформы. Сотрудники: admin — всё, manager — вся работа с бронями,
- * брендами и справочником, viewer — только просмотр. advertiser — свой бренд.
+ * Роли платформы. Что кому можно — только в `RIGHTS` ниже: сервер, экраны и
+ * вкладка «Роли и права» читают один список.
  */
-export const ROLES = ['admin', 'manager', 'viewer', 'advertiser'] as const
+export const ROLES = [
+  'admin',
+  'director',
+  'manager',
+  'finance',
+  'editor',
+  'viewer',
+  'advertiser',
+] as const
 export type Role = (typeof ROLES)[number]
 
 /** Сотрудники площадки. */
-export const STAFF = ['admin', 'manager', 'viewer'] as const
+export const STAFF = [
+  'admin',
+  'director',
+  'manager',
+  'finance',
+  'editor',
+  'viewer',
+] as const
 export type StaffRole = (typeof STAFF)[number]
-/** Ведут брони, бренды, договоры и справочник. */
-export const EDITORS = ['admin', 'manager'] as const
-/** Бронируют: рекламодатель — только за свой бренд. */
-export const BOOKERS = ['admin', 'manager', 'advertiser'] as const
-/** Сотрудники и роли — только admin: иначе менеджер выдал бы себе любую. */
-export const OWNERS = ['admin'] as const
 
 export const isRole = (value: unknown): value is Role =>
   ROLES.includes(value as Role)
 export const isStaffRole = (value: unknown): value is StaffRole =>
   STAFF.includes(value as StaffRole)
-export const isEditor = (role: Role) =>
-  (EDITORS as readonly Role[]).includes(role)
 
 export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
   admin: {
     label: 'Администратор',
     about: 'Полный доступ, включая сотрудников и роли.',
   },
+  director: {
+    label: 'Коммерческий директор',
+    about:
+      'Ведёт брони, заказы и договоры всех клиентов, меняет цены. Оплаты видит, но не вносит.',
+  },
   manager: {
     label: 'Менеджер',
     about:
       'Видит суммы и меняет брони, заказы и договоры только своих клиентов. Кто за кого отвечает, решает администратор.',
+  },
+  finance: {
+    label: 'Финансы',
+    about:
+      'Видит суммы и договоры всех клиентов, вносит и удаляет оплаты. Брони и условия не меняет.',
+  },
+  editor: {
+    label: 'Редактор',
+    about:
+      'Загружает и согласовывает материалы, вносит факт публикации. Сумм, договоров и заказов не видит.',
   },
   viewer: { label: 'Наблюдатель', about: 'Видит всё, но ничего не меняет.' },
   advertiser: {
@@ -39,82 +61,165 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
   },
 }
 
-/**
- * Видят деньги всех клиентов. Остальные — только своих: менеджер тех, за кого
- * отвечает, рекламодатель — себя. Новая роль без записи здесь чужого не увидит.
- */
-export const SEES_ALL = ['admin', 'viewer'] as const
-export const seesAllClients = (role: Role) =>
-  (SEES_ALL as readonly Role[]).includes(role)
+/** Коммерция всех клиентов. */
+const COMMERCE = ['admin', 'director'] as const
+/** Материалы и факт всех клиентов. */
+const CONTENT = ['admin', 'director', 'editor'] as const
+/** Деньги всех клиентов. */
+const MONEY = ['admin', 'director', 'finance', 'viewer'] as const
 
-/** Клиент этого человека: по нему видны суммы и доступны действия. */
+interface Grant {
+  label: string
+  /** По всем клиентам. */
+  all: readonly Role[]
+  /** Только своё: менеджер — своих клиентов, рекламодатель — себя. */
+  own?: readonly Role[]
+}
+
+/**
+ * Что кому можно. Роль, которой в строке нет, этого не может: новая роль без
+ * записи не увидит и не изменит ничего.
+ */
+export const RIGHTS = {
+  'bookings.read': {
+    label: 'Смотреть календарь и публикации',
+    all: STAFF,
+    own: ['advertiser'],
+  },
+  'money.read': {
+    label: 'Видеть суммы, договоры и заказы',
+    all: MONEY,
+    own: ['manager', 'advertiser'],
+  },
+  'bookings.write': {
+    label: 'Бронировать слоты, менять и снимать брони',
+    all: COMMERCE,
+    own: ['manager', 'advertiser'],
+  },
+  'bookings.status': {
+    label: 'Менять статусы броней',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'materials.upload': {
+    label: 'Загружать материалы брони',
+    all: CONTENT,
+    own: ['manager', 'advertiser'],
+  },
+  'materials.review': {
+    label: 'Согласовывать материалы',
+    all: CONTENT,
+    own: ['manager'],
+  },
+  'facts.read': {
+    label: 'Смотреть «Рабочий день» и стыковку публикаций',
+    all: STAFF,
+  },
+  'facts.write': {
+    label: 'Вносить факт публикации',
+    all: CONTENT,
+    own: ['manager'],
+  },
+  'orders.write': {
+    label: 'Оформлять заказы, менять позиции и срок оплаты, отменять',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'services.write': {
+    label: 'Отмечать выполнение услуг',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'payments.write': {
+    label: 'Вносить и удалять оплаты',
+    all: ['admin', 'finance'],
+    own: ['manager'],
+  },
+  'reports.read': {
+    label: 'Смотреть отчёты клиенту',
+    all: MONEY,
+    own: ['manager'],
+  },
+  'reports.write': {
+    label: 'Создавать и отзывать отчёты клиенту',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'clients.read': {
+    label: 'Смотреть карточки клиентов',
+    all: [...MONEY, 'manager'],
+  },
+  'clients.create': {
+    label: 'Добавлять клиентов',
+    all: [...COMMERCE, 'manager'],
+  },
+  'clients.write': {
+    label: 'Менять клиентов и их связи с брендами',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'contracts.write': {
+    label: 'Добавлять и менять договоры',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'access.write': {
+    label: 'Выдавать доступ рекламодателям',
+    all: COMMERCE,
+    own: ['manager'],
+  },
+  'clients.assign': {
+    label: 'Назначать клиенту ответственного менеджера',
+    all: ['admin'],
+  },
+  'catalog.read': {
+    label: 'Смотреть справочник и цены',
+    all: [...MONEY, 'manager'],
+  },
+  'catalog.write': {
+    label: 'Менять форматы, пакеты и цены в справочнике',
+    all: [...COMMERCE, 'manager'],
+  },
+  'channels.write': {
+    label: 'Менять правила каналов и закрывать даты',
+    all: [...COMMERCE, 'manager'],
+  },
+  'staff.write': {
+    label: 'Добавлять сотрудников и менять роли',
+    all: ['admin'],
+  },
+} satisfies Record<string, Grant>
+export type Right = keyof typeof RIGHTS
+
+/** Право роли: по всем клиентам, только по своим или никак. */
+export function grantOf(role: Role, right: Right): 'all' | 'own' | null {
+  const { all, own }: Grant = RIGHTS[right]
+  if (all.includes(role)) return 'all'
+  return own?.includes(role) ? 'own' : null
+}
+
+/** Есть ли право вообще. Чей это клиент, решают `reaches` и `ownsClient`. */
+export const can = (
+  user: { role: Role } | null | undefined,
+  right: Right,
+): boolean => !!user && grantOf(user.role, right) !== null
+
+/** Достаёт ли право до записи; `own` — своя ли она. */
+export const reaches = (role: Role, right: Right, own: boolean) => {
+  const grant = grantOf(role, right)
+  return grant === 'all' || (grant === 'own' && own)
+}
+
+/** Вправе ли сотрудник делать это с клиентом, за которого отвечает managerId. */
 export const ownsClient = (
   user: Pick<SessionUser, 'id' | 'role'>,
   managerId: string | null,
-) =>
-  seesAllClients(user.role) ||
-  (user.role === 'manager' && managerId === user.id)
+  right: Right,
+) => isStaffRole(user.role) && reaches(user.role, right, managerId === user.id)
 
-/** Admin: сотрудники, роли и чей клиент. */
-export const isOwner = (role: Role) =>
-  (OWNERS as readonly Role[]).includes(role)
-
-/** Что кому можно — для вкладки «Роли и права». own — только своё. */
-export const PERMISSIONS: {
-  label: string
-  roles: readonly Role[]
-  /** Только своё: менеджер — своих клиентов, рекламодатель — себя. */
-  own?: readonly Role[]
-}[] = [
-  { label: 'Смотреть календарь и заказы', roles: STAFF, own: ['advertiser'] },
-  {
-    label: 'Видеть суммы, договоры и заказы',
-    roles: SEES_ALL,
-    own: ['manager', 'advertiser'],
-  },
-  {
-    label: 'Бронировать слоты, менять и снимать брони',
-    roles: OWNERS,
-    own: ['manager', 'advertiser'],
-  },
-  {
-    label: 'Загружать материалы брони',
-    roles: OWNERS,
-    own: ['manager', 'advertiser'],
-  },
-  { label: 'Согласовывать материалы', roles: OWNERS, own: ['manager'] },
-  { label: 'Менять статусы броней', roles: OWNERS, own: ['manager'] },
-  {
-    label: 'Оформлять заказы, менять позиции и срок оплаты, отменять',
-    roles: OWNERS,
-    own: ['manager'],
-  },
-  { label: 'Отмечать выполнение услуг', roles: OWNERS, own: ['manager'] },
-  { label: 'Вносить и удалять выплаты', roles: OWNERS, own: ['manager'] },
-  {
-    label: 'Создавать и отзывать отчёты клиенту',
-    roles: OWNERS,
-    own: ['manager'],
-  },
-  { label: 'Смотреть стыковку публикаций', roles: STAFF, own: ['advertiser'] },
-  { label: 'Вносить факт публикации', roles: OWNERS, own: ['manager'] },
-  { label: 'Смотреть бренды и справочник', roles: STAFF },
-  { label: 'Добавлять клиентов', roles: EDITORS },
-  {
-    label: 'Менять клиентов, их договоры и связи с брендами',
-    roles: OWNERS,
-    own: ['manager'],
-  },
-  {
-    label: 'Выдавать доступ рекламодателям',
-    roles: OWNERS,
-    own: ['manager'],
-  },
-  { label: 'Назначать клиенту ответственного менеджера', roles: OWNERS },
-  { label: 'Менять форматы, пакеты и цены в справочнике', roles: EDITORS },
-  { label: 'Менять правила каналов и закрывать даты', roles: EDITORS },
-  { label: 'Добавлять сотрудников и менять роли', roles: OWNERS },
-]
+/** Ведут брони и клиентов: кого можно назначить менеджером. */
+export const LEADS = STAFF.filter((role) => can({ role }, 'bookings.write'))
+export const isLead = (role: Role) => (LEADS as readonly Role[]).includes(role)
 
 /** Что о пользователе знает интерфейс. Без соли, хэша и служебных полей. */
 export interface SessionUser {
@@ -128,6 +233,6 @@ export interface SessionUser {
   isAgency: boolean
 }
 
-/** Бронирует и загружает материалы: сотрудник или сам бренд. */
+/** Бронирует: сотрудник или сам бренд. Агентство только смотрит. */
 export const isBooker = (user: Pick<SessionUser, 'role' | 'isAgency'>) =>
-  isEditor(user.role) || (user.role === 'advertiser' && !user.isAgency)
+  can(user, 'bookings.write') && !user.isAgency

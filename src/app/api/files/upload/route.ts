@@ -7,13 +7,23 @@ import {
   isStoredPath,
   MAX_FILE_BYTES,
   MAX_SCREENSHOT_BYTES,
+  type FileFolder,
 } from '@/lib/files'
-import { isBooker, isEditor } from '@/lib/roles'
+import { can, type Right } from '@/lib/roles'
+
+/** Кто грузит в какую папку. */
+const FOLDER_RIGHT: Record<FileFolder, Right> = {
+  contracts: 'contracts.write',
+  bookings: 'materials.upload',
+  formats: 'catalog.write',
+  logos: 'clients.write',
+  facts: 'facts.write',
+}
 
 /**
  * Токен для загрузки файла из браузера прямо в приватный Blob — так нет
- * лимита функции в 4,5 МБ. admin грузит в папки сущностей, рекламодатель —
- * только материалы своих броней, агентство — ничего.
+ * лимита функции в 4,5 МБ. Сотрудник грузит туда, что вправе менять,
+ * рекламодатель — только материалы своих броней, агентство — ничего.
  */
 export async function POST(request: Request) {
   let body: HandleUploadBody
@@ -29,13 +39,10 @@ export async function POST(request: Request) {
       request,
       onBeforeGenerateToken: async (pathname) => {
         const user = await getCurrentUser()
-        // admin и manager — в любые папки сущностей; рекламодатель — только материалы брони.
-        const folders: readonly string[] =
-          user && isEditor(user.role)
-            ? FILE_FOLDERS
-            : user && isBooker(user) && user.advertiserId
-              ? ['bookings']
-              : []
+        // Агентство только смотрит, хотя права у него — рекламодателя.
+        const folders = user?.isAgency
+          ? []
+          : FILE_FOLDERS.filter((f) => can(user, FOLDER_RIGHT[f]))
         if (!folders.length) throw new Error('Нет прав на загрузку файлов')
         if (!isStoredPath(pathname, folders)) {
           throw new Error('Недопустимый путь файла')

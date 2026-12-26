@@ -2,10 +2,9 @@ import 'server-only'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, bookings, contracts, payments } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { addTotals, type ContractRow } from '@/lib/finance'
 import { isUuid } from '@/lib/packages'
-import { ROLES } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
 import { ownClient, visibleContracts } from './clientScope'
@@ -44,7 +43,7 @@ const totalsOf = (row: MoneyRow | undefined, advance = 0) => ({
  * деньги.
  */
 export async function financeRows(): Promise<ContractRow[]> {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('money.read')
   const own = ownClient(owner, user)
   const db = getDb()
   const [listed, { rows: sums }, advances] = await Promise.all([
@@ -142,7 +141,7 @@ export async function financeRows(): Promise<ContractRow[]> {
  * null — договора нет или он чужой: разницы не показываем.
  */
 export async function contractFinance(id: string) {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('money.read')
   if (!isUuid(id)) return null
   const db = getDb()
   const [contract] = await db

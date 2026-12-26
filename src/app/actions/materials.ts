@@ -10,7 +10,7 @@ import {
   bookings,
   contracts,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { notYourClient } from '@/lib/data/ownership'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
@@ -22,7 +22,6 @@ import {
   uploadDenied,
   type MaterialStatus,
 } from '@/lib/materials'
-import { BOOKERS, EDITORS } from '@/lib/roles'
 import { changeDenied } from '@/lib/visibility'
 
 function refresh() {
@@ -50,7 +49,7 @@ export async function uploadMaterial(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+  const user = await requireRight('materials.upload')
   const bookingId = text(fd, 'bookingId', 36)
   const file = parseAttachedFile(fd.get('file'), 'bookings')
   if (!file) return { errors: { file: 'Выберите файл' } }
@@ -84,7 +83,10 @@ export async function uploadMaterial(
   if (!booking) return { error: BOOKING_GONE }
   // Повтор той же отправки после обрыва связи: версия уже есть, даже если
   // время выхода с тех пор наступило.
-  if (!changeDenied(booking, user) && latest?.file.pathname === file.pathname) {
+  if (
+    !changeDenied(booking, user, 'materials.upload') &&
+    latest?.file.pathname === file.pathname
+  ) {
     refresh()
     return { ok: true, message: `Версия ${latest.version} загружена` }
   }
@@ -106,7 +108,7 @@ export async function uploadMaterial(
           and(
             eq(bookings.id, bookingId),
             // Пока грузили, бронь могли перевести на договор агентства.
-            writableBookings(user),
+            writableBookings(user, 'materials.upload'),
             sql`${bookings.advertiserId} is not distinct from ${booking.advertiserId}::uuid`,
             sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id} and f.outcome = 'published')`,
           ),
@@ -164,9 +166,9 @@ export async function reviewMaterial(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('materials.review')
   const id = text(fd, 'materialId', 36)
-  const foreign = await notYourClient('material', id, user)
+  const foreign = await notYourClient('materials.review', 'material', id, user)
   if (foreign) return foreign
   const seen = text(fd, 'seen', 20)
   const decision = text(fd, 'decision', 20)

@@ -19,9 +19,11 @@ import {
   MoreVertical,
   Plus,
 } from 'lucide-react'
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { Button } from '@/components/ui/Button'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import { cn } from '@/lib/cn'
+import { can } from '@/lib/roles'
 import { useNow } from '@/lib/useNow'
 import { addDays, shortDay, shortWeek, startOfWeek } from '@/lib/week'
 import { NowTag } from './NowTag'
@@ -99,6 +101,7 @@ export function UpcomingPanel({
   createHint,
 }: Props) {
   const router = useRouter()
+  const orders = can(useSessionUser(), 'money.read')
   const pathname = usePathname()
   const params = useSearchParams()
   const calendarHref = useCalendarHref()
@@ -264,11 +267,15 @@ export function UpcomingPanel({
               </>
             }
             items={[
-              {
-                label: 'Открыть в «Заказах»',
-                icon: ListOrdered,
-                onClick: () => router.push('/orders'),
-              },
+              ...(orders
+                ? [
+                    {
+                      label: 'Открыть в «Заказах»',
+                      icon: ListOrdered,
+                      onClick: () => router.push('/orders'),
+                    },
+                  ]
+                : []),
               { label: 'Скрыть панель', icon: EyeOff, onClick: onHide },
             ]}
           />
@@ -394,6 +401,14 @@ function LoadMore({
 }
 
 function FeedEnd({ label }: { label: string }) {
+  // Раздел с суммами редактору закрыт — дальше только по неделям.
+  if (!can(useSessionUser(), 'money.read')) {
+    return (
+      <p className="pt-3 text-center text-[12.5px] text-ink-muted">
+        {label} — в режиме «Неделя»
+      </p>
+    )
+  }
   return (
     <p className="pt-3 text-center text-[12.5px] text-ink-muted">
       {label} — в{' '}

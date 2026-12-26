@@ -9,7 +9,7 @@ import {
   orderServices,
   orders,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import {
   reportState,
   reportSubject,
@@ -18,7 +18,6 @@ import {
 import { formatPeriod } from '@/lib/dates'
 import { isUuid } from '@/lib/packages'
 import { isReportKey, reportHref } from '@/lib/reportLink'
-import { STAFF } from '@/lib/roles'
 import { bookingsQuery } from './bookings'
 import { ownContract } from './clientScope'
 import { itemPaidSql, paidSql } from './payments'
@@ -90,7 +89,7 @@ export async function reportSource(
 
 /** Отчёты договора (вместе с отчётами его заказов) или одного заказа. */
 export async function reportsOf(target: ReportTarget) {
-  const user = await requireRole(STAFF)
+  const user = await requireRight('reports.read')
   const where: SQL =
     'orderId' in target
       ? eq(clientReports.orderId, target.orderId)

@@ -31,7 +31,7 @@ import { cn } from '@/lib/cn'
 import { isSingleSlot } from '@/lib/formats'
 import { formatSum } from '@/lib/forms'
 import type { OrderCatalog } from '@/lib/orders'
-import { isBooker, isEditor, type Role } from '@/lib/roles'
+import { can, isBooker, type Role } from '@/lib/roles'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
@@ -500,7 +500,10 @@ export function OrdersView({
         }
       >
         {paying && !paying.moneyHidden && (
-          <PaymentsBlock slot={paying} canEdit={isEditor(role)} />
+          <PaymentsBlock
+            slot={paying}
+            canEdit={can({ role }, 'payments.write')}
+          />
         )}
       </Modal>
     </div>

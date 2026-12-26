@@ -6,6 +6,7 @@ import {
   materialState,
   type MaterialVersion,
 } from './materials'
+import type { Right } from './roles'
 
 /** На сколько дней вперёд «Рабочий день» показывает, что требует внимания. */
 export const AHEAD_DAYS = 3
@@ -13,6 +14,8 @@ export const AHEAD_DAYS = 3
 export interface AttentionReason {
   label: string
   tone: BadgeTone
+  /** Кто это делает. */
+  right: Right
 }
 
 interface Row {
@@ -30,13 +33,19 @@ interface Row {
 export function attentionReasons(row: Row, now: Date): AttentionReason[] {
   if (row.fact) return []
   if (plannedAt(row.date, row.time) <= now) {
-    return [{ label: 'Факт не внесён', tone: 'danger' }]
+    return [{ label: 'Факт не внесён', tone: 'danger', right: 'facts.write' }]
   }
   const reasons: AttentionReason[] = []
   if (row.status === 'sent') {
-    reasons.push({ label: 'Новая заявка', tone: 'info' })
+    reasons.push({
+      label: 'Новая заявка',
+      tone: 'info',
+      right: 'bookings.status',
+    })
   }
   const state = materialState(row.materials)
-  if (state !== 'approved') reasons.push(MATERIAL_STATE[state])
+  if (state !== 'approved') {
+    reasons.push({ ...MATERIAL_STATE[state], right: 'materials.review' })
+  }
   return reasons
 }

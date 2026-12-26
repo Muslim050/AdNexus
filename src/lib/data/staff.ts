@@ -3,12 +3,12 @@ import { cache } from 'react'
 import { asc, desc, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { users } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
-import { OWNERS, STAFF, type StaffRole } from '@/lib/roles'
+import { requireRight } from '@/lib/auth'
+import { STAFF, type StaffRole } from '@/lib/roles'
 
 /** Сотрудники площадки: включённые сверху. Один запрос на рендер. */
 export const listStaff = cache(async () => {
-  await requireRole(OWNERS)
+  await requireRight('staff.write')
   const rows = await getDb()
     .select({
       id: users.id,

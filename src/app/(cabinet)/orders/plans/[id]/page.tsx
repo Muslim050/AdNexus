@@ -15,7 +15,7 @@ import { formatOptions } from '@/lib/data/formats'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { orderPlan } from '@/lib/data/plans'
 import { isUuid } from '@/lib/packages'
-import { isEditor, isStaffRole } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 
 export const metadata: Metadata = { title: 'Карточка заказа' }
@@ -35,7 +35,7 @@ async function Plan({
   const { id } = await params
   const [plan, reports] = await Promise.all([
     orderPlan(id),
-    isStaffRole(user.role) && isUuid(id) ? reportsOf({ orderId: id }) : null,
+    can(user, 'reports.read') && isUuid(id) ? reportsOf({ orderId: id }) : null,
   ])
   if (!plan) {
     return (
@@ -55,7 +55,7 @@ async function Plan({
     )
   }
 
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'orders.write')
   const editing = canManage
     ? await Promise.all([
         formatOptions(),

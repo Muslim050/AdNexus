@@ -8,7 +8,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import { OWNERS, ROLES, STAFF, type Role } from './roles'
+import { can, type Right, type Role } from './roles'
 
 export { HOME } from './routes'
 
@@ -18,7 +18,7 @@ export interface NavItem {
   /** Пояснение раздела — подзаголовок страницы. */
   description: string
   icon: LucideIcon
-  roles: readonly Role[]
+  right: Right
   /** Пункт меню профиля, а не строки разделов. */
   inProfile?: boolean
 }
@@ -29,49 +29,49 @@ export const NAV: NavItem[] = [
     label: 'Рабочий день',
     description: 'Публикации на сегодня и что требует внимания',
     icon: ListTodo,
-    roles: STAFF,
+    right: 'facts.read',
   },
   {
     href: '/calendar',
     label: 'Календарь публикаций',
     description: 'Бронирование временных слотов',
     icon: CalendarDays,
-    roles: ROLES,
+    right: 'bookings.read',
   },
   {
     href: '/orders',
     label: 'Заказы и медиапланы',
     description: 'Публикации брендов: оплаты и статусы',
     icon: ClipboardList,
-    roles: ROLES,
+    right: 'money.read',
   },
   {
     href: '/facts',
     label: 'Стыковка публикаций',
     description: 'План публикаций и что вышло на самом деле',
     icon: GitCompareArrows,
-    roles: STAFF,
+    right: 'facts.read',
   },
   {
     href: '/advertisers',
     label: 'Рекламодатели и бренды',
     description: 'Бренды, их договоры и реквизиты',
     icon: Building2,
-    roles: STAFF,
+    right: 'clients.read',
   },
   {
     href: '/directory',
     label: 'Справочник',
     description: 'Форматы публикаций, услуги, пакеты и цены',
     icon: BookOpen,
-    roles: STAFF,
+    right: 'catalog.read',
   },
   {
     href: '/staff',
     label: 'Сотрудники и роли',
     description: 'Кто работает на площадке и что ему можно',
     icon: Users,
-    roles: OWNERS,
+    right: 'staff.write',
     inProfile: true,
   },
 ]
@@ -79,7 +79,7 @@ export const NAV: NavItem[] = [
 const allowed = (role: Role | undefined, inProfile: boolean) =>
   NAV.filter(
     (item) =>
-      !!role && item.roles.includes(role) && !!item.inProfile === inProfile,
+      !!role && can({ role }, item.right) && !!item.inProfile === inProfile,
   )
 
 /** Разделы в шапке. */

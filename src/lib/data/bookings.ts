@@ -27,9 +27,9 @@ import {
   paymentAllocations,
   payments,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { advancesOf, partsOf } from './payments'
-import { EDITORS, ROLES, STAFF, isStaffRole } from '@/lib/roles'
+import { LEADS, isStaffRole } from '@/lib/roles'
 import { forViewer, visibleEvents } from '@/lib/visibility'
 import { clientManagerId, visibleBookings } from './clientScope'
 
@@ -156,7 +156,7 @@ async function loadDetails(ids: string[]) {
  * скрываем здесь же: другого пути брони в кабинет нет.
  */
 export async function withDetails<T extends BookingRow>(rows: T[]) {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('bookings.read')
   const internal = isStaffRole(user.role)
   const [{ payments, parts, materials, events }, advances] = await Promise.all([
     loadDetails(rows.map((r) => r.id)),
@@ -241,7 +241,8 @@ export type CalendarBooking = Awaited<
 >[number]
 
 /** Список справа от календаря: клиенту — только его публикации. */
-const listScope = async () => visibleBookings(await requireRole(ROLES))
+const listScope = async () =>
+  visibleBookings(await requireRight('bookings.read'))
 
 /** Публикации с `from` по `to` — день или неделя списка, целиком. */
 export async function listedBookings(from: string, to: string) {
@@ -296,11 +297,11 @@ export async function feedBookings(today: string, up: number, down: number) {
 
 /** Менеджеры для брони — сотрудники площадки с активной учётной записью. */
 export async function managerOptions() {
-  await requireRole(STAFF)
+  await requireRight('bookings.status')
   // Вести бронь может только тот, кто вправе её менять: не наблюдатель.
   return getDb()
     .select({ id: users.id, name: users.name, role: users.role })
     .from(users)
-    .where(and(eq(users.isActive, true), inArray(users.role, EDITORS)))
+    .where(and(eq(users.isActive, true), inArray(users.role, LEADS)))
     .orderBy(asc(users.name))
 }

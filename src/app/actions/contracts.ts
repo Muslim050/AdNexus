@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, contracts, type ContractStatus } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
 import { parseAttachedFile } from '@/lib/files'
@@ -15,7 +15,6 @@ import {
   text,
   type FormState,
 } from '@/lib/forms'
-import { EDITORS } from '@/lib/roles'
 
 const STATUSES: ContractStatus[] = ['active', 'completed', 'terminated']
 
@@ -86,11 +85,16 @@ export async function createContract(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('contracts.write')
   const read = readContract(fd)
   if (!read.ok) return { errors: read.errors }
   const { values } = read
-  const foreign = await notYourClient('client', values.advertiserId, user)
+  const foreign = await notYourClient(
+    'contracts.write',
+    'client',
+    values.advertiserId,
+    user,
+  )
   if (foreign) return { errors: { advertiserId: foreign.error } }
 
   const db = getDb()
@@ -128,9 +132,9 @@ export async function updateContract(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('contracts.write')
   const id = text(fd, 'id', 36)
-  const foreign = await notYourClient('contract', id, user)
+  const foreign = await notYourClient('contracts.write', 'contract', id, user)
   if (foreign) return foreign
   const read = readContract(fd)
   if (!read.ok) return { errors: read.errors }

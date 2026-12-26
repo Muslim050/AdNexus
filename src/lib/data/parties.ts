@@ -3,7 +3,13 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
 import { contractFits } from '@/lib/agencies'
-import { EDITORS, isStaffRole, ownsClient, type SessionUser } from '@/lib/roles'
+import {
+  LEADS,
+  isStaffRole,
+  ownsClient,
+  type Right,
+  type SessionUser,
+} from '@/lib/roles'
 import { NOT_YOUR_CLIENT } from '@/lib/visibility'
 import { todayTashkent } from '@/lib/week'
 
@@ -16,7 +22,7 @@ export async function leadsBookings(id: string) {
       and(
         eq(users.id, id),
         eq(users.isActive, true),
-        inArray(users.role, EDITORS),
+        inArray(users.role, LEADS),
       ),
     )
     .limit(1)
@@ -41,6 +47,7 @@ export async function checkParties(
     | null
     | undefined,
   user: SessionUser,
+  right: Right,
 ) {
   // Договоры агентств рекламодателю недоступны и не называются.
   const ownContractOnly = !isStaffRole(user.role)
@@ -94,7 +101,11 @@ export async function checkParties(
       : kept || contractFits(next.advertiserId, found, links, todayTashkent()))
       ? found
       : undefined
-  if (found && !ownContractOnly && !ownsClient(user, found.clientManagerId)) {
+  if (
+    found &&
+    !ownContractOnly &&
+    !ownsClient(user, found.clientManagerId, right)
+  ) {
     // Цена считается со скидкой договора — по чужому её не узнать.
     errors.contractId = NOT_YOUR_CLIENT
   } else if (!contract) {

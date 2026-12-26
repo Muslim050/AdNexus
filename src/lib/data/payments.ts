@@ -10,9 +10,8 @@ import {
   payments,
   placementFormats,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { uuids } from '@/lib/packages'
-import { ROLES } from '@/lib/roles'
 import { visibleContracts } from './clientScope'
 
 /*
@@ -181,7 +180,7 @@ export async function partsOf(paymentIds: string[]) {
  * Поступления и куда они ушли. Клиенту — только по его договорам.
  */
 export async function listPayments(where: SQL | undefined) {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('money.read')
   const db = getDb()
   const rows = await db
     .select({

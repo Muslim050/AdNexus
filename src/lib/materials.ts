@@ -54,8 +54,7 @@ export const materialLocked = (
 
 /**
  * Почему материал загрузить нельзя, null — можно. Менеджер — только своим
- * клиентам. Рекламодатель загружает
- * только в бронь по своему договору и до времени выхода по плану.
+ * клиентам, редактор — всем. Рекламодатель — только в бронь по своему договору и до времени выхода по плану.
  */
 export function uploadDenied(
   user: Viewer,
@@ -69,7 +68,7 @@ export function uploadDenied(
   },
   now: Date,
 ): string | null {
-  const denied = changeDenied(booking, user)
+  const denied = changeDenied(booking, user, 'materials.upload')
   if (denied) return denied
   if (
     user.role === 'advertiser' &&

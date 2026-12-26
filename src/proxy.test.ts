@@ -4,6 +4,7 @@ import { describe, it, mock } from 'node:test'
 import { NextRequest } from 'next/server'
 import { SESSION_COOKIE, SESSION_MAX_AGE, encodeSession } from './lib/token'
 import { proxy } from './proxy'
+import type { Right } from './lib/roles'
 
 const cookie = `${SESSION_COOKIE}=${encodeSession({ sub: 'u1', role: 'admin' })}`
 
@@ -105,6 +106,7 @@ describe('серверные действия', () => {
       .slice(1)
       .map((code) => ({
         name: code.slice(0, code.indexOf('(')),
+        code,
         // Первая строка тела: после `{` в конце строки с типом ответа.
         first: code
           .slice(code.search(/\{\n/) + 1)
@@ -113,28 +115,70 @@ describe('серверные действия', () => {
       })),
   )
 
-  it('каждое первым делом проверяет роль', () => {
+  it('каждое первым делом проверяет право', () => {
     assert.ok(actions.length > PUBLIC.length)
     const open = actions
-      .filter((a) => !/^(const \w+ = )?await requireRole\(/.test(a.first))
+      .filter((a) => !/^(const \w+ = )?await requireRight\('/.test(a.first))
       .map((a) => a.name)
     assert.deepEqual(open.sort(), PUBLIC)
   })
 
-  it('менять могут admin и manager, другие роли — только где названы', () => {
-    // Наблюдатель (STAFF, ROLES) ничего не меняет: таких действий нет.
-    const EXPECTED: Record<string, string> = {
-      createBooking: 'BOOKERS',
-      updateBooking: 'BOOKERS',
-      deleteBooking: 'BOOKERS',
-      uploadMaterial: 'BOOKERS',
-      createStaff: 'OWNERS',
-      updateStaff: 'OWNERS',
+  it('право у каждого — своё; новое действие без записи здесь не пройдёт', () => {
+    const EXPECTED: Record<string, Right> = {
+      createBooking: 'bookings.write',
+      updateBooking: 'bookings.write',
+      deleteBooking: 'bookings.write',
+      setBookingStatus: 'bookings.status',
+      uploadMaterial: 'materials.upload',
+      reviewMaterial: 'materials.review',
+      saveFact: 'facts.write',
+      deleteFact: 'facts.write',
+      createOrder: 'orders.write',
+      addOrderItem: 'orders.write',
+      removeOrderItem: 'orders.write',
+      cancelOrder: 'orders.write',
+      setPaymentDue: 'orders.write',
+      setServiceDone: 'services.write',
+      addContractPayment: 'payments.write',
+      addBookingPayment: 'payments.write',
+      addOrderPayment: 'payments.write',
+      creditOrder: 'payments.write',
+      creditBooking: 'payments.write',
+      returnToAdvance: 'payments.write',
+      deletePayment: 'payments.write',
+      createReport: 'reports.write',
+      revokeReport: 'reports.write',
+      createAdvertiser: 'clients.create',
+      updateAdvertiser: 'clients.write',
+      linkBrand: 'clients.write',
+      closeLink: 'clients.write',
+      createContract: 'contracts.write',
+      updateContract: 'contracts.write',
+      createAdvertiserUser: 'access.write',
+      updateAdvertiserUser: 'access.write',
+      createFormat: 'catalog.write',
+      updateFormat: 'catalog.write',
+      createPackage: 'catalog.write',
+      updatePackage: 'catalog.write',
+      saveChannelRule: 'channels.write',
+      blockChannel: 'channels.write',
+      unblockChannel: 'channels.write',
+      createStaff: 'staff.write',
+      updateStaff: 'staff.write',
     }
-    for (const { name, first } of actions) {
-      if (PUBLIC.includes(name)) continue
-      const role = first.match(/requireRole\((\w+)\)/)?.[1]
-      assert.equal(role, EXPECTED[name] ?? 'EDITORS', name)
+    const rights = Object.fromEntries(
+      actions
+        .filter((a) => !PUBLIC.includes(a.name))
+        .map((a) => [a.name, a.first.match(/requireRight\('([\w.]+)'\)/)?.[1]]),
+    )
+    assert.deepEqual(rights, EXPECTED)
+  })
+
+  it('владельца проверяют по тому же праву, что и вход', () => {
+    for (const { name, first, code } of actions) {
+      for (const [, right] of code.matchAll(/notYourClient\(\s*'([\w.]+)'/g)) {
+        assert.ok(first.includes(`'${right}'`), `${name}: ${right}`)
+      }
     }
   })
 })

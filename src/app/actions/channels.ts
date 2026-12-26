@@ -10,13 +10,12 @@ import {
   channelRules,
   placementFormats,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { MAX_DAILY, MAX_INTERVAL, ruleNumber } from '@/lib/channels'
 import { lockChannel } from '@/lib/data/channels'
 import { formatPeriod } from '@/lib/dates'
 import { dateField, isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
-import { EDITORS } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 
 function refresh() {
@@ -40,7 +39,7 @@ export async function saveChannelRule(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('channels.write')
   const channel = text(fd, 'channel', 300)
   const dailyLimit = ruleNumber(text(fd, 'dailyLimit', 20), MAX_DAILY)
   const minInterval = ruleNumber(text(fd, 'minInterval', 20), MAX_INTERVAL)
@@ -71,7 +70,7 @@ export async function blockChannel(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('channels.write')
   const channel = text(fd, 'channel', 300)
   const startDate = dateField(fd, 'startDate')
   const endDate = dateField(fd, 'endDate')
@@ -127,7 +126,7 @@ export async function blockChannel(
 
 /** Открыть канал. Повтор после потерянного ответа — тоже успех. */
 export async function unblockChannel(id: string): Promise<FormState> {
-  await requireRole(EDITORS)
+  await requireRight('channels.write')
   if (!isUuid(id)) return { error: 'Блокировка не найдена' }
   await getDb().delete(channelBlocks).where(eq(channelBlocks.id, id))
   refresh()

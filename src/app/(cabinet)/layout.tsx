@@ -5,7 +5,7 @@ import { SessionProvider } from '@/components/session/SessionProvider'
 import { Loader } from '@/components/ui/Loader'
 import { requireUser } from '@/lib/auth'
 import { attentionItems } from '@/lib/data/attention'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 
 /**
  * Кабинет. Сессия читается из запроса, поэтому каркас с пользователем
@@ -20,13 +20,16 @@ export default function CabinetLayout({ children }: LayoutProps<'/'>) {
   )
 }
 
+/** Без этих прав считать в колокольчике нечего. */
+const HAS_BELL = ['bookings.status', 'materials.review', 'facts.write'] as const
+
 async function SignedIn({ children }: { children: React.ReactNode }) {
   const user = await requireUser()
   return (
     <SessionProvider user={user}>
       <AppShell
         bell={
-          isEditor(user.role) && (
+          HAS_BELL.some((right) => can(user, right)) && (
             // Счётчики не держат шапку: она приходит сразу, они — следом.
             <Suspense fallback={<span className="w-10" />}>
               <AttentionBell />

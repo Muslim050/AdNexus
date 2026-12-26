@@ -8,7 +8,6 @@ import { advertiserOptions } from '@/lib/data/advertisers'
 import { contractOptions } from '@/lib/data/contracts'
 import { FACTS_PAGE_SIZE, listFacts } from '@/lib/data/facts'
 import { parseFactsQuery } from '@/lib/factsQuery'
-import { isEditor } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Стыковка публикаций' }
 
@@ -78,7 +77,7 @@ async function Facts({
           ledBrandIds,
         }),
       )}
-      canEdit={isEditor(user.role)}
+      role={user.role}
     />
   )
 }

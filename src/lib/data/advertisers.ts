@@ -3,8 +3,8 @@ import { cache } from 'react'
 import { asc, count, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts, users } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
-import { ROLES, STAFF, isStaffRole, ownsClient, type Role } from '@/lib/roles'
+import { requireRight } from '@/lib/auth'
+import { isStaffRole, ownsClient, type Role } from '@/lib/roles'
 import { ownClient } from './clientScope'
 
 export interface AdvertiserAccount {
@@ -48,7 +48,7 @@ export type AdvertiserRow = typeof advertisers.$inferSelect & {
 
 /** Бренды и агентства для сотрудников. Один запрос на рендер. */
 export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
-  const user = await requireRole(STAFF)
+  const user = await requireRight('clients.read')
   const db = getDb()
   const [rows, accounts, links, managers] = await Promise.all([
     db
@@ -90,7 +90,7 @@ export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
     ...r.advertiser,
     contractsCount: r.contractsCount,
     manager: managers.find((m) => m.id === r.advertiser.managerId) ?? null,
-    own: ownsClient(user, r.advertiser.managerId),
+    own: ownsClient(user, r.advertiser.managerId, 'money.read'),
     links: links.flatMap(({ id, agencyId, brandId, startDate, endDate }) => {
       const other =
         agencyId === r.advertiser.id
@@ -121,7 +121,7 @@ export const listAdvertisers = cache(async (): Promise<AdvertiserRow[]> => {
  * сотруднику — все, `own` — его ли это клиент.
  */
 export const advertiserOptions = cache(async () => {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('bookings.read')
   const rows = await getDb()
     .select({
       id: advertisers.id,
@@ -137,6 +137,6 @@ export const advertiserOptions = cache(async () => {
     .orderBy(asc(advertisers.name))
   return rows.map(({ managerId, ...a }) => ({
     ...a,
-    own: !isStaffRole(user.role) || ownsClient(user, managerId),
+    own: !isStaffRole(user.role) || ownsClient(user, managerId, 'money.read'),
   }))
 })

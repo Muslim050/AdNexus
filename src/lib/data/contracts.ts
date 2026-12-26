@@ -4,14 +4,14 @@ import { asc, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, agencyBrands, contracts } from '@/db/schema'
 import { linkActive } from '@/lib/agencies'
-import { requireRole } from '@/lib/auth'
-import { ROLES, STAFF, isStaffRole } from '@/lib/roles'
+import { requireRight } from '@/lib/auth'
+import { isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { visibleContracts } from './clientScope'
 
 /** Договоры, которые сотрудник видит. Один запрос на рендер. */
 export const listContracts = cache(async () => {
-  const user = await requireRole(STAFF)
+  const user = await requireRight('clients.read')
   return getDb()
     .select({
       contract: contracts,
@@ -34,7 +34,7 @@ export const listContracts = cache(async () => {
  * сегодня, `ledBrandIds` — за всё время, для фильтров по прошлому.
  */
 export async function contractOptions() {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('bookings.read')
   const db = getDb()
   const query = db
     .select({

@@ -52,7 +52,7 @@ import { formatPercent, formatSum } from '@/lib/forms'
 import { moneyOf, sumMoney } from '@/lib/orderPlan'
 import type { OrderCatalog } from '@/lib/orders'
 import { unitCount } from '@/lib/packages'
-import type { Role } from '@/lib/roles'
+import { can, type Role } from '@/lib/roles'
 import { safeAction } from '@/lib/safeAction'
 import { longDay } from '@/lib/week'
 import { AddPosition } from './AddPosition'
@@ -82,6 +82,7 @@ interface Props {
 /** Карточка заказа: итоги, позиции с публикациями и услугами. */
 export function PlanDetails({ plan, reports, role, today, editing }: Props) {
   const { summary: s, items } = plan
+  const canPay = can({ role }, 'payments.write')
   // Открытую бронь берём из свежих данных: после правки карточка обновится.
   const [openedId, setOpenedId] = useState<string | null>(null)
   const slots = items.flatMap((i) => i.slots)
@@ -235,6 +236,7 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
                 item={item}
                 today={today}
                 canManage={!!editing}
+                canPay={canPay}
                 onOpen={setOpenedId}
                 onRemove={() => setRemoving({ item })}
                 // Другая цель стёрла бы введённое и чужую отправку.
@@ -247,7 +249,7 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
 
         <OrderPayments
           plan={plan}
-          canEdit={!!editing}
+          canEdit={canPay}
           paying={paying}
           onPaying={setPaying}
         />
@@ -257,7 +259,7 @@ export function PlanDetails({ plan, reports, role, today, editing }: Props) {
             target={{ orderId: plan.id }}
             agencyName={plan.agencyName}
             reports={reports}
-            canEdit={!!editing}
+            canEdit={can({ role }, 'reports.write')}
           />
         )}
       </div>
@@ -445,6 +447,7 @@ function Position({
   item,
   today,
   canManage,
+  canPay,
   onOpen,
   onRemove,
   payable,
@@ -453,6 +456,7 @@ function Position({
   item: PlanItem
   today: string
   canManage: boolean
+  canPay: boolean
   onOpen: (id: string) => void
   onRemove: () => void
   /** Форма оплаты ещё не открыта. */
@@ -487,7 +491,7 @@ function Position({
             </span>
           )}
         </p>
-        {canManage && itemLeft(item) > 0 && (
+        {canPay && itemLeft(item) > 0 && (
           <Button
             variant="ghost"
             size="sm"

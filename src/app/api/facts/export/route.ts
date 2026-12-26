@@ -6,14 +6,14 @@ import { formatMoment } from '@/lib/dates'
 import { VERDICT } from '@/lib/facts'
 import { parseFactsQuery } from '@/lib/factsQuery'
 import { buildFactsReport } from '@/lib/factsReport'
-import { isStaffRole } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { MONTHS } from '@/lib/week'
 
 /** Отчёт по стыковке в Excel — по тем же фильтрам, что на странице. */
 export async function GET(request: Request) {
   const user = await getCurrentUser()
   if (!user) return new Response('Нужен вход', { status: 401 })
-  if (!isStaffRole(user.role)) {
+  if (!can(user, 'facts.read')) {
     return new Response('Нет доступа', { status: 403 })
   }
 

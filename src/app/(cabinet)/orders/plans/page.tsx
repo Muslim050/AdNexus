@@ -12,7 +12,7 @@ import { managerOptions } from '@/lib/data/bookings'
 import { contractOptions } from '@/lib/data/contracts'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { PLANS_PAGE_SIZE, listPlans } from '@/lib/data/plans'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { ORDERS_TABS } from '../tabs'
 
 export const metadata: Metadata = { title: 'Заказы' }
@@ -39,7 +39,7 @@ export default function Page({ searchParams }: PageProps<'/orders/plans'>) {
 
 async function CreateAction() {
   const user = await requireSection('/orders')
-  if (!isEditor(user.role)) return null
+  if (!can(user, 'orders.write')) return null
   const [catalog, managers, advertisers, contracts] = await Promise.all([
     orderCatalog(),
     managerOptions(),
@@ -79,7 +79,7 @@ async function Plans({
       page={page}
       pageSize={PLANS_PAGE_SIZE}
       query={q}
-      canCreate={isEditor(user.role)}
+      canCreate={can(user, 'orders.write')}
     />
   )
 }

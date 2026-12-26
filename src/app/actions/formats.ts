@@ -5,7 +5,7 @@ import { and, eq, max, ne, sql } from 'drizzle-orm'
 import { del } from '@vercel/blob'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
 import { parseAttachedFiles } from '@/lib/files'
@@ -19,7 +19,6 @@ import {
 } from '@/lib/forms'
 import { isPaletteColor } from '@/lib/palette'
 import { isRepeatedPrice } from '@/lib/pricing'
-import { EDITORS } from '@/lib/roles'
 
 /** Целое от 1; пустое поле — 1. */
 function countField(fd: FormData, key: string, max: number): number | false {
@@ -124,7 +123,7 @@ export async function createFormat(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('catalog.write')
   const read = readFormat(fd)
   if (!read.ok) return { errors: read.errors }
 
@@ -167,7 +166,7 @@ export async function updateFormat(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('catalog.write')
   const id = text(fd, 'id', 36)
   const read = readFormat(fd)
   if (!read.ok) return { errors: read.errors }

@@ -3,13 +3,12 @@ import { cache } from 'react'
 import { asc, eq, isNotNull } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { packageItems, packages, prices } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
-import { STAFF } from '@/lib/roles'
+import { requireRight } from '@/lib/auth'
 import { listFormats } from './formats'
 
 /** Цены одного пакета в порядке внесения — его ждёт `priceOn`. */
 export async function packagePrices(packageId: string) {
-  await requireRole(STAFF)
+  await requireRight('catalog.read')
   return getDb()
     .select({ price: prices.price, validFrom: prices.validFrom })
     .from(prices)
@@ -19,7 +18,7 @@ export async function packagePrices(packageId: string) {
 
 /** Пакеты с составом и ценами — для справочника. Один запрос на рендер. */
 export const listPackages = cache(async () => {
-  await requireRole(STAFF)
+  await requireRight('catalog.read')
   const db = getDb()
   const [rows, items, priced, formats] = await Promise.all([
     db

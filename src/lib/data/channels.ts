@@ -8,10 +8,9 @@ import {
   channelRules,
   placementFormats,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import type { ChannelIssue } from '@/lib/channels'
 import { hasPgCode } from '@/lib/forms'
-import { ROLES, STAFF } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 
 /** Публикация, которую ставят или переносят. Канал — из её формата. */
@@ -184,7 +183,7 @@ export const RULES_CHANGED =
 
 /** Каналы форматов и те, у которых остались правила. */
 export async function listChannels() {
-  await requireRole(STAFF)
+  await requireRight('catalog.read')
   const db = getDb()
   const today = todayTashkent()
   const [formats, rules, blocks, booked] = await Promise.all([
@@ -265,7 +264,7 @@ export type ChannelRow = Awaited<ReturnType<typeof listChannels>>[number]
 
 /** Что закрыто на днях календаря. Клиенту — без причины. */
 export async function blocksBetween(from: string, to: string) {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('bookings.read')
   const rows = await getDb()
     .select({
       id: channelBlocks.id,

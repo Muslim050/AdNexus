@@ -10,7 +10,7 @@ import { managerOptions } from '@/lib/data/bookings'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
 import { workday } from '@/lib/data/today'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Рабочий день' }
 
@@ -30,7 +30,7 @@ export default function Page() {
 
 async function Today() {
   const user = await requireSection('/today')
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'bookings.write')
   const [{ today, rows }, formats, managers, advertisers, contracts] =
     await Promise.all([
       workday(),

@@ -1,5 +1,11 @@
 import type { BookingEventKind } from '@/db/schema'
-import { isStaffRole, ownsClient, type SessionUser } from './roles'
+import {
+  grantOf,
+  isStaffRole,
+  ownsClient,
+  type Right,
+  type SessionUser,
+} from './roles'
 
 /**
  * Причины и поздние брони — внутренняя кухня площадки: рекламодателю отдаём
@@ -41,7 +47,9 @@ export function bookingAccess(
   user: Viewer,
 ): 'full' | 'noMoney' | 'none' {
   if (isStaffRole(user.role)) {
-    return ownsClient(user, row.clientManagerId) ? 'full' : 'noMoney'
+    return ownsClient(user, row.clientManagerId, 'money.read')
+      ? 'full'
+      : 'noMoney'
   }
   if (!user.advertiserId) return 'none'
   const ownContract = row.contractClientId === user.advertiserId
@@ -57,13 +65,24 @@ export const NOT_YOUR_CLIENT =
   'Это не ваш клиент — обратитесь к его ответственному менеджеру или администратору'
 
 /** Чем заменить скрытую сумму. */
-export const hiddenMoney = (role: SessionUser['role'] | undefined) =>
-  role === 'advertiser' ? 'Через агентство' : 'Чужой договор'
+export function hiddenMoney(role: SessionUser['role'] | undefined) {
+  if (role === 'advertiser') return 'Через агентство'
+  return role && grantOf(role, 'money.read')
+    ? 'Чужой договор'
+    : 'Договор и суммы скрыты'
+}
 
-/** Почему человек не вправе менять публикацию; null — вправе. */
-export function changeDenied(row: Owned, user: Viewer): string | null {
+/**
+ * Почему человек не вправе сделать это с публикацией; null — вправе. Сотруднику
+ * решает `right`, а не видимость сумм: редактор грузит материал и без них.
+ */
+export function changeDenied(
+  row: Owned,
+  user: Viewer,
+  right: Right,
+): string | null {
   if (isStaffRole(user.role)) {
-    return bookingAccess(row, user) === 'full' ? null : NOT_YOUR_CLIENT
+    return ownsClient(user, row.clientManagerId, right) ? null : NOT_YOUR_CLIENT
   }
   if (user.isAgency) return AGENCY_READS
   const access = bookingAccess(row, user)

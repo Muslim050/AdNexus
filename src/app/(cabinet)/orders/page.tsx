@@ -18,7 +18,7 @@ import {
   type OrdersFilter,
 } from '@/lib/data/orders'
 import { todayTashkent } from '@/lib/week'
-import { isBooker, isEditor } from '@/lib/roles'
+import { can, isBooker } from '@/lib/roles'
 import { ORDERS_TABS } from './tabs'
 
 export const metadata: Metadata = { title: 'Заказы и медиапланы' }
@@ -66,7 +66,7 @@ async function Orders({
   const formatId = /^[0-9a-f-]{36}$/.test(one('format')) ? one('format') : ''
   const page = Math.max(1, Number(one('page')) || 1)
 
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'orders.write')
   const canBook = isBooker(user)
   const [list, formats, managers, advertisers, contracts, catalog] =
     await Promise.all([

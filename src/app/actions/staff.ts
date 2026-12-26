@@ -4,10 +4,10 @@ import { revalidatePath } from 'next/cache'
 import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { users } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { hashPassword } from '@/lib/password'
-import { OWNERS, ROLE_INFO, STAFF, isStaffRole } from '@/lib/roles'
+import { ROLE_INFO, STAFF, isStaffRole } from '@/lib/roles'
 import { LOGIN_TAKEN, readUser } from '@/lib/userForm'
 
 /** Новый сотрудник. Роль — только из сотрудников, рекламодателя так не завести. */
@@ -15,7 +15,7 @@ export async function createStaff(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(OWNERS)
+  await requireRight('staff.write')
   const role = text(fd, 'role', 20)
   const read = readUser(fd, true)
   const errors = {
@@ -48,7 +48,7 @@ export async function updateStaff(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const me = await requireRole(OWNERS)
+  const me = await requireRight('staff.write')
   const id = text(fd, 'id', 36)
   const self = id === me.id
   if (self) {

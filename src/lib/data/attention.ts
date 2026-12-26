@@ -2,14 +2,15 @@ import 'server-only'
 import { and, between, count, eq, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingFacts, bookingMaterials, bookings } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
-import { EDITORS } from '@/lib/roles'
+import { requireUser } from '@/lib/auth'
+import { can, type Right } from '@/lib/roles'
 import { AHEAD_DAYS } from '@/lib/today'
 import { addDays, todayTashkent } from '@/lib/week'
 import { pricedBookings } from './clientScope'
 import { planned } from './facts'
 
 export interface AttentionItem {
+  right: Right
   label: string
   count: number
   href: string
@@ -20,15 +21,16 @@ export interface AttentionItem {
  * вышедшие без факта. Это колокольчик в шапке — счётчики без выборки строк.
  */
 export async function attentionItems(): Promise<AttentionItem[]> {
-  // Чужие публикации менеджер не меняет — и ждать его они не могут.
-  const his = pricedBookings(await requireRole(EDITORS))
+  const user = await requireUser()
+  // Только то, что человек вправе сделать: чужое менеджера ждать не может.
+  const his = (right: Right) => pricedBookings(user, right)
   const db = getDb()
   const today = todayTashkent()
   const [[sent], [materials], [noFact]] = await Promise.all([
     db
       .select({ n: count() })
       .from(bookings)
-      .where(and(eq(bookings.status, 'sent'), his)),
+      .where(and(eq(bookings.status, 'sent'), his('bookings.status'))),
     // Тот же срок, что на «Рабочем дне»: счётчик ведёт туда.
     db
       .select({ n: count() })
@@ -37,7 +39,7 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
       .where(
         and(
-          his,
+          his('materials.review'),
           between(bookings.date, today, addDays(today, AHEAD_DAYS)),
           sql`${planned} > now()`,
           isNull(bookingFacts.bookingId),
@@ -50,24 +52,32 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       .from(bookings)
       .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
       .where(
-        and(his, sql`${planned} <= now()`, isNull(bookingFacts.bookingId)),
+        and(
+          his('facts.write'),
+          sql`${planned} <= now()`,
+          isNull(bookingFacts.bookingId),
+        ),
       ),
   ])
-  return [
+  const items: AttentionItem[] = [
     {
+      right: 'bookings.status',
       label: 'Новые заявки — статус «Отправлен»',
       count: sent?.n ?? 0,
       href: '/orders?status=sent&month=all',
     },
     {
+      right: 'materials.review',
       label: 'Материалы ждут согласования — сегодня и 3 дня вперёд',
       count: materials?.n ?? 0,
       href: '/today',
     },
     {
+      right: 'facts.write',
       label: 'Вышли, а факт не внесён',
       count: noFact?.n ?? 0,
       href: '/facts?month=all&verdict=waiting',
     },
   ]
+  return items.filter((item) => can(user, item.right))
 }

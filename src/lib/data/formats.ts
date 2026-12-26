@@ -3,8 +3,8 @@ import { cache } from 'react'
 import { asc, count, eq, isNotNull } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
-import { ROLES, STAFF } from '@/lib/roles'
+import { requireRight } from '@/lib/auth'
+import { can } from '@/lib/roles'
 
 export type PlacementFormat = typeof placementFormats.$inferSelect
 
@@ -22,7 +22,7 @@ export const lockFormat = (id: string, strength: 'share' | 'update') =>
 
 /** Цены одного формата в порядке внесения — его ждёт `priceOn`. */
 export async function formatPrices(formatId: string) {
-  await requireRole(ROLES)
+  await requireRight('money.read')
   return getDb()
     .select({ price: prices.price, validFrom: prices.validFrom })
     .from(prices)
@@ -30,9 +30,14 @@ export async function formatPrices(formatId: string) {
     .orderBy(asc(prices.validFrom), asc(prices.seq))
 }
 
+type FormatPrice = Pick<
+  typeof prices.$inferSelect,
+  'price' | 'validFrom' | 'createdBy'
+>
+
 /** Весь прайс форматов сразу, по форматам. */
 const priceList = cache(async () => {
-  await requireRole(ROLES)
+  await requireRight('money.read')
   const rows = await getDb()
     .select({
       formatId: prices.formatId,
@@ -44,7 +49,7 @@ const priceList = cache(async () => {
     // Цены пакетов — в data/packages: их видят только сотрудники.
     .where(isNotNull(prices.formatId))
     .orderBy(asc(prices.validFrom), asc(prices.seq))
-  const byFormat = new Map<string, Omit<(typeof rows)[number], 'formatId'>[]>()
+  const byFormat = new Map<string, FormatPrice[]>()
   for (const { formatId, ...row } of rows) {
     if (!formatId) continue
     byFormat.set(formatId, [...(byFormat.get(formatId) ?? []), row])
@@ -54,7 +59,7 @@ const priceList = cache(async () => {
 
 /** Форматы со счётчиком броней — для справочника. Один запрос на рендер. */
 export const listFormats = cache(async () => {
-  await requireRole(STAFF)
+  await requireRight('catalog.read')
   const [rows, priced] = await Promise.all([
     getDb()
       .select({ format: placementFormats, bookings: count(bookings.id) })
@@ -75,7 +80,9 @@ export type FormatRow = Awaited<ReturnType<typeof listFormats>>[number]
 
 /** Форматы для календаря и формы брони. Услуг здесь нет: у них нет слота. */
 export async function formatOptions() {
-  await requireRole(ROLES)
+  const user = await requireRight('bookings.read')
+  // Редактору цены не нужны и не отдаются.
+  const pricing = can(user, 'money.read')
   const [rows, priced] = await Promise.all([
     getDb()
       .select({
@@ -94,11 +101,12 @@ export async function formatOptions() {
       .from(placementFormats)
       .where(eq(placementFormats.kind, 'slot'))
       .orderBy(asc(placementFormats.position), asc(placementFormats.name)),
-    priceList(),
+    pricing ? priceList() : new Map<string, FormatPrice[]>(),
   ])
   // Кто внёс цену — внутреннее, рекламодателю не отдаём.
   return rows.map((f) => ({
     ...f,
+    pricePerImpression: pricing ? f.pricePerImpression : '0',
     prices: (priced.get(f.id) ?? []).map(({ price, validFrom }) => ({
       price,
       validFrom,

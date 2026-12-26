@@ -12,7 +12,7 @@ import {
   paymentAllocations,
   payments,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking } from '@/lib/data/materials'
 import { ownContract } from '@/lib/data/clientScope'
@@ -34,7 +34,7 @@ import {
 } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
 import { sumMoney } from '@/lib/orderPlan'
-import { EDITORS, type SessionUser } from '@/lib/roles'
+import type { SessionUser } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -162,9 +162,14 @@ export async function addContractPayment(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('payments.write')
   const contractId = text(fd, 'contractId', 36)
-  const foreign = await notYourClient('contract', contractId, user)
+  const foreign = await notYourClient(
+    'payments.write',
+    'contract',
+    contractId,
+    user,
+  )
   if (foreign) return foreign
   return record(user, fd, async (values) => {
     const { rowCount } = isUuid(contractId)
@@ -200,9 +205,14 @@ export async function addBookingPayment(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('payments.write')
   const bookingId = text(fd, 'bookingId', 36)
-  const foreign = await notYourClient('booking', bookingId, user)
+  const foreign = await notYourClient(
+    'payments.write',
+    'booking',
+    bookingId,
+    user,
+  )
   if (foreign) return foreign
   return record(user, fd, async (values) => {
     const { contractId, error } = await bookingContract(bookingId)
@@ -276,10 +286,10 @@ export async function addOrderPayment(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('payments.write')
   const orderId = text(fd, 'orderId', 36)
   const itemId = text(fd, 'itemId', 36)
-  const foreign = await notYourClient('order', orderId, user)
+  const foreign = await notYourClient('payments.write', 'order', orderId, user)
   if (foreign) return foreign
   return record(user, fd, async (values) => {
     const contractId = await orderContract(orderId)
@@ -328,8 +338,8 @@ const credited = (rows: { amount: string }[]): FormState => {
  * повторное нажатие лишнего не спишет.
  */
 export async function creditOrder(orderId: string): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const foreign = await notYourClient('order', orderId, user)
+  const user = await requireRight('payments.write')
+  const foreign = await notYourClient('payments.write', 'order', orderId, user)
   if (foreign) return foreign
   const contractId = await orderContract(orderId)
   if (!contractId) return { error: ORDER_GONE }
@@ -346,8 +356,13 @@ export async function creditOrder(orderId: string): Promise<FormState> {
 
 /** То же — в одну публикацию. */
 export async function creditBooking(bookingId: string): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const foreign = await notYourClient('booking', bookingId, user)
+  const user = await requireRight('payments.write')
+  const foreign = await notYourClient(
+    'payments.write',
+    'booking',
+    bookingId,
+    user,
+  )
   if (foreign) return foreign
   const { contractId, error } = await bookingContract(bookingId)
   if (!contractId) return { error }
@@ -365,9 +380,9 @@ export async function creditBooking(bookingId: string): Promise<FormState> {
 
 /** Вернуть зачёт в аванс: деньги остаются на договоре. */
 export async function returnToAdvance(id: string): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('payments.write')
   if (!isUuid(id)) return { error: 'Зачёт уже возвращён' }
-  const foreign = await notYourClient('allocation', id, user)
+  const foreign = await notYourClient('payments.write', 'allocation', id, user)
   if (foreign) return foreign
   const db = getDb()
   const [, removed] = await db.batch([
@@ -397,9 +412,9 @@ export async function deletePayment(
   id: string,
   seen: string[] = [],
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('payments.write')
   if (!isUuid(id)) return { error: PAYMENT_GONE }
-  const foreign = await notYourClient('payment', id, user)
+  const foreign = await notYourClient('payments.write', 'payment', id, user)
   if (foreign) return foreign
   const db = getDb()
   const [, removed, left] = await db.batch([

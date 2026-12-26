@@ -12,7 +12,7 @@ import {
   contracts,
   orders,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import {
   MAX_REPORT_ROWS,
   REPORT_DAYS,
@@ -29,7 +29,6 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
-import { EDITORS } from '@/lib/roles'
 import { isIsoDate } from '@/lib/week'
 
 const TARGET_GONE = 'Договор или заказ не найден — обновите страницу'
@@ -104,7 +103,7 @@ export async function createReport(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('reports.write')
   const requestKey = text(fd, 'requestKey', 36)
   if (!isUuid(requestKey)) {
     return { error: 'Форма устарела — закройте её и откройте заново' }
@@ -128,8 +127,8 @@ export async function createReport(
 
   if (!isUuid(orderId || contractId)) return { error: TARGET_GONE }
   const foreign = await (orderId
-    ? notYourClient('order', orderId, user)
-    : notYourClient('contract', contractId, user))
+    ? notYourClient('reports.write', 'order', orderId, user)
+    : notYourClient('reports.write', 'contract', contractId, user))
   if (foreign) return foreign
   const asked: Asked = {
     requestKey,
@@ -246,8 +245,8 @@ export async function createReport(
 
 /** Закрыть ссылку насовсем: вернуть нельзя, можно создать новую версию. */
 export async function revokeReport(id: string): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const foreign = await notYourClient('report', id, user)
+  const user = await requireRight('reports.write')
+  const foreign = await notYourClient('reports.write', 'report', id, user)
   if (foreign) return foreign
   const revoked = isUuid(id)
     ? await getDb()

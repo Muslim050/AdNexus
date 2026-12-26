@@ -22,7 +22,13 @@ import { cn } from '@/lib/cn'
 import { formatPeriod } from '@/lib/dates'
 import { formatPercent, formatSum } from '@/lib/forms'
 import { textOn } from '@/lib/palette'
-import { isBooker, isEditor, type Role } from '@/lib/roles'
+import {
+  isBooker,
+  isStaffRole,
+  reaches,
+  type Right,
+  type Role,
+} from '@/lib/roles'
 import { safeAction } from '@/lib/safeAction'
 import { useNow } from '@/lib/useNow'
 import { hiddenMoney } from '@/lib/visibility'
@@ -70,18 +76,23 @@ export function SlotDetails({
     slot && statusOverride?.id === slot.id
       ? statusOverride.status
       : slot?.status
-  // Чужого клиента менеджер только смотрит — и без сумм.
-  const canManage = isEditor(role) && !slot?.moneyHidden
+  // Чужого клиента менеджер только смотрит — и без сумм; у редактора материал
+  // и факт доступны и без них.
+  const may = (right: Right) =>
+    isStaffRole(role) && reaches(role, right, !!slot && !slot.moneyHidden)
+  const canManage = may('bookings.write')
+  const canStatus = may('bookings.status')
+  const canFact = may('facts.write')
   const user = useSessionUser()
   // Стыковка — когда время по плану прошло или факт уже внесён.
   const now = useNow()
   const started =
     !!slot && !!now && `${slot.date} ${slot.time}` <= `${now.date} ${now.time}`
-  const hasFact = !!slot && (!!slot.fact || (canManage && started))
+  const hasFact = !!slot && (!!slot.fact || (canFact && started))
   // Рекламодатель присылает материал и в принятую бронь, но до выхода.
   // Агентство только смотрит, а бренд — ещё и публикации через агентство.
   const booker = !!user && isBooker(user) && !!slot && !slot.moneyHidden
-  const canUpload = canManage || (booker && !started)
+  const canUpload = may('materials.upload') || (booker && !started)
   const canChange = !!slot && (canManage || (booker && status === 'sent'))
 
   const close = () => {
@@ -248,7 +259,7 @@ export function SlotDetails({
           </div>
 
           <Block title="Статус" plain>
-            {canManage ? (
+            {canStatus ? (
               <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
                 <StatusSteps status={status} />
                 <SelectField
@@ -267,7 +278,7 @@ export function SlotDetails({
                 />
               </div>
             ) : null}
-            {canManage && (
+            {canStatus && (
               <p
                 role="status"
                 className="flex min-h-5 flex-wrap items-center gap-x-2 text-[13px] text-ink-soft"
@@ -288,7 +299,7 @@ export function SlotDetails({
                 )}
               </p>
             )}
-            {!canManage && (
+            {!canStatus && (
               <>
                 <StatusSteps status={status} />
                 {canChange && slot.payments.length === 0 && (
@@ -305,20 +316,20 @@ export function SlotDetails({
             <MaterialBlock
               key={slot.id}
               slot={slot}
-              canReview={canManage}
+              canReview={may('materials.review')}
               canUpload={canUpload}
             />
           </Block>
 
           {!slot.moneyHidden && (
             <Block title="Оплата" plain>
-              <PaymentsBlock slot={slot} canEdit={canManage} />
+              <PaymentsBlock slot={slot} canEdit={may('payments.write')} />
             </Block>
           )}
 
           {hasFact && (
             <Block title="Стыковка" plain>
-              <FactBlock key={slot.id} slot={slot} canEdit={canManage} />
+              <FactBlock key={slot.id} slot={slot} canEdit={canFact} />
             </Block>
           )}
 

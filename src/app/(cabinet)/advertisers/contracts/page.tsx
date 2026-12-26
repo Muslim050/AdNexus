@@ -12,7 +12,7 @@ import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import { listContracts } from '@/lib/data/contracts'
 import { ADVERTISER_TABS } from '../tabs'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Договоры' }
 
@@ -41,7 +41,7 @@ export default function Page() {
 
 async function load() {
   const user = await requireSection('/advertisers')
-  const canCreate = isEditor(user.role)
+  const canCreate = can(user, 'contracts.write')
   const [rows, all] = await Promise.all([
     listContracts(),
     canCreate ? advertiserOptions() : Promise.resolve([]),

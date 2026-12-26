@@ -14,7 +14,7 @@ export function proxy(request: NextRequest) {
 
   // Серверное действие ждёт ответ действия: вместо него редирект отсюда
   // выглядел бы в форме сбоем сервера. Доступ каждое действие проверяет само
-  // (requireRole) и само отправляет на вход. На /api действий нет.
+  // (requireRight) и само отправляет на вход. На /api действий нет.
   if (
     request.method === 'POST' &&
     request.headers.has('next-action') &&

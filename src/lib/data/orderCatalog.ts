@@ -1,7 +1,6 @@
 import 'server-only'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import type { OrderCatalog, OrderFormat } from '@/lib/orders'
-import { EDITORS } from '@/lib/roles'
 import { listFormats, type FormatRow } from './formats'
 import { listPackages } from './packages'
 
@@ -28,7 +27,7 @@ const slim = (f: FormatRow): OrderFormat => ({
  * считает сумму, а действие — пересчитывает её заново.
  */
 export async function orderCatalog(): Promise<OrderCatalog> {
-  await requireRole(EDITORS)
+  await requireRight('orders.write')
   const [formats, packages] = await Promise.all([listFormats(), listPackages()])
   return {
     formats: formats.map(slim),

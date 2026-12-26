@@ -9,7 +9,7 @@ import {
   bookings,
   placementFormats,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
 import { isInReport } from '@/lib/data/clientReports'
@@ -25,7 +25,6 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
-import { EDITORS } from '@/lib/roles'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -78,9 +77,9 @@ export async function saveFact(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('facts.write')
   const bookingId = text(fd, 'bookingId', 36)
-  const foreign = await notYourClient('booking', bookingId, user)
+  const foreign = await notYourClient('facts.write', 'booking', bookingId, user)
   if (foreign) return foreign
   const outcome = text(fd, 'outcome', 20)
   const date = dateField(fd, 'date')
@@ -188,8 +187,8 @@ export async function saveFact(
 
 /** Убрать ошибочный факт: публикация снова ждёт стыковки. */
 export async function deleteFact(bookingId: string): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const foreign = await notYourClient('booking', bookingId, user)
+  const user = await requireRight('facts.write')
+  const foreign = await notYourClient('facts.write', 'booking', bookingId, user)
   if (foreign) return foreign
   const removed = await getDb()
     .delete(bookingFacts)

@@ -63,9 +63,15 @@ describe('bookingAccess', () => {
 
   it('менеджер меняет только публикации своих клиентов', () => {
     const mine = { ...via, clientManagerId: 'me' }
-    assert.equal(changeDenied(mine, employee('manager')), null)
-    assert.equal(changeDenied(via, employee('manager')), NOT_YOUR_CLIENT)
-    assert.equal(changeDenied(via, employee('admin')), null)
+    assert.equal(
+      changeDenied(mine, employee('manager'), 'bookings.write'),
+      null,
+    )
+    assert.equal(
+      changeDenied(via, employee('manager'), 'bookings.write'),
+      NOT_YOUR_CLIENT,
+    )
+    assert.equal(changeDenied(via, employee('admin'), 'bookings.write'), null)
   })
 
   it('бренд: свой договор — всё, договор агентства — без денег', () => {

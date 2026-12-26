@@ -10,7 +10,7 @@ import {
 import { getCurrentUser } from '@/lib/auth'
 import { visibleBookings, visibleContracts } from '@/lib/data/clientScope'
 import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
-import { isStaffRole, type SessionUser } from '@/lib/roles'
+import { can, isStaffRole, type SessionUser } from '@/lib/roles'
 
 /**
  * Отдаёт файл из приватного Blob вошедшему пользователю. Сотрудникам — любой,
@@ -93,6 +93,7 @@ export async function GET(request: Request) {
 
 /** Файл договора, который сотруднику не виден. */
 async function foreignContract(user: SessionUser, path: string) {
+  if (!can(user, 'money.read')) return true
   const visible = visibleContracts(user)
   if (!visible) return false
   const [found] = await getDb()

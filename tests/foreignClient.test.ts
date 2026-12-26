@@ -53,6 +53,7 @@ import {
   changesNothing,
   day,
   file,
+  forbidden,
   format,
   formData,
   itemForm,
@@ -281,6 +282,36 @@ const newBooking = (w: World) =>
     status: 'received',
   })
 
+/** Из-за факта и состояния данных отвечают иначе, но не из-за прав. */
+const BUSY: Record<string, RegExp> = {
+  'снять бронь': /факт публикации/,
+  'внести факт': /ещё не пришло/,
+  'повтор позиции': /уже добавлена/,
+}
+
+const PAYMENTS = [
+  'поступление по договору',
+  'поступление по брони',
+  'поступление по заказу',
+  'зачесть аванс в заказ',
+  'зачесть аванс в бронь',
+  'вернуть в аванс',
+  'удалить поступление',
+]
+const BY_ROLE: Record<string, string[]> = {
+  director: Object.keys({ ...ACTIONS, ...FIELDS }).filter(
+    (name) => !PAYMENTS.includes(name),
+  ),
+  finance: PAYMENTS,
+  editor: [
+    'внести факт',
+    'удалить факт',
+    'загрузить материал',
+    'согласовать материал',
+  ],
+  viewer: [],
+}
+
 describe('чужой клиент', () => {
   it('менеджеру отказ в каждом действии, и ничего не меняется', async () => {
     const w = await shared()
@@ -315,12 +346,6 @@ describe('чужой клиент', () => {
   })
 
   it('ответственному за договор и admin те же действия доступны', async () => {
-    // Из-за факта и состояния данных отвечают иначе, но не из-за прав.
-    const busy: Record<string, RegExp> = {
-      'снять бронь': /факт публикации/,
-      'внести факт': /ещё не пришло/,
-      'повтор позиции': /уже добавлена/,
-    }
     const check = async (
       who: 'admin' | 'agencyLead',
       act: (w: World) => Promise<FormState>,
@@ -332,7 +357,7 @@ describe('чужой клиент', () => {
         act(w),
       )
       const said = `${who}, ${name}: ${JSON.stringify(state)}`
-      if (busy[name]) assert.match(said, busy[name])
+      if (BUSY[name]) assert.match(said, BUSY[name])
       else assert.equal(state.ok, true, said)
     }
     for (const [name, act] of Object.entries({ ...ACTIONS, ...FIELDS })) {
@@ -340,6 +365,26 @@ describe('чужой клиент', () => {
       await check('agencyLead', act, name)
     }
   })
+
+  for (const [role, allowed] of Object.entries(BY_ROLE)) {
+    it(`${role}: доступны только его действия, у любого клиента`, async () => {
+      const user = await person(role as Person['role'])
+      const w = await shared()
+      const all = Object.entries({ ...ACTIONS, ...FIELDS })
+      // Сначала запреты: разрешённые действия удаляют файлы, а это тоже след.
+      for (const [name, act] of all) {
+        if (!allowed.includes(name)) await forbidden(user, () => act(w))
+      }
+      for (const [name, act] of all) {
+        if (!allowed.includes(name)) continue
+        const fresh = await shared()
+        const state = await as(user, () => act(fresh))
+        const said = `${name}: ${JSON.stringify(state)}`
+        if (BUSY[name]) assert.match(said, BUSY[name])
+        else assert.equal(state.ok, true, said)
+      }
+    })
+  }
 
   it('свою бронь не перевести на чужой договор', async () => {
     const w = await shared()

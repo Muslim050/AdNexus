@@ -24,10 +24,10 @@ import {
   payments as paymentsTable,
   users,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { orderSummary } from '@/lib/orderPlan'
 import { isUuid } from '@/lib/packages'
-import { ROLES, isStaffRole } from '@/lib/roles'
+import { isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
 import { visibleOrders } from './clientScope'
@@ -115,7 +115,7 @@ export async function listPlans({
   q?: string
   page: number
 }) {
-  const scope = visibleOrders(await requireRole(ROLES))
+  const scope = visibleOrders(await requireRight('money.read'))
   const db = getDb()
   const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`
   const where = and(
@@ -215,7 +215,7 @@ export type PlanRow = Awaited<ReturnType<typeof listPlans>>['rows'][number]
  * чужой: разницы не показываем.
  */
 export async function orderPlan(id: string) {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('money.read')
   const internal = isStaffRole(user.role)
   if (!isUuid(id)) return null
   const [order] = await ordersQuery(and(eq(orders.id, id), visibleOrders(user)))

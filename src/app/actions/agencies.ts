@@ -5,12 +5,11 @@ import { and, eq, inArray, isNull, lte } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { AGENCY_LINK_INDEX, advertisers, agencyBrands } from '@/db/schema'
 import { linksOverlap } from '@/lib/agencies'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { notYourClient } from '@/lib/data/ownership'
 import { formatDay } from '@/lib/dates'
 import { dateField, isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { isUuid } from '@/lib/packages'
-import { EDITORS } from '@/lib/roles'
 
 function refresh() {
   revalidatePath('/advertisers')
@@ -32,7 +31,7 @@ export async function linkBrand(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('clients.write')
   const agencyId = text(fd, 'agencyId', 36)
   const brandId = text(fd, 'brandId', 36)
   const startDate = dateField(fd, 'startDate')
@@ -50,7 +49,7 @@ export async function linkBrand(
   }
   if (!isUuid(agencyId)) return { error: 'Агентство не найдено' }
   // Размещать бренд по договору агентства будет его ответственный.
-  const foreign = await notYourClient('client', agencyId, user)
+  const foreign = await notYourClient('clients.write', 'client', agencyId, user)
   if (foreign) return foreign
 
   const db = getDb()
@@ -101,12 +100,12 @@ export async function closeLink(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('clients.write')
   const id = text(fd, 'id', 36)
   const endDate = dateField(fd, 'endDate')
   if (!endDate) return { errors: { endDate: 'Укажите последний день' } }
   if (!isUuid(id)) return { error: 'Связь не найдена' }
-  const foreign = await notYourClient('link', id, user)
+  const foreign = await notYourClient('clients.write', 'link', id, user)
   if (foreign) return foreign
 
   const db = getDb()

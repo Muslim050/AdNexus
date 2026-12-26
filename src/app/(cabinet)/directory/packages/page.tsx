@@ -16,7 +16,7 @@ import { formatDay } from '@/lib/dates'
 import { solidSum } from '@/lib/forms'
 import { unitCount } from '@/lib/packages'
 import { packageValue, priceOutlook } from '@/lib/pricing'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { DIRECTORY_TABS } from '../tabs'
 
@@ -54,7 +54,7 @@ async function load() {
       isActive,
     })),
   }
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'catalog.write')
   return {
     packages,
     shared,

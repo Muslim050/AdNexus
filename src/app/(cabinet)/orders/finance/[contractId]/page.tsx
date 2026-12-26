@@ -9,7 +9,7 @@ import { requireSection } from '@/lib/auth'
 import { reportsOf } from '@/lib/data/clientReports'
 import { contractFinance } from '@/lib/data/finance'
 import { isUuid } from '@/lib/packages'
-import { isStaffRole } from '@/lib/roles'
+import { can } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Финансы договора' }
 
@@ -30,7 +30,7 @@ async function Contract({
   const { contractId } = await params
   const [finance, reports] = await Promise.all([
     contractFinance(contractId),
-    isStaffRole(user.role) && isUuid(contractId)
+    can(user, 'reports.read') && isUuid(contractId)
       ? reportsOf({ contractId })
       : null,
   ])

@@ -115,7 +115,7 @@ export function AdvertiserDetails({
             <p className="text-sm text-ink-muted">
               {a.own
                 ? 'Договоров пока нет'
-                : 'Не ваш клиент: договоры видят его ответственный менеджер и администратор'}
+                : 'Не ваш клиент: договоры видит его ответственный менеджер'}
             </p>
           ) : (
             <ul className="divide-y divide-line">

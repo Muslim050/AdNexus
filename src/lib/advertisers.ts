@@ -1,5 +1,5 @@
 import type { BadgeTone } from '@/components/ui/Badge'
-import { isEditor, type Role } from './roles'
+import { isLead, type Role } from './roles'
 
 /**
  * Вид клиента: бренд рекламируется, агентство заключает договор и ведёт чужие
@@ -32,7 +32,7 @@ export const managerText = (client: {
 }) =>
   !client.manager
     ? 'Не назначен'
-    : client.manager.isActive && isEditor(client.manager.role)
+    : client.manager.isActive && isLead(client.manager.role)
       ? client.manager.name
       : `${client.manager.name} — больше не ведёт клиентов`
 

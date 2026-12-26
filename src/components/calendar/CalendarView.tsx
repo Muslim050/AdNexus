@@ -18,7 +18,7 @@ import { cn } from '@/lib/cn'
 import type { CalendarBlock } from '@/lib/data/channels'
 import { formatPeriod } from '@/lib/dates'
 import { isSingleSlot } from '@/lib/formats'
-import { isBooker, type Role } from '@/lib/roles'
+import { can, isBooker, type Role } from '@/lib/roles'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { useStoredFlag } from '@/lib/useStoredFlag'
@@ -385,7 +385,7 @@ export function CalendarView({
           />
         )}
 
-        {formats.length === 0 && (
+        {formats.length === 0 && can(user, 'catalog.read') && (
           <p className="border-t border-line bg-hatch px-4 py-3 text-sm text-ink-muted">
             Форматов публикаций пока нет — добавьте их в разделе{' '}
             <Link

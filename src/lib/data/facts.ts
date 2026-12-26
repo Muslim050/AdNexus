@@ -1,9 +1,8 @@
 import 'server-only'
 import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import { bookings, contracts } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { VERDICTS, checkFact, type Verdict } from '@/lib/facts'
-import { STAFF } from '@/lib/roles'
 import { forViewer } from '@/lib/visibility'
 import { bookingsQuery, withDetails } from './bookings'
 import { pricedBookings } from './clientScope'
@@ -35,7 +34,7 @@ async function loadFacts({
   advertiserId,
   contractId,
 }: Omit<FactsQuery, 'page'>) {
-  const user = await requireRole(STAFF)
+  const user = await requireRight('facts.read')
   // Чужой договор не виден — и фильтром его не подобрать.
   const priced = pricedBookings(user)
   const scope: SQL[] = [sql`${planned} <= now()`]
@@ -107,7 +106,7 @@ export async function listFacts({ page, ...query }: FactsQuery) {
 
 /** Всё под фильтры и итоги по ним — для отчёта; по порядку выхода. */
 export async function factsForReport(query: Omit<FactsQuery, 'page'>) {
-  const user = await requireRole(STAFF)
+  const user = await requireRight('facts.read')
   const { found } = await loadFacts(query)
   return {
     rows: found.toReversed().map((row) => forViewer(row, user)),

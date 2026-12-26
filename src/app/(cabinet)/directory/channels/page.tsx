@@ -12,7 +12,7 @@ import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
 import { requireSection } from '@/lib/auth'
 import { listChannels } from '@/lib/data/channels'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { DIRECTORY_TABS } from '../tabs'
 
@@ -36,7 +36,7 @@ export default function Page() {
 async function Channels() {
   const user = await requireSection('/directory')
   const channels = await listChannels()
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'channels.write')
   const today = todayTashkent()
   if (channels.length === 0) {
     return (

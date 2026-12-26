@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { and, eq, inArray, max, ne, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { packageItems, packages, placementFormats, prices } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { packagePrices } from '@/lib/data/packages'
 import { formatDay } from '@/lib/dates'
 import {
@@ -15,7 +15,6 @@ import {
 } from '@/lib/forms'
 import { isUuid, readPackageItems, type PackageItem } from '@/lib/packages'
 import { isRepeatedPrice } from '@/lib/pricing'
-import { EDITORS } from '@/lib/roles'
 
 /** Поля пакета из формы — общие для создания и правки. */
 function readPackage(fd: FormData) {
@@ -100,7 +99,7 @@ export async function createPackage(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('catalog.write')
   const read = readPackage(fd)
   if (!read.ok) return { errors: read.errors }
 
@@ -144,7 +143,7 @@ export async function updatePackage(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('catalog.write')
   const id = text(fd, 'id', 36)
   if (!isUuid(id)) return { error: 'Пакет не найден' }
   if (Number.isNaN(Date.parse(text(fd, 'version', 30)))) return CHANGED

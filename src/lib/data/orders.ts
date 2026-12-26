@@ -13,13 +13,12 @@ import {
 } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, bookings, contracts, placementFormats } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { BOOKING_STATUSES, type BookingStatus } from '@/lib/bookings'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
 import { pricedBookings, visibleBookings } from './clientScope'
 import { paidSql } from './payments'
-import { ROLES } from '@/lib/roles'
 
 /** Фильтр списка: статус, «Предстоящие» (с сегодняшнего дня) или «Все». */
 export type OrdersFilter = BookingStatus | 'upcoming' | 'all'
@@ -41,7 +40,7 @@ export const ORDERS_PAGE_SIZE = 20
  * только те, что человеку видны: менеджеру — его клиентов.
  */
 export async function listOrders(query: OrdersQuery) {
-  const user = await requireRole(ROLES)
+  const user = await requireRight('money.read')
   const today = todayTashkent()
 
   const priced = pricedBookings(user)

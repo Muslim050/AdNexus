@@ -30,7 +30,7 @@ import {
   startOfWeek,
   todayTashkent,
 } from '@/lib/week'
-import { isBooker, isEditor } from '@/lib/roles'
+import { can, isBooker } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Календарь публикаций' }
 
@@ -77,7 +77,7 @@ async function Calendar({
   const today = todayTashkent()
   const anchor = isIsoDate(d) ? d : today
   const weekStart = startOfWeek(anchor)
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'bookings.status')
   const canBook = isBooker(user)
   const [from, to] = {
     day: () => [anchor, anchor],

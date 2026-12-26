@@ -12,7 +12,7 @@ import { requireSection } from '@/lib/auth'
 import { listAdvertisers } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
 import { listContracts } from '@/lib/data/contracts'
-import { isEditor, isOwner } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { ADVERTISER_TABS } from './tabs'
 
@@ -58,13 +58,14 @@ async function load(kind: AdvertiserKind) {
   const user = await requireSection('/advertisers')
   const [all, managers] = await Promise.all([
     listAdvertisers(),
-    isOwner(user.role) ? managerOptions() : null,
+    can(user, 'clients.assign') ? managerOptions() : null,
   ])
   return {
     all,
     managers,
     rows: all.filter((a) => a.kind === kind),
-    canCreate: isEditor(user.role),
+    canCreate: can(user, 'clients.create'),
+    canEdit: can(user, 'clients.write'),
   }
 }
 
@@ -88,10 +89,8 @@ async function CreateAction({ kind }: { kind: AdvertiserKind }) {
 }
 
 async function Clients({ kind }: { kind: AdvertiserKind }) {
-  const [{ all, rows, canCreate, managers }, contracts] = await Promise.all([
-    load(kind),
-    listContracts(),
-  ])
+  const [{ all, rows, canCreate, canEdit, managers }, contracts] =
+    await Promise.all([load(kind), listContracts()])
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -121,7 +120,7 @@ async function Clients({ kind }: { kind: AdvertiserKind }) {
         discount: c.discount,
         file: c.file,
       }))}
-      canEdit={canCreate}
+      canEdit={canEdit}
       managers={managers}
     />
   )

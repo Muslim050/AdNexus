@@ -17,7 +17,7 @@ import { listFormats } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
 import { solidSum } from '@/lib/forms'
 import { basePrice } from '@/lib/pricing'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { DIRECTORY_TABS } from './tabs'
 
@@ -55,7 +55,7 @@ export default function Page({ searchParams }: PageProps<'/directory'>) {
 async function load() {
   const user = await requireSection('/directory')
   const formats = await listFormats()
-  const canManage = isEditor(user.role)
+  const canManage = can(user, 'catalog.write')
   const known = (values: (string | null)[]) => [
     ...new Set(values.flatMap((v) => (v ? [v] : []))),
   ]

@@ -187,8 +187,10 @@ export function TodayView({
   )
 }
 
+type RowBadge = Pick<AttentionReason, 'label' | 'tone'>
+
 /** У вышедшей важен итог стыковки, до выхода — материал. */
-function dayBadges(slot: TodaySlot): AttentionReason[] {
+function dayBadges(slot: TodaySlot): RowBadge[] {
   if (slot.fact) return [VERDICT[checkFact(slot, slot.fact).verdict]]
   return slot.reasons.length > 0
     ? slot.reasons
@@ -238,7 +240,7 @@ function SlotRow({
 }: {
   slot: TodaySlot
   when: string
-  badges: AttentionReason[]
+  badges: RowBadge[]
   /** Дата над названием — в узкой колонке. */
   stacked?: boolean
   onOpen: () => void

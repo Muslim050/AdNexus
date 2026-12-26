@@ -25,7 +25,7 @@ import {
   orders,
   placementFormats,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import {
   blockText,
@@ -75,7 +75,7 @@ import {
   type Target,
 } from '@/lib/orders'
 import { isUuid, uuids } from '@/lib/packages'
-import { EDITORS, type SessionUser } from '@/lib/roles'
+import type { SessionUser } from '@/lib/roles'
 import { isIsoDate } from '@/lib/week'
 
 type Errors = Record<string, string>
@@ -124,7 +124,7 @@ export async function createOrder(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('orders.write')
   const requestKey = text(fd, 'requestKey', 36)
   if (!isUuid(requestKey)) {
     return { error: 'Форма устарела — закройте её и откройте заново' }
@@ -291,6 +291,7 @@ async function checkPositions(
         contractId: null,
       },
       user,
+      'orders.write',
     ),
     orderCatalog(),
   ])
@@ -635,13 +636,13 @@ export async function addOrderItem(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('orders.write')
   const orderId = text(fd, 'orderId', 36)
   const itemId = text(fd, 'requestKey', 36)
   if (!isUuid(orderId) || !isUuid(itemId)) {
     return { error: 'Форма устарела — закройте её и откройте заново' }
   }
-  const foreign = await notYourClient('order', orderId, user)
+  const foreign = await notYourClient('orders.write', 'order', orderId, user)
   if (foreign) return foreign
 
   const repeated = async (): Promise<FormState | null> => {
@@ -745,9 +746,9 @@ export async function removeOrderItem(
   itemId: string,
   seen: Seen,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('orders.write')
   if (!isUuid(itemId)) return { error: 'Позиция не найдена' }
-  const foreign = await notYourClient('order', orderId, user)
+  const foreign = await notYourClient('orders.write', 'order', orderId, user)
   if (foreign) return foreign
   return removeItems(orderId, itemId, seen)
 }
@@ -757,8 +758,8 @@ export async function cancelOrder(
   orderId: string,
   seen: Seen,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const foreign = await notYourClient('order', orderId, user)
+  const user = await requireRight('orders.write')
+  const foreign = await notYourClient('orders.write', 'order', orderId, user)
   if (foreign) return foreign
   return removeItems(orderId, null, seen)
 }
@@ -952,8 +953,8 @@ export async function setPaymentDue(
   orderId: string,
   value: string,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const foreign = await notYourClient('order', orderId, user)
+  const user = await requireRight('orders.write')
+  const foreign = await notYourClient('orders.write', 'order', orderId, user)
   if (foreign) return foreign
   const paymentDue = dueField(value)
   if (paymentDue === false) return { error: 'Неверная дата' }
@@ -979,9 +980,9 @@ export async function setServiceDone(
   id: string,
   done: boolean,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('services.write')
   if (!isUuid(id)) return { error: 'Услуга не найдена' }
-  const foreign = await notYourClient('service', id, user)
+  const foreign = await notYourClient('services.write', 'service', id, user)
   if (foreign) return foreign
   const db = getDb()
   const updated = await db
