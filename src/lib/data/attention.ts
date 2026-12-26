@@ -7,6 +7,7 @@ import {
   eq,
   isNull,
   ne,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm'
@@ -25,6 +26,7 @@ import { deadlineAt } from '@/lib/deadline'
 import { formatSum } from '@/lib/forms'
 import { MATERIAL_STATE, type MaterialState } from '@/lib/materials'
 import { LEADS, can, isLead, type Right, type SessionUser } from '@/lib/roles'
+import type { StatStatus } from '@/lib/stats'
 import { AHEAD_DAYS } from '@/lib/today'
 import { addDays, todayTashkent } from '@/lib/week'
 import { ownClient, pricedBookings } from './clientScope'
@@ -45,7 +47,14 @@ export interface AttentionTask {
 }
 
 export type TaskKind =
-  'request' | 'material' | 'review' | 'fact' | 'moved' | 'overdue'
+  | 'request'
+  | 'material'
+  | 'review'
+  | 'fact'
+  | 'stat'
+  | 'statReturned'
+  | 'moved'
+  | 'overdue'
 
 export interface AttentionItem {
   kind: TaskKind
@@ -62,6 +71,8 @@ const RIGHT: Record<TaskKind, Right> = {
   material: 'materials.review',
   review: 'materials.review',
   fact: 'facts.write',
+  stat: 'stats.review',
+  statReturned: 'facts.write',
   moved: 'bookings.status',
   overdue: 'payments.overdue',
 }
@@ -97,6 +108,15 @@ function his(user: SessionUser, right: Right): SQL | undefined {
 const materialNow = sql<MaterialState>`coalesce((
   select m.status from booking_materials m
   where m.booking_id = bookings.id order by m.version desc limit 1), 'none')`
+
+/** Показы, которые сейчас стоят в факте: их последняя версия с этим статусом. */
+const statIs = (status: StatStatus, author: SQL = sql`true`) =>
+  sql`exists (select 1 from fact_stats t where t.booking_id = bookings.id
+    and t.status = ${status} and ${author}
+    and booking_facts.outcome = 'published'
+    and t.value = booking_facts.impressions
+    and not exists (select 1 from fact_stats newer
+      where newer.booking_id = t.booking_id and newer.version > t.version))`
 
 const total = sql<number>`count(*) over ()`.mapWith(Number)
 
@@ -230,14 +250,41 @@ export async function attentionItems(): Promise<AttentionItem[]> {
   const mine = (kind: TaskKind, where: SQL | undefined) =>
     ask(kind, async () => rowsOf(and(his(user, RIGHT[kind]), where)))
 
-  const [request, material, review, fact, moved, overdue] = await Promise.all([
-    mine('request', eq(bookings.status, 'sent')),
-    mine('material', and(soon, sql`${materialNow} in ('none', 'returned')`)),
-    mine('review', and(soon, sql`${materialNow} = 'pending'`)),
-    mine('fact', and(sql`${planned} <= now()`, isNull(bookingFacts.bookingId))),
-    ask('moved', async () => movedRows(user)),
-    ask('overdue', () => overdueRows(user, today)),
-  ])
+  const author = sql`t.created_by_id = ${user.id}::uuid`
+  const [request, material, review, fact, stat, statReturned, moved, overdue] =
+    await Promise.all([
+      mine('request', eq(bookings.status, 'sent')),
+      mine('material', and(soon, sql`${materialNow} in ('none', 'returned')`)),
+      mine('review', and(soon, sql`${materialNow} = 'pending'`)),
+      mine(
+        'fact',
+        and(sql`${planned} <= now()`, isNull(bookingFacts.bookingId)),
+      ),
+      // Менеджер свои показы проверить не вправе, поэтому директору и admin это
+      // дело по всем клиентам, а не только по своим.
+      ask('stat', async () =>
+        rowsOf(
+          and(
+            pricedBookings(user, RIGHT.stat),
+            statIs('pending', sql`(${author}) is not true`),
+          ),
+        ),
+      ),
+      // Исправляет тот, кто ведёт клиента, или тот, кто внёс.
+      ask('statReturned', async () =>
+        rowsOf(
+          and(
+            pricedBookings(user, RIGHT.statReturned),
+            or(
+              and(his(user, RIGHT.statReturned), statIs('returned')),
+              statIs('returned', author),
+            ),
+          ),
+        ),
+      ),
+      ask('moved', async () => movedRows(user)),
+      ask('overdue', () => overdueRows(user, today)),
+    ])
 
   const group = (
     kind: TaskKind,
@@ -292,6 +339,20 @@ export async function attentionItems(): Promise<AttentionItem[]> {
       '/facts?month=all&verdict=waiting',
       fact,
       fact.map((r) => task(r, [], true)),
+    ),
+    group(
+      'stat',
+      'Показы ждут проверки',
+      '/facts?month=all&stat=pending',
+      stat,
+      stat.map((r) => task(r)),
+    ),
+    group(
+      'statReturned',
+      'Показы вернули на исправление',
+      '/facts?month=all&stat=returned',
+      statReturned,
+      statReturned.map((r) => task(r)),
     ),
     group(
       'moved',

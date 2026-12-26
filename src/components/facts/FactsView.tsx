@@ -27,6 +27,7 @@ import { cn } from '@/lib/cn'
 import type { FactRow } from '@/lib/data/facts'
 import { formatMoment } from '@/lib/dates'
 import { VERDICT, VERDICTS, type Verdict } from '@/lib/facts'
+import { STAT_STATE, STAT_STATES, statState, type StatState } from '@/lib/stats'
 import { longDay } from '@/lib/week'
 import { FactBlock } from './FactBlock'
 
@@ -44,6 +45,7 @@ interface Props {
   query: {
     period: string
     verdict: Verdict | ''
+    stat: StatState | ''
     advertiserId: string
     contractId: string
   }
@@ -207,8 +209,8 @@ export function FactsView({
           className={cn(
             'grid gap-3',
             deals
-              ? 'sm:grid-cols-[1fr_1fr_auto] lg:w-[560px]'
-              : 'sm:grid-cols-[1fr_auto] lg:w-[360px]',
+              ? 'sm:grid-cols-[1fr_1fr_1fr_auto] lg:w-[720px]'
+              : 'sm:grid-cols-[1fr_1fr_auto] lg:w-[520px]',
           )}
         >
           <SelectField
@@ -245,6 +247,19 @@ export function FactsView({
               ]}
             />
           )}
+          <SelectField
+            name="statFilter"
+            label="Показы"
+            value={query.stat || 'all'}
+            onChange={(v) => go({ stat: v === 'all' ? null : v })}
+            options={[
+              { value: 'all', label: 'Любые' },
+              ...STAT_STATES.map((v) => ({
+                value: v,
+                label: STAT_STATE[v].label,
+              })),
+            ]}
+          />
           {/* Обычная ссылка: файл скачивается с теми же фильтрами. */}
           <a
             href={`/api/facts/export?${params.toString()}`}
@@ -358,6 +373,7 @@ function Row({
 }) {
   const published = r.fact?.outcome === 'published'
   const plan = r.fact?.planImpressions ?? r.planImpressions
+  const stat = statState(r.fact, r.stat)
   return (
     <tr
       onClick={(e) => {
@@ -438,6 +454,11 @@ function Row({
         </span>
         {plan > 0 && (
           <span className="text-xs text-ink-muted">план {num(plan)}</span>
+        )}
+        {stat && (
+          <span className="mt-1 block">
+            <Badge tone={STAT_STATE[stat].tone}>{STAT_STATE[stat].label}</Badge>
+          </span>
         )}
       </td>
       <td className="max-w-[240px] px-3 py-3">

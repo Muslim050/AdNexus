@@ -28,6 +28,7 @@ export function ClientReport({
   const left = [
     t.waiting > 0 && `публикаций впереди или без подтверждения: ${t.waiting}`,
     t.noImpressions > 0 && `ждём показы: ${t.noImpressions}`,
+    !!t.unverified && `показы на проверке: ${t.unverified}`,
     d.services.length > t.servicesDone &&
       `услуг в работе: ${d.services.length - t.servicesDone}`,
   ].filter(Boolean)
@@ -80,13 +81,14 @@ export function ClientReport({
               note={t.missed > 0 ? `не вышло: ${t.missed}` : ''}
             />
           )}
-          {(t.planImpressions > 0 || t.impressions > 0) && (
+          {(t.planImpressions > 0 || t.impressions > 0 || !!t.unverified) && (
             <Total
               label="Показы"
               value={num(t.impressions)}
               note={[
                 t.planImpressions > 0 && `по плану ${num(t.planImpressions)}`,
                 t.noImpressions > 0 && `нет данных у ${t.noImpressions}`,
+                !!t.unverified && `на проверке у ${t.unverified}`,
               ]
                 .filter(Boolean)
                 .join(', ')}
@@ -207,9 +209,15 @@ function Publication({
               <Fact label="Вышла">{formatMoment(p.publishedAt)}</Fact>
             )}
             {p.status === 'released' &&
-              (p.planImpressions > 0 || p.impressions !== null) && (
+              (p.planImpressions > 0 ||
+                p.impressions !== null ||
+                p.unverified) && (
                 <Fact label="Показы">
-                  {p.impressions === null ? 'нет данных' : num(p.impressions)}
+                  {p.impressions !== null
+                    ? num(p.impressions)
+                    : p.unverified
+                      ? 'на проверке'
+                      : 'нет данных'}
                   {p.planImpressions > 0 && ` из ${num(p.planImpressions)}`}
                   {short > 0 && `, не хватает ${num(short)}`}
                 </Fact>

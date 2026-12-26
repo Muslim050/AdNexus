@@ -28,6 +28,8 @@ import { MAX_SCREENSHOT_BYTES } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
 import { approvalAtRelease, materialState } from '@/lib/materials'
 import { safeAction } from '@/lib/safeAction'
+import { todayTashkent } from '@/lib/week'
+import { StatBlock } from './StatBlock'
 
 const num = (n: number) => n.toLocaleString('ru-RU')
 
@@ -112,7 +114,11 @@ export function FactBlock({
           label="Показы"
           plan={planImpressions ? num(planImpressions) : '—'}
           fact={
-            published && fact.impressions !== null ? num(fact.impressions) : '—'
+            fact?.unverified
+              ? 'на проверке'
+              : published && fact.impressions !== null
+                ? num(fact.impressions)
+                : '—'
           }
         />
       </dl>
@@ -137,6 +143,8 @@ export function FactBlock({
         </p>
       )}
       {fact && <p className="text-xs text-ink-muted">Внёс: {fact.createdBy}</p>}
+
+      <StatBlock slot={slot} />
 
       {editing && (
         <FactForm key={round} slot={slot} onDone={() => setEditing(false)} />
@@ -186,6 +194,7 @@ function FactForm({
   onDone: () => void
 }) {
   const { fact } = slot
+  const [stat] = slot.stats
   const toast = useToast()
   const formRef = useDraftRef()
   const [outcome, setOutcome] = useState<string>(fact?.outcome ?? 'published')
@@ -312,6 +321,31 @@ function FactForm({
               invalid={!!errors?.impressions}
             />
           </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Дата замера"
+              hint="Нужна, если внесли показы."
+              error={errors?.measuredOn}
+            >
+              <DatePicker
+                name="measuredOn"
+                defaultValue={stat?.measuredOn ?? todayTashkent()}
+              />
+            </Field>
+            <Field
+              label="Источник показов"
+              hint="Например, статистика канала."
+              error={errors?.source}
+            >
+              <Input
+                name="source"
+                maxLength={200}
+                autoComplete="off"
+                defaultValue={stat?.source}
+                aria-invalid={!!errors?.source || undefined}
+              />
+            </Field>
+          </div>
           <Field group label="Скриншот">
             <FileDrop
               name="screenshot"

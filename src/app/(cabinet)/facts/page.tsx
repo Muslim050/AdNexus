@@ -11,7 +11,7 @@ import { parseFactsQuery } from '@/lib/factsQuery'
 
 export const metadata: Metadata = { title: 'Стыковка публикаций' }
 
-/** Фильтры живут в адресе: ?month=2026-11&verdict=waiting&brand=…&contract=…&page=2 */
+/** Фильтры живут в адресе: ?month=2026-11&verdict=waiting&stat=pending&brand=…&contract=…&page=2 */
 export default function Page({ searchParams }: PageProps<'/facts'>) {
   return (
     <>
@@ -36,13 +36,21 @@ async function Facts({
     return (Array.isArray(v) ? v[0] : v) ?? ''
   }
 
-  const { currentMonth, period, verdict, advertiserId, contractId, page } =
-    parseFactsQuery(one)
+  const {
+    currentMonth,
+    period,
+    verdict,
+    stat,
+    advertiserId,
+    contractId,
+    page,
+  } = parseFactsQuery(one)
 
   const [list, advertisers, contracts] = await Promise.all([
     listFacts({
       month: period === 'all' ? undefined : period,
       verdict,
+      stat,
       advertiserId: advertiserId || undefined,
       contractId: contractId || undefined,
       page,
@@ -61,7 +69,13 @@ async function Facts({
       counts={list.counts}
       impressions={list.impressions}
       olderWaiting={list.olderWaiting}
-      query={{ period, verdict: verdict ?? '', advertiserId, contractId }}
+      query={{
+        period,
+        verdict: verdict ?? '',
+        stat: stat ?? '',
+        advertiserId,
+        contractId,
+      }}
       currentMonth={currentMonth}
       advertisers={advertisers.map(({ id, kind, name }) => ({
         id,

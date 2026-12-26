@@ -3,6 +3,7 @@ import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import { bookings, contracts } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
 import { VERDICTS, checkFact, type Verdict } from '@/lib/facts'
+import { statState, type StatState } from '@/lib/stats'
 import { forViewer } from '@/lib/visibility'
 import { bookingsQuery, withDetails } from './bookings'
 import { pricedBookings } from './clientScope'
@@ -11,6 +12,8 @@ export interface FactsQuery {
   /** 'YYYY-MM' или undefined — за всё время. */
   month?: string
   verdict?: Verdict
+  /** Проверены ли показы. */
+  stat?: StatState
   /** Бренд или агентство: у агентства — всё, что идёт по его договорам. */
   advertiserId?: string
   contractId?: string
@@ -31,6 +34,7 @@ export const planned = sql`((${bookings.date} + ${bookings.time}::time) at time 
 async function loadFacts({
   month,
   verdict,
+  stat,
   advertiserId,
   contractId,
 }: Omit<FactsQuery, 'page'>) {
@@ -59,7 +63,11 @@ async function loadFacts({
     : checked
   return {
     inPeriod,
-    found: verdict ? inPeriod.filter((r) => r.verdict === verdict) : inPeriod,
+    found: inPeriod.filter(
+      (r) =>
+        (!verdict || r.verdict === verdict) &&
+        (!stat || statState(r.fact, r.stat) === stat),
+    ),
     // Чтобы о прошлых месяцах не забыли, когда открыт текущий.
     olderWaiting: month
       ? checked.filter((r) => r.verdict === 'waiting' && r.date < `${month}-01`)
