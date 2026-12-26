@@ -171,7 +171,8 @@ export function FactsView({
         />
       </div>
 
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      {/* Фильтры — своей строкой: рядом они закрывали последние вкладки. */}
+      <div className="mb-4 flex flex-col gap-3">
         <div className="no-scrollbar -mx-5 flex gap-1 overflow-x-auto border-b border-line px-5 sm:mx-0 sm:px-0">
           {(['', ...VERDICTS] as const).map((v) => {
             const on = query.verdict === v

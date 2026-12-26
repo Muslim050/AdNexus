@@ -84,7 +84,13 @@ export function ClientReport({
           {(t.planImpressions > 0 || t.impressions > 0 || !!t.unverified) && (
             <Total
               label="Показы"
-              value={num(t.impressions)}
+              value={
+                // Ни одного проверенного числа: ноль здесь читался бы как итог.
+                t.unverified &&
+                d.publications.every((p) => p.impressions === null)
+                  ? 'на проверке'
+                  : num(t.impressions)
+              }
               note={[
                 t.planImpressions > 0 && `по плану ${num(t.planImpressions)}`,
                 t.noImpressions > 0 && `нет данных у ${t.noImpressions}`,
