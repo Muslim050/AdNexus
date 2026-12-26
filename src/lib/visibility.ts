@@ -135,7 +135,7 @@ const HIDDEN = {
 } as const
 
 interface Checked {
-  fact: Pick<BookingFact, 'outcome' | 'impressions'> | null
+  fact: Pick<BookingFact, 'outcome' | 'impressions' | 'screenshot'> | null
   stat: StatMark | null
 }
 

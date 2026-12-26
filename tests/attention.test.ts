@@ -326,11 +326,13 @@ describe('показы', () => {
     const { row, stat } = await counted(staff.admin)
     assert.deepEqual(await ids(staff.manager, 'statReturned'), [])
     await back(stat.id)
-    for (const role of ['manager', 'admin', 'data', 'editor'] as const) {
+    for (const role of ['manager', 'admin'] as const) {
       assert.deepEqual(await ids(staff[role], 'statReturned'), [row.id], role)
     }
-    // Клиента ведёт менеджер, внёс admin — директору это не дело.
-    assert.deepEqual(await ids(staff.director, 'statReturned'), [])
+    // Клиента ведёт менеджер, внёс admin — остальным это не дело.
+    for (const role of ['director', 'data', 'editor'] as const) {
+      assert.deepEqual(await ids(staff[role], 'statReturned'), [], role)
+    }
     assert.deepEqual(await ids(staff.data, 'stat'), [])
     await getDb().insert(factStats).values({
       bookingId: row.id,
@@ -340,6 +342,12 @@ describe('показы', () => {
     })
     assert.deepEqual(await ids(staff.manager, 'statReturned'), [])
     assert.deepEqual(await ids(staff.data, 'stat'), [row.id])
+  })
+
+  it('внёс редактор — возврат приходит и ему', async () => {
+    const { row, stat } = await counted(staff.editor)
+    await back(stat.id)
+    assert.deepEqual(await ids(staff.editor, 'statReturned'), [row.id])
   })
 
   it('чужой клиент — не дело менеджера; показы очистили — ничьё', async () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import type { AttachedFile } from './files'
 import {
   clientFact,
   reportable,
@@ -11,6 +12,7 @@ import {
 const fact = (impressions: number | null) => ({
   outcome: 'published' as const,
   impressions,
+  screenshot: { pathname: 'facts/1.png' } as AttachedFile,
 })
 const stat = (value: number, status: StatStatus): StatMark => ({
   id: 's',
@@ -47,6 +49,7 @@ describe('проверка показов', () => {
       assert.deepEqual(clientFact(fact(5), mark), {
         outcome: 'published',
         impressions: null,
+        screenshot: null,
         unverified: true,
       })
     }

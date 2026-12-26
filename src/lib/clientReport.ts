@@ -195,7 +195,9 @@ export function buildReport(
 
   const publications = slots.map((p): ReportPublication => {
     const released = p.fact?.outcome === 'published' ? p.fact : null
-    const verified = reportable(p.fact, p.stat)
+    // Скриншот — доказательство числа: пока число не проверили, нет и его.
+    const unverified =
+      statState(p.fact, p.stat) !== null && !reportable(p.fact, p.stat)
     return {
       name: p.name,
       ...brandOf(p),
@@ -208,17 +210,16 @@ export function buildReport(
         : null,
       link: released?.link ?? '',
       planImpressions: p.fact?.planImpressions ?? p.planImpressions,
-      impressions: verified && released ? released.impressions : null,
-      ...(!verified && statState(p.fact, p.stat)
-        ? { unverified: true as const }
-        : {}),
-      screenshot: released?.screenshot
-        ? {
-            pathname: released.screenshot.pathname,
-            name: released.screenshot.name,
-            contentType: released.screenshot.contentType,
-          }
-        : null,
+      impressions: unverified ? null : (released?.impressions ?? null),
+      ...(unverified ? { unverified: true as const } : {}),
+      screenshot:
+        released?.screenshot && !unverified
+          ? {
+              pathname: released.screenshot.pathname,
+              name: released.screenshot.name,
+              contentType: released.screenshot.contentType,
+            }
+          : null,
       ...(withMoney ? { amount: Number(p.amount) } : {}),
     }
   })

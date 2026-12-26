@@ -43,14 +43,15 @@ export interface StatVersion extends StatMark {
   mine: boolean
 }
 
-type Measured = Pick<BookingFact, 'outcome' | 'impressions'>
+type Measured = Pick<BookingFact, 'outcome' | 'impressions' | 'screenshot'>
+type Counted = Pick<Measured, 'outcome' | 'impressions'>
 
 /**
  * Проверены ли показы факта; null — показов нет. Версия другого числа не
  * считается: его могли поправить в обход проверки.
  */
 export function statState(
-  fact: Measured | null,
+  fact: Counted | null,
   stat: StatMark | null,
 ): StatState | null {
   if (fact?.outcome !== 'published' || fact.impressions === null) return null
@@ -58,14 +59,17 @@ export function statState(
 }
 
 /** Можно ли назвать число клиенту. */
-export const reportable = (fact: Measured | null, stat: StatMark | null) =>
+export const reportable = (fact: Counted | null, stat: StatMark | null) =>
   statState(fact, stat) === 'approved'
 
-/** Факт для клиента: непроверенное число не отдаём, только говорим о нём. */
+/**
+ * Факт для клиента: непроверенное число не отдаём, только говорим о нём. И
+ * скриншот тоже: он — доказательство числа, и оно на нём видно.
+ */
 export const clientFact = <F extends Measured>(
   fact: F,
   stat: StatMark | null,
 ) =>
   statState(fact, stat) === null || reportable(fact, stat)
     ? fact
-    : { ...fact, impressions: null, unverified: true }
+    : { ...fact, impressions: null, screenshot: null, unverified: true }

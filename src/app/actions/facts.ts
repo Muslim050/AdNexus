@@ -27,7 +27,7 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
-import { addStat } from '@/lib/data/stats'
+import { addStat, unsourced } from '@/lib/data/stats'
 import { isUuid } from '@/lib/packages'
 import { isStatStatus } from '@/lib/stats'
 import { todayTashkent } from '@/lib/week'
@@ -98,6 +98,15 @@ export async function saveFact(
   const comment = text(fd, 'comment', 1000)
   const screenshot = parseAttachedFile(fd.get('screenshot'), 'facts')
 
+  // Показы внесли до правила о замере: пока меняют не их, правило не
+  // применяем — иначе правка ссылки сняла бы проверку.
+  const asBefore =
+    !!rawImpressions &&
+    impressions !== false &&
+    !measuredOn &&
+    !source &&
+    (await unsourced(bookingId, impressions, screenshot?.pathname ?? null))
+
   const errors: Record<string, string> = {}
   if (!isFactOutcome(outcome)) return { error: 'Выберите, вышла ли публикация' }
   const published = outcome === 'published'
@@ -107,7 +116,7 @@ export async function saveFact(
     if (link === false) errors.link = 'Проверьте ссылку'
     if (impressions === false)
       errors.impressions = 'Целое число, например 25 000'
-    if (rawImpressions) {
+    if (rawImpressions && !asBefore) {
       if (!measuredOn) errors.measuredOn = 'Укажите, когда сняли показы'
       else if (measuredOn > todayTashkent())
         errors.measuredOn = 'Этот день ещё не наступил'

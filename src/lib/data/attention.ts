@@ -270,14 +270,17 @@ export async function attentionItems(): Promise<AttentionItem[]> {
           ),
         ),
       ),
-      // Исправляет тот, кто ведёт клиента, или тот, кто внёс.
+      // Исправляет тот, кто ведёт клиента, или тот, кто внёс; остальным
+      // редакторам и менеджерам данных чужой возврат — не дело.
       ask('statReturned', async () =>
         rowsOf(
           and(
             pricedBookings(user, RIGHT.statReturned),
             or(
-              and(his(user, RIGHT.statReturned), statIs('returned')),
               statIs('returned', author),
+              isLead(user.role)
+                ? and(his(user, RIGHT.statReturned), statIs('returned'))
+                : undefined,
             ),
           ),
         ),

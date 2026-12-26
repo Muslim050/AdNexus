@@ -19,7 +19,7 @@ import { useToast } from '@/components/ui/Toast'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { useDraftRef, useFocusFirstError } from '@/lib/draft'
 import type { FormState } from '@/lib/forms'
-import { can } from '@/lib/roles'
+import { can, isStaffRole } from '@/lib/roles'
 import { safeAction } from '@/lib/safeAction'
 import {
   STAT_STATE,
@@ -30,7 +30,7 @@ import {
 
 /**
  * Проверка показов: статус последней версии, решение и прошлые версии. Свои
- * показы не проверяют; клиенту версии не приходят, и блока у него нет.
+ * показы не проверяют. Клиенту проверка не видна, и блока у него нет.
  */
 export function StatBlock({ slot }: { slot: CalendarSlot }) {
   const user = useSessionUser()
@@ -49,12 +49,15 @@ export function StatBlock({ slot }: { slot: CalendarSlot }) {
   const state = statState(slot.fact, latest ?? null)
   // Показы очистили: проверять нечего, остаётся только история.
   const past = state && state !== 'none' ? older : slot.stats
+  if (!user || !isStaffRole(user.role)) return null
   if (!state && !past.length) return null
 
   const mayReview = can(user, 'stats.review')
   const open = state !== null && state !== 'none' ? latest : null
   const done = (now: Decided) => {
-    setDecided(now)
+    // Второе решение подряд сравниваем с той же строкой, что и первое: сама она
+    // не обновилась.
+    setDecided(last ? { ...now, seen: last.status } : now)
     setReturning(false)
     setCancelled(false)
     // Кнопка исчезает — фокус переводим на строку состояния.
@@ -89,7 +92,7 @@ export function StatBlock({ slot }: { slot: CalendarSlot }) {
       {open && mayReview && !open.mine && !returning && (
         <div className="flex flex-wrap gap-2">
           {open.status !== 'approved' && (
-            <ApproveButton version={open} onDone={done} />
+            <ApproveButton key={open.id} version={open} onDone={done} />
           )}
           {open.status !== 'returned' && (
             <Button
@@ -105,7 +108,7 @@ export function StatBlock({ slot }: { slot: CalendarSlot }) {
           )}
         </div>
       )}
-      {open && returning && (
+      {open && mayReview && !open.mine && returning && (
         <ReturnForm
           key={open.id}
           version={open}

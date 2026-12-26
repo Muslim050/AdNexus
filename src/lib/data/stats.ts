@@ -11,6 +11,17 @@ export const statNow = sql<StatMark | null>`(
   from fact_stats t where t.booking_id = bookings.id
   order by t.version desc limit 1)`
 
+/**
+ * Скриншот факта можно показать клиенту: показов нет или они проверены. То же
+ * для прочитанной строки — `clientFact` в lib/stats.ts.
+ */
+export const proofOpen = sql`(booking_facts.impressions is null
+  or exists (select 1 from fact_stats t
+    where t.booking_id = booking_facts.booking_id and t.status = 'approved'
+      and t.value = booking_facts.impressions
+      and not exists (select 1 from fact_stats newer
+        where newer.booking_id = t.booking_id and newer.version > t.version)))`
+
 export const statsOf = (bookingIds: string[]) =>
   getDb()
     .select()
@@ -52,3 +63,21 @@ export const addStat = (s: {
         or last.status = 'returned'
         or f.screenshot->>'pathname' is distinct from ${s.proof}::text)
     returning version`)
+
+/** Те же показы и скриншот, а у их версии нет ни даты замера, ни источника. */
+export async function unsourced(
+  bookingId: string,
+  value: number,
+  proof: string | null,
+) {
+  const { rows } = await getDb().execute(sql`
+    select 1 from fact_stats t
+    join booking_facts f on f.booking_id = t.booking_id
+    where t.booking_id = ${bookingId}::uuid and t.value = ${value}::bigint
+      and t.measured_on is null and t.source = '' and t.status <> 'returned'
+      and f.impressions = t.value
+      and f.screenshot->>'pathname' is not distinct from ${proof}::text
+      and not exists (select 1 from fact_stats newer
+        where newer.booking_id = t.booking_id and newer.version > t.version)`)
+  return rows.length > 0
+}

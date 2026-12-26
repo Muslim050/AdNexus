@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingFacts, bookings, clientReports, factStats } from '@/db/schema'
 import { createReport } from '@/app/actions/clientReports'
 import { deleteFact, reviewStat, saveFact } from '@/app/actions/facts'
+import { StatBlock } from '@/components/facts/StatBlock'
+import { ToastProvider } from '@/components/ui/Toast'
+import { SessionProvider } from '@/components/session/SessionProvider'
 import { bookingsBetween } from '@/lib/data/bookings'
 import { factsForReport, listFacts } from '@/lib/data/facts'
 import type { BookingFact } from '@/lib/facts'
 import type { Role } from '@/lib/roles'
 import { addDays, todayTashkent } from '@/lib/week'
+import { openFile } from './db/market'
 import {
   as,
   assign,
@@ -43,6 +49,9 @@ setupStand(async () => {
     staff[role] = await person(role)
   }
 })
+
+// tsx собирает .jsx (наш Toast) по-старому: ему нужен React в глобальной области.
+Object.assign(globalThis, { React })
 
 const today = todayTashkent()
 const out = addDays(today, -5)
@@ -214,6 +223,36 @@ describe('версии показов', () => {
     )
   })
 
+  it('прежние показы без источника: правка ссылки проверку не снимает', async () => {
+    const { row, stat } = await entered()
+    await getDb()
+      .update(factStats)
+      .set({ measuredOn: null, source: '', status: 'approved' })
+      .where(eq(factStats.id, stat.id))
+    const bare = { measuredOn: '', source: '' }
+    succeeded(
+      await write(staff.manager, row.id, { ...bare, link: 'https://t.me/a/2' }),
+    )
+    assert.deepEqual(
+      (await versions(row.id)).map((v) => v.status),
+      ['approved'],
+    )
+    // Другое число или возврат — уже по правилу.
+    const other = await write(staff.manager, row.id, {
+      ...bare,
+      impressions: '9',
+    })
+    assert.deepEqual(Object.keys(other.errors ?? {}), ['measuredOn', 'source'])
+    succeeded(
+      await review(staff.data, stat.id, {
+        seen: 'approved',
+        decision: 'returned',
+        comment: 'откуда?',
+      }),
+    )
+    assert.ok((await write(staff.manager, row.id, bare)).errors?.source)
+  })
+
   it('две правки разом: у каждой своя версия, в факте — последняя', async () => {
     const { row } = await entered()
     const states = await during(
@@ -362,6 +401,28 @@ describe('проверка', () => {
     }
   })
 
+  it('новую версию записывают в эту же секунду — решение её ждёт', async () => {
+    const { row, stat } = await entered()
+    const state = await during(
+      async (tx) => {
+        await tx.query('select id from bookings where id = $1 for update', [
+          row.id,
+        ])
+        await tx.query(
+          `insert into fact_stats (booking_id, version, value, created_by)
+           values ($1, 2, 1234567, 'тест')`,
+          [row.id],
+        )
+      },
+      () => review(staff.data, stat.id),
+    )
+    assert.match(state.error ?? '', /уже изменили/)
+    assert.deepEqual(
+      (await versions(row.id)).map((v) => v.status),
+      ['pending', 'pending'],
+    )
+  })
+
   it('решает двое: второй видит, что уже проверили', async () => {
     const { stat } = await entered()
     succeeded(await review(staff.data, stat.id))
@@ -431,6 +492,52 @@ describe('что видит клиент', () => {
     const shown = await seenBy(own.user, row.id)
     assert.equal(shown.fact?.impressions, 1_234_567)
     assert.deepEqual([shown.stat, shown.stats], [null, []])
+  })
+
+  it('скриншот с непроверенным числом клиенту не открыть', async () => {
+    const { own, row } = await post()
+    const path = `facts/${row.id}.png`
+    const shot = {
+      screenshot: JSON.stringify({ ...file(), pathname: path }),
+    }
+    // Показов нет — скриншот просто подтверждает выход.
+    succeeded(await write(staff.manager, row.id, { ...shot, impressions: '' }))
+    assert.equal(await openFile(own.user, path), 200)
+    succeeded(await write(staff.manager, row.id, shot))
+    assert.equal(await openFile(own.user, path), 403)
+    assert.equal(await openFile(staff.data, path), 200)
+    assert.equal((await seenBy(own.user, row.id)).fact?.screenshot, null)
+    const before = await report(own.contract.id)
+    assert.equal(before.data.publications[0].screenshot, null)
+
+    succeeded(await review(staff.data, (await versions(row.id))[0].id))
+    assert.equal(await openFile(own.user, path), 200)
+    const after = await report(own.contract.id)
+    assert.equal(after.data.publications[0].screenshot?.pathname, path)
+    // Исправили число — снова закрыт.
+    succeeded(await write(staff.manager, row.id, { ...shot, impressions: '8' }))
+    assert.equal(await openFile(own.user, path), 403)
+  })
+
+  it('карточка: клиенту о проверке ни слова, сотруднику — всё', async () => {
+    const { own, row, stat } = await entered()
+    const card = async (who: Person) => {
+      const slot = await seenBy(who, row.id)
+      const children = React.createElement(
+        ToastProvider,
+        null,
+        React.createElement(StatBlock, { slot }),
+      )
+      const session = { user: { ...who, isAgency: false }, children }
+      return renderToStaticMarkup(React.createElement(SessionProvider, session))
+    }
+    assert.match(await card(staff.data), /Подтвердить показы.*Вернуть/)
+    assert.match(await card(staff.manager), /На проверке/)
+    assert.doesNotMatch(await card(staff.manager), /Подтвердить показы/)
+    assert.equal(await card(own.user), '')
+    succeeded(await review(staff.data, stat.id))
+    assert.equal(await card(own.user), '')
+    assert.match(await card(staff.data), /Проверены/)
   })
 
   it('агентству — так же', async () => {

@@ -1,3 +1,4 @@
+import type { AttachedFile } from './files'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { CalendarSlot } from '@/components/calendar/types'
@@ -144,7 +145,12 @@ describe('forViewer', () => {
     advance: '777',
     planImpressions: 777,
     file: { name: secret },
-    fact: { comment: secret, outcome: 'published' as const, impressions: 777 },
+    fact: {
+      comment: secret,
+      outcome: 'published' as const,
+      impressions: 777,
+      screenshot: null as AttachedFile | null,
+    },
     stat: { id: 's', version: 1, value: 777, status: 'approved' as const },
     stats: [{ source: secret }],
     payments: [{ comment: secret }],

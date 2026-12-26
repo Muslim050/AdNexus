@@ -329,7 +329,10 @@ function FactForm({
             >
               <DatePicker
                 name="measuredOn"
-                defaultValue={stat?.measuredOn ?? todayTashkent()}
+                defaultValue={
+                  // У показов, внесённых до проверки, даты нет — и не требуем.
+                  stat ? (stat.measuredOn ?? '') : todayTashkent()
+                }
               />
             </Field>
             <Field

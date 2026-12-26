@@ -14,6 +14,7 @@ import {
   visibleBookings,
   visibleContracts,
 } from '@/lib/data/clientScope'
+import { proofOpen } from '@/lib/data/stats'
 import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
 import { can, isStaffRole, type SessionUser } from '@/lib/roles'
 
@@ -164,7 +165,13 @@ async function ownsFile(user: SessionUser, path: string) {
     .select({ id: bookingFacts.bookingId })
     .from(bookingFacts)
     .innerJoin(bookings, eq(bookings.id, bookingFacts.bookingId))
-    .where(and(theirs, sql`${bookingFacts.screenshot}->>'pathname' = ${path}`))
+    .where(
+      and(
+        theirs,
+        sql`${bookingFacts.screenshot}->>'pathname' = ${path}`,
+        proofOpen,
+      ),
+    )
     .limit(1)
   return Boolean(fact)
 }
