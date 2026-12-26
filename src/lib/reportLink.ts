@@ -7,11 +7,16 @@ import { sign } from './token'
  * ключ от подписи сессии: одно вместо другого не подставить.
  */
 const reportKey = (id: string) => sign(`client-report:${id}`)
+const docKey = (id: string) => sign(`document:${id}`)
 
 export const reportHref = (id: string) => `/report/${id}/${reportKey(id)}`
+export const docHref = (id: string) => `/doc/${id}/${docKey(id)}`
 
-export function isReportKey(id: string, key: string) {
-  const expected = Buffer.from(reportKey(id))
-  const given = Buffer.from(key)
+function same(own: string, asked: string) {
+  const expected = Buffer.from(own)
+  const given = Buffer.from(asked)
   return expected.length === given.length && timingSafeEqual(expected, given)
 }
+
+export const isReportKey = (id: string, key: string) => same(reportKey(id), key)
+export const isDocKey = (id: string, key: string) => same(docKey(id), key)

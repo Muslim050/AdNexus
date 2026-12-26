@@ -19,6 +19,7 @@ const FOLDER_RIGHT: Record<FileFolder, Right> = {
   logos: 'clients.write',
   facts: 'facts.write',
   costs: 'costs.write',
+  documents: 'documents.write',
 }
 
 /**

@@ -6,9 +6,14 @@ import {
   bookingMaterials,
   bookings,
   contracts,
+  documents,
 } from '@/db/schema'
 import { getCurrentUser } from '@/lib/auth'
-import { visibleBookings, visibleContracts } from '@/lib/data/clientScope'
+import {
+  ownContract,
+  visibleBookings,
+  visibleContracts,
+} from '@/lib/data/clientScope'
 import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
 import { can, isStaffRole, type SessionUser } from '@/lib/roles'
 
@@ -50,6 +55,11 @@ export async function GET(request: Request) {
     path.startsWith('contracts/') &&
     (await foreignContract(user, path))
   ) {
+    return new Response('Нет доступа', { status: 403 })
+  }
+
+  // Подписанный документ чужого клиента — тоже.
+  if (path.startsWith('documents/') && (await foreignDocument(user, path))) {
     return new Response('Нет доступа', { status: 403 })
   }
 
@@ -105,6 +115,19 @@ async function foreignContract(user: SessionUser, path: string) {
     .select({ id: contracts.id })
     .from(contracts)
     .where(and(sql`${contracts.file}->>'pathname' = ${path}`, not(visible)))
+    .limit(1)
+  return !!found
+}
+
+/** Скан документа, который человеку не виден. */
+async function foreignDocument(user: SessionUser, path: string) {
+  if (!can(user, 'documents.read')) return true
+  const visible = ownContract(documents.contractId, user, 'documents.read')
+  if (!visible) return false
+  const [found] = await getDb()
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(sql`${documents.file}->>'pathname' = ${path}`, not(visible)))
     .limit(1)
   return !!found
 }

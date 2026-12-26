@@ -11,6 +11,7 @@ import { advertiserOptions } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
 import { reportsOf } from '@/lib/data/clientReports'
 import { costsOf } from '@/lib/data/costs'
+import { documentsOf } from '@/lib/data/documents'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
 import { orderCatalog } from '@/lib/data/orderCatalog'
@@ -34,10 +35,13 @@ async function Plan({
 }: Pick<PageProps<'/orders/plans/[id]'>, 'params'>) {
   const user = await requireSection('/orders')
   const { id } = await params
-  const [plan, reports, costs] = await Promise.all([
+  const [plan, reports, costs, documents] = await Promise.all([
     orderPlan(id),
     can(user, 'reports.read') && isUuid(id) ? reportsOf({ orderId: id }) : null,
     can(user, 'costs.read') ? costsOf({ orderId: id }) : null,
+    can(user, 'documents.read') && isUuid(id)
+      ? documentsOf({ orderId: id })
+      : null,
   ])
   if (!plan) {
     return (
@@ -79,6 +83,7 @@ async function Plan({
       plan={plan}
       reports={reports}
       costs={costs}
+      documents={documents}
       role={user.role}
       today={todayTashkent()}
       editing={editing}

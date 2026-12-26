@@ -30,8 +30,8 @@ describe('proxy', () => {
     assert.equal(target('/login'), null)
   })
 
-  it('без сессии открыт только отчёт клиенту и его скриншоты', () => {
-    for (const open of ['/report/a/b', '/api/report/a/b/0']) {
+  it('без сессии открыты только ссылки клиенту и скриншоты отчёта', () => {
+    for (const open of ['/report/a/b', '/api/report/a/b/0', '/doc/a/b']) {
       assert.equal(target(open), null)
       assert.equal(target(open, { headers: { cookie } }), null)
     }
@@ -42,6 +42,13 @@ describe('proxy', () => {
       '/reports/a/b',
       '/api/report/a/b/0/1',
       '/api/files/report/a/b',
+      '/doc',
+      '/doc/a',
+      '/doc/a/b/c',
+      '/doc/a/b/0',
+      '/docs/a/b',
+      '/api/doc/a/b',
+      '/orders/doc/a/b',
       '/orders/report/a/b',
       '/api/files',
     ]) {
@@ -150,6 +157,11 @@ describe('серверные действия', () => {
       addCost: 'costs.write',
       deleteCost: 'costs.write',
       setCostApproved: 'costs.approve',
+      issueDocument: 'documents.write',
+      voidDocument: 'documents.write',
+      signDocument: 'documents.write',
+      unsignDocument: 'documents.write',
+      saveSeller: 'seller.write',
       createReport: 'reports.write',
       revokeReport: 'reports.write',
       createAdvertiser: 'clients.create',

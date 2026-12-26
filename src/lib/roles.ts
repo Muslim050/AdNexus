@@ -164,6 +164,20 @@ export const RIGHTS = {
     all: COMMERCE,
     own: ['manager'],
   },
+  'documents.read': {
+    label: 'Смотреть счета, акты и спецификации',
+    all: MONEY,
+    own: ['manager'],
+  },
+  'documents.write': {
+    label: 'Создавать и аннулировать документы, прикладывать подписанный скан',
+    all: ['admin', 'director', 'finance'],
+    own: ['manager'],
+  },
+  'seller.write': {
+    label: 'Менять реквизиты продавца для документов',
+    all: ['admin', 'director', 'finance'],
+  },
   'clients.read': {
     label: 'Смотреть карточки клиентов',
     all: [...MONEY, 'manager'],

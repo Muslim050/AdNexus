@@ -35,6 +35,8 @@ const LEAD = {
     ofContract(
       sql`select r.contract_id from client_reports r where r.id = ${id}`,
     ),
+  document: (id) =>
+    ofContract(sql`select d.contract_id from documents d where d.id = ${id}`),
   link: (id) =>
     ofClient(sql`select l.agency_id from agency_brands l where l.id = ${id}`),
   booking: (id) => ofBooking(sql`select ${id}`),

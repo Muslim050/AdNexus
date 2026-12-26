@@ -8,6 +8,7 @@ import { addContractPayment } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
 import { CostsBlock } from '@/components/costs/CostsBlock'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
+import { DocumentsBlock } from '@/components/documents/DocumentsBlock'
 import { shortDay } from '@/components/orders/shortDay'
 import { PaymentForm } from '@/components/payments/PaymentForm'
 import { PaymentParts } from '@/components/payments/PaymentParts'
@@ -16,6 +17,7 @@ import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Button } from '@/components/ui/Button'
 import type { ReportRow } from '@/lib/data/clientReports'
 import type { CostRow } from '@/lib/data/costs'
+import type { DocumentRow } from '@/lib/data/documents'
 import type { ContractFinance } from '@/lib/data/finance'
 import { formatDay } from '@/lib/dates'
 import { can, type Role } from '@/lib/roles'
@@ -30,6 +32,7 @@ export function ContractFinanceView({
   finance: f,
   reports,
   costs,
+  documents,
   role,
 }: {
   finance: ContractFinance
@@ -37,6 +40,8 @@ export function ContractFinanceView({
   reports: ReportRow[] | null
   /** null — затраты этой роли не показываем. */
   costs: CostRow[] | null
+  /** null — документы этой роли не показываем. */
+  documents: DocumentRow[] | null
   role: Role
 }) {
   const canPay = can({ role }, 'payments.write')
@@ -185,6 +190,8 @@ export function ContractFinanceView({
         {costs && f.orders.length > 0 && (
           <CostsBlock costs={costs} orders={f.orders} role={role} />
         )}
+
+        {documents && <DocumentsBlock documents={documents} role={role} />}
 
         {reports && (
           <ReportsBlock

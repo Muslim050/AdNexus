@@ -31,6 +31,7 @@ import {
   type ManagerChoice,
 } from '@/components/calendar/BookingFields'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
+import { DocumentsBlock } from '@/components/documents/DocumentsBlock'
 import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { MoneyAction } from '@/components/payments/MoneyAction'
@@ -42,6 +43,7 @@ import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Button } from '@/components/ui/Button'
 import type { ReportRow } from '@/lib/data/clientReports'
 import type { CostRow } from '@/lib/data/costs'
+import type { DocumentRow } from '@/lib/data/documents'
 import { Block, Item } from '@/components/ui/DetailBlock'
 import { FormError } from '@/components/ui/FormError'
 import { Modal } from '@/components/ui/Modal'
@@ -70,6 +72,8 @@ interface Props {
   reports: ReportRow[] | null
   /** null — затраты этой роли не показываем. */
   costs: CostRow[] | null
+  /** null — документы этой роли не показываем. */
+  documents: DocumentRow[] | null
   role: Role
   today: string
   /** Справочники для правки; null — заказ только смотрят. */
@@ -88,6 +92,7 @@ export function PlanDetails({
   plan,
   reports,
   costs,
+  documents,
   role,
   today,
   editing,
@@ -284,6 +289,17 @@ export function PlanDetails({
             adding={{
               orderId: plan.id,
               items: items.map(({ id, name }) => ({ id, name })),
+            }}
+            role={role}
+          />
+        )}
+
+        {documents && (
+          <DocumentsBlock
+            documents={documents}
+            issuing={{
+              orderId: plan.id,
+              left: Math.max(0, sumMoney([s.total, -s.paid])),
             }}
             role={role}
           />

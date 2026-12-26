@@ -19,6 +19,7 @@ import {
 import type { ReportData } from '../lib/clientReport'
 import type { AdvertiserKind, AdvertiserStatus } from '../lib/advertisers'
 import type { BookingStatus } from '../lib/bookings'
+import type { DocData, DocKind } from '../lib/documents'
 import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
 import type { FormatKind } from '../lib/formats'
@@ -772,6 +773,75 @@ export const bookingEventReads = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.eventId, t.userId] })],
+)
+
+/** Реквизиты продавца для документов. Строка одна: продавец у платформы один. */
+export const seller = pgTable(
+  'seller',
+  {
+    id: integer('id').primaryKey().default(1),
+    legalName: text('legal_name').notNull(),
+    /** Адрес, ИНН, счёт и банк — как их печатать. */
+    requisites: text('requisites').notNull().default(''),
+    /** Кто подписывает: должность и имя. */
+    signer: text('signer').notNull().default(''),
+    /** Строка об НДС под итогом. */
+    vatNote: text('vat_note').notNull().default(''),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check('seller_single_check', sql`${t.id} = 1`)],
+)
+
+export const DOC_REQUEST_INDEX = 'documents_request_unique'
+/** Скан — у одного документа: убирают его, удаляется и файл. */
+export const DOC_FILE_INDEX = 'documents_file_unique'
+
+/**
+ * Счета, акты и спецификации заказа. `data` — снимок: выданный документ не
+ * меняется, правка идёт новой версией с тем же номером. Действует последняя
+ * версия номера; аннулировали её — прежние не оживают.
+ */
+export const documents = pgTable(
+  'documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<DocKind>().notNull(),
+    /** Подряд по каждому виду документа. */
+    number: integer('number').notNull(),
+    version: integer('version').notNull(),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id),
+    /** Заказ отменили — документ остаётся у договора. */
+    orderId: uuid('order_id').references(() => orders.id, {
+      onDelete: 'set null',
+    }),
+    data: jsonb('data').$type<DocData>().notNull(),
+    /** Подписанный скан. Пусто — это ещё проект документа. */
+    file: jsonb('file').$type<AttachedFile>(),
+    signedBy: text('signed_by').notNull().default(''),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: text('voided_by').notNull().default(''),
+    /** До какого дня документ открывается по ссылке без входа. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** Ключ открытой формы: повтор отправки второй документ не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex(DOC_REQUEST_INDEX).on(t.requestKey),
+    uniqueIndex(DOC_FILE_INDEX).on(sql`(${t.file}->>'pathname')`),
+    uniqueIndex('documents_number_unique').on(t.kind, t.number, t.version),
+    index('documents_contract_idx').on(t.contractId, t.createdAt),
+    index('documents_order_idx').on(t.orderId),
+    // Подписанное не аннулируют: сначала убирают скан.
+    check(
+      'documents_signed_check',
+      sql`${t.file} is null or ${t.voidedAt} is null`,
+    ),
+  ],
 )
 
 export const REPORT_REQUEST_INDEX = 'client_reports_request_unique'

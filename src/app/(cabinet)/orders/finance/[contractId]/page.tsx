@@ -8,6 +8,7 @@ import { Loader } from '@/components/ui/Loader'
 import { requireSection } from '@/lib/auth'
 import { reportsOf } from '@/lib/data/clientReports'
 import { costsOf } from '@/lib/data/costs'
+import { documentsOf } from '@/lib/data/documents'
 import { contractFinance } from '@/lib/data/finance'
 import { isUuid } from '@/lib/packages'
 import { can } from '@/lib/roles'
@@ -29,12 +30,15 @@ async function Contract({
 }: Pick<PageProps<'/orders/finance/[contractId]'>, 'params'>) {
   const user = await requireSection('/orders')
   const { contractId } = await params
-  const [finance, reports, costs] = await Promise.all([
+  const [finance, reports, costs, documents] = await Promise.all([
     contractFinance(contractId),
     can(user, 'reports.read') && isUuid(contractId)
       ? reportsOf({ contractId })
       : null,
     can(user, 'costs.read') ? costsOf({ contractId }) : null,
+    can(user, 'documents.read') && isUuid(contractId)
+      ? documentsOf({ contractId })
+      : null,
   ])
   if (!finance) {
     return (
@@ -58,6 +62,7 @@ async function Contract({
       finance={finance}
       reports={reports}
       costs={costs}
+      documents={documents}
       role={user.role}
     />
   )
