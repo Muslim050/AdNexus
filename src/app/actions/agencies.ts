@@ -83,15 +83,13 @@ export async function linkBrand(
 
   try {
     await writeAs(user, [
-      db
-        .insert(agencyBrands)
-        .values({
-          agencyId,
-          brandId,
-          startDate,
-          endDate,
-          createdBy: user.name,
-        }),
+      db.insert(agencyBrands).values({
+        agencyId,
+        brandId,
+        startDate,
+        endDate,
+        createdBy: user.name,
+      }),
     ])
   } catch (err) {
     if (isUniqueViolation(err, AGENCY_LINK_INDEX)) return ALREADY
