@@ -18,17 +18,18 @@ import { DatePicker } from '@/components/ui/DatePicker'
 import { Field, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
 import { useToast } from '@/components/ui/Toast'
-import { CLEARANCE, clearanceOf } from '@/lib/clearance'
+import { contractBadge } from '@/lib/clearance'
 import type { ContractClearance as Info, Permit } from '@/lib/data/clearance'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { useDraftRef, useFocusFirstError } from '@/lib/draft'
 import { formatPercent, formatSum, type FormState } from '@/lib/forms'
 import { safeAction } from '@/lib/safeAction'
+import { todayTashkent } from '@/lib/week'
 
 /** «Допуск к публикации» договора: состояние, разрешение и его история. */
 export function ContractClearance({
   contractId,
-  clearance: { late, prepayPercent, permits },
+  clearance: { late, unpaid, prepayPercent, permits },
   canGrant,
 }: {
   contractId: string
@@ -41,7 +42,7 @@ export function ContractClearance({
   const panel = useRef<HTMLDivElement>(null)
   const active = permits.find((p) => p.active)
   const until = active?.untilDate ?? null
-  const { state } = clearanceOf({ late, need: 0, prepaid: 0, until })
+  const badge = contractBadge({ late, until, unpaid })
 
   const open = () => {
     flushSync(() => setGranting(true))
@@ -80,8 +81,8 @@ export function ContractClearance({
       </div>
 
       <div className="space-y-2 border border-line bg-surface px-4 py-3 text-sm text-ink">
-        <Badge tone={CLEARANCE[state].tone} dot>
-          {CLEARANCE[state].label}
+        <Badge tone={badge.tone} dot>
+          {badge.label}
         </Badge>
         <p>
           {late === 0
@@ -90,6 +91,12 @@ export function ContractClearance({
               ? `Просрочено ${formatSum(late)}. Выпускать можно публикации с плановой датой до ${formatDay(until)} включительно.`
               : `Просрочено ${formatSum(late)}. Выпускать публикации договора нельзя, пока долг не погашен или выход не разрешил директор.`}
         </p>
+        {unpaid > 0 && (
+          <p>
+            Публикаций впереди без нужной предоплаты: {unpaid}. Выпускать их
+            нельзя.
+          </p>
+        )}
         {Number(prepayPercent) > 0 && (
           <p className="text-ink-soft">
             Предоплата {formatPercent(prepayPercent)}: до выхода столько должно
@@ -187,7 +194,7 @@ function PermitForm({
         hint="Последний плановый день публикации, включительно."
         error={state.errors?.until}
       >
-        <DatePicker name="until" defaultValue="" />
+        <DatePicker name="until" min={todayTashkent()} />
       </Field>
       <Field label="Причина" required error={state.errors?.reason}>
         <Textarea

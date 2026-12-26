@@ -38,6 +38,22 @@ export function clearanceOf(c: Omit<Clearance, 'state'>): Clearance {
   return { ...c, state: c.late > 0 ? 'permitted' : 'cleared' }
 }
 
+/**
+ * Метка договора. Предоплата у каждой публикации своя, поэтому «Есть допуск» —
+ * только когда её хватает всем, кто ещё не вышел.
+ */
+export const contractBadge = (c: {
+  late: number
+  until: string | null
+  /** Публикаций впереди без нужной предоплаты. */
+  unpaid: number
+}): { label: string; tone: BadgeTone } => {
+  const { state } = clearanceOf({ ...c, need: 0, prepaid: 0 })
+  return state !== 'blocked' && c.unpaid > 0
+    ? { label: 'Не хватает предоплаты', tone: 'danger' }
+    : CLEARANCE[state]
+}
+
 /** Почему допуска нет или на чём он держится. Кому суммы не видны — пусто. */
 export function clearanceNotes(c: Clearance): string[] {
   const notes: string[] = []

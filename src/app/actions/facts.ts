@@ -201,7 +201,13 @@ export async function saveFact(
         .values({ bookingId, ...values })
         .onConflictDoUpdate({
           target: bookingFacts.bookingId,
-          set: { ...values, updatedAt: new Date() },
+          set: {
+            ...values,
+            // Пока время выхода прежнее, ответ уже записан: договор с тех пор
+            // мог измениться, а правка показов или ссылки его не пересматривает.
+            paymentCleared: sql`case when booking_facts.outcome = 'published' and booking_facts.published_at = excluded.published_at then booking_facts.payment_cleared else excluded.payment_cleared end`,
+            updatedAt: new Date(),
+          },
         })
         .returning({
           materialApproved: bookingFacts.materialApproved,

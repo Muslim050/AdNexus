@@ -4,6 +4,7 @@ import {
   checksClearance,
   clearanceNotes,
   clearanceOf,
+  contractBadge,
   withoutTerms,
 } from './clearance'
 
@@ -48,6 +49,16 @@ describe('clearanceOf', () => {
       'Предоплата: зачтено 499,99 сум из 500 сум',
     ])
   })
+})
+
+it('метка договора: просрочка важнее, разрешение предоплату не прячет', () => {
+  const label = (late: number, until: string | null, unpaid: number) =>
+    contractBadge({ late, until, unpaid }).label
+  assert.equal(label(0, null, 0), 'Есть допуск')
+  assert.equal(label(0, null, 1), 'Не хватает предоплаты')
+  assert.equal(label(5, null, 1), 'Нет допуска')
+  assert.equal(label(5, '2027-01-10', 1), 'Не хватает предоплаты')
+  assert.equal(label(5, '2027-01-10', 0), 'По разрешению')
 })
 
 it('без сумм остаётся только «есть» или «нет»', () => {

@@ -629,6 +629,7 @@ export const bookings = pgTable(
   (t) => [
     index('bookings_date_idx').on(t.date, t.time),
     index('bookings_order_item_idx').on(t.orderItemId),
+    index('bookings_contract_idx').on(t.contractId),
     uniqueIndex('bookings_slot_unique').on(t.formatId, t.date, t.time),
     uniqueIndex(BOOKING_CHANNEL_INDEX)
       .on(t.channel, t.date, t.time)

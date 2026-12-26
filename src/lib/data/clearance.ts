@@ -38,7 +38,8 @@ export const clearanceAt = (which: SQL, at: SQL) => sql`(
       coalesce(m.paid, 0) as prepaid,
       (select max(r.until_date) from publication_permits r
         where r.contract_id = b.contract_id and r.until_date >= b.date
-          and r.created_at <= b.at and (r.revoked_at is null or r.revoked_at > b.at)) as until
+          -- Время выхода вносят до минуты, поэтому и выдачу сравниваем так же.
+          and date_trunc('minute', r.created_at) <= b.at and (r.revoked_at is null or r.revoked_at > b.at)) as until
     from asked b
     join debts d on d.contract_id = b.contract_id and d.at = b.at
     left join order_items i on i.id = b.order_item_id
@@ -100,9 +101,17 @@ export async function clearancesOf(
  * проверяет `contractFinance`: клиенту этого не отдаём.
  */
 export async function contractClearance(contractId: string) {
-  const [{ rows }, [terms], permits] = await Promise.all([
+  const today = todayTashkent()
+  const [{ rows }, unpaid, [terms], permits] = await Promise.all([
     getDb().execute<{ late: string }>(
       sql`select coalesce(sum(l.due), 0) as late from ${lateCharges(sql`${contractId}::uuid`, sql`now()`)} l`,
+    ),
+    getDb().execute<{ count: string }>(
+      sql`select count(*) as count from ${clearanceAt(
+        sql`b.contract_id = ${contractId}::uuid and b.date >= ${today}::date
+          and not exists (select 1 from booking_facts f where f.booking_id = b.id)`,
+        sql`now()`,
+      )} x where x.prepaid < x.need`,
     ),
     getDb()
       .select({ prepayPercent: contracts.prepayPercent })
@@ -114,9 +123,10 @@ export async function contractClearance(contractId: string) {
       .where(eq(publicationPermits.contractId, contractId))
       .orderBy(desc(publicationPermits.createdAt), desc(publicationPermits.id)),
   ])
-  const today = todayTashkent()
   return {
     late: Number(rows[0].late),
+    /** Публикаций впереди, за которые предоплата не зачтена. */
+    unpaid: Number(unpaid.rows[0].count),
     prepayPercent: terms?.prepayPercent ?? '0',
     permits: permits.map((p) => ({
       id: p.id,

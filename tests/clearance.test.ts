@@ -14,8 +14,10 @@ import {
   payments,
   publicationPermits,
 } from '@/db/schema'
+import { ContractClearance } from '@/components/clearance/ContractClearance'
 import { SlotClearance } from '@/components/clearance/SlotClearance'
 import { FactBlock } from '@/components/facts/FactBlock'
+import { ConfirmProvider } from '@/components/ui/Confirm'
 import { ToastProvider } from '@/components/ui/Toast'
 import { grantPermit, revokePermit } from '@/app/actions/clearance'
 import { createContract, updateContract } from '@/app/actions/contracts'
@@ -613,7 +615,51 @@ describe('факт', () => {
     assert.equal(await state((await post(own)).id), 'cleared')
   })
 
-  it('удалили и внесли снова — тот же итог; правка считает заново', async () => {
+  it('правка факта отметку не трогает, что бы ни стало с договором', async () => {
+    const when = addDays(today, -2)
+    // Вышла чисто, потом подняли предоплату и приняли просроченную заявку.
+    const own = await brand()
+    await setContract(own, { paymentDate: due })
+    const request = await post(own, {
+      status: 'sent',
+      createdAt: at(addDays(today, -20)),
+    })
+    const clean = await post(own, { date: when })
+    assert.equal((await release(clean.id, when)).cleared, true)
+    await setContract(own, { prepayPercent: '50' })
+    assert.equal((await release(clean.id, when)).cleared, true)
+    await setContract(own, { prepayPercent: '0' })
+    const setStatus = (id: string, status: 'sent' | 'active') =>
+      getDb().update(bookings).set({ status }).where(eq(bookings.id, id))
+    await setStatus(request.id, 'active')
+    const again = await release(clean.id, when)
+    assert.equal(again.cleared, true)
+    assert.match(again.message, /стыковалась/)
+
+    // Вышла с нарушением, потом долг спрятали в заявку.
+    const { own: other, debt } = await debtor()
+    const broken = await post(other, { date: when })
+    assert.equal((await release(broken.id, when)).cleared, false)
+    await setStatus(debt.id, 'sent')
+    const hidden = await release(broken.id, when)
+    assert.equal(hidden.cleared, false)
+    assert.match(hidden.message, /расхождение/)
+    assert.equal((await bookingRow(broken.id)).status, 'active')
+  })
+
+  it('разрешили и выпустили в одну минуту — нарушения нет', async () => {
+    const when = addDays(today, -2)
+    const { own } = await debtor()
+    const [same, before] = [
+      await post(own, { date: when }),
+      await post(own, { date: when }),
+    ]
+    await permitted(own, soon, new Date(at(when).getTime() + 40_000))
+    assert.equal((await release(same.id, when)).cleared, true)
+    assert.equal((await release(before.id, when, '11:59')).cleared, false)
+  })
+
+  it('удалили и внесли снова — тот же итог; новое время считает заново', async () => {
     const when = addDays(today, -2)
     const { own } = await debtor()
     const out = await post(own, { date: when })
@@ -916,6 +962,41 @@ describe('кто что видит', () => {
     succeeded(await as(staff.admin, () => revokePermit(permit.id)))
     const [revoked] = (await seen(staff.admin))!.permits
     assert.deepEqual([revoked.active, revoked.replaced], [false, false])
+  })
+
+  it('страница договора не пишет «Есть допуск», пока не хватает предоплаты', async () => {
+    const own = await brand()
+    await setContract(own, { prepayPercent: '50' })
+    const row = await post(own)
+    // Вчерашняя без факта уже не выходит, а у вышедшей ответ записан в факте.
+    await post(own, { date: addDays(today, -1) })
+    const out = await post(own, { date: today })
+    await getDb().insert(bookingFacts).values({
+      bookingId: out.id,
+      outcome: 'missed',
+      createdBy: 'тест',
+    })
+    const page = async () => {
+      const block = React.createElement(ContractClearance, {
+        contractId: own.contract.id,
+        clearance: await contractClearance(own.contract.id),
+        canGrant: true,
+      })
+      return renderToStaticMarkup(
+        React.createElement(
+          ToastProvider,
+          null,
+          React.createElement(ConfirmProvider, null, block),
+        ),
+      ).replace(/\s/g, ' ')
+    }
+    const short = await page()
+    assert.match(short, /Не хватает предоплаты.*без нужной предоплаты: 1\./)
+    assert.doesNotMatch(short, /Есть допуск/)
+    await paid(row.id, '250000')
+    const full = await page()
+    assert.match(full, /Есть допуск/)
+    assert.doesNotMatch(full, /без нужной предоплаты/)
   })
 
   it('карточка и форма факта предупреждают; без сумм — тем, кому их не видно', async () => {
