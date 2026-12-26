@@ -29,7 +29,7 @@ import {
 import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
-import { DUE_KEPT } from '@/lib/clearance'
+import { DUE_KEPT, lateKept } from '@/lib/clearance'
 import {
   blockText,
   isOver,
@@ -45,7 +45,7 @@ import {
   lockChannels,
   type Placed,
 } from '@/lib/data/channels'
-import { hasOverdue } from '@/lib/data/clearance'
+import { hasOverdue, isLateKept, keepsLate } from '@/lib/data/clearance'
 import { lockFormat } from '@/lib/data/formats'
 import { usedMaterials } from '@/lib/data/materials'
 import { keepsOffer, lockOffers, offerRefusal } from '@/lib/data/offers'
@@ -840,8 +840,8 @@ async function removeItems(
   // Сначала запираем строки: выплата, факт, материал и отметка услуги, которые
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
   // не найдут брони. Условие общее на все позиции: снимаем всё или ничего.
-  const [, , , , , materials, [returned], removed, items, [cancelled]] =
-    await writeAs(user, [
+  const remove = () =>
+    writeAs(user, [
       lockContract(
         sql`(select o.contract_id from ${orders} o where o.id = ${orderId}::uuid)`,
       ),
@@ -864,6 +864,12 @@ async function removeItems(
         .where(inArray(orderServices.orderItemId, scope))
         .orderBy(asc(orderServices.id))
         .for('update'),
+      // Снятая позиция унесла бы просроченный долг.
+      keepsLate(
+        can(user, 'clearance.grant')
+          ? sql`false`
+          : sql`(c.order_item_id in (${scope}) or c.booking_id in (select b.id from ${bookings} b where b.order_item_id in (${scope})))`,
+      ),
       db
         .select({ file: bookingMaterials.file })
         .from(bookingMaterials)
@@ -906,6 +912,15 @@ async function removeItems(
         )
         .returning({ number: orders.number }),
     ])
+  let done: Awaited<ReturnType<typeof remove>>
+  try {
+    done = await remove()
+  } catch (err) {
+    if (!isLateKept(err)) throw err
+    refresh()
+    return { error: lateKept(itemId ? 'снять позицию' : 'отменить заказ') }
+  }
+  const [, , , , , , materials, [returned], removed, items, [cancelled]] = done
   if (!items.length) {
     refresh()
     return { error: await removalRefusal(orderId, itemId, seen, user) }

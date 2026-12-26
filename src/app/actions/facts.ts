@@ -14,10 +14,10 @@ import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
-import { clearedAt } from '@/lib/data/clearance'
+import { clearedAt, isLateKept, keepsLate } from '@/lib/data/clearance'
 import { isInReport } from '@/lib/data/clientReports'
 import { BOOKING_GONE } from '@/lib/bookings'
-import { checksClearance } from '@/lib/clearance'
+import { MISS_KEPT, checksClearance, lateKept } from '@/lib/clearance'
 import { lockBooking } from '@/lib/data/materials'
 import {
   VERDICT,
@@ -35,6 +35,7 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
+import { can } from '@/lib/roles'
 import { addStat, unsourced } from '@/lib/data/stats'
 import { isUuid } from '@/lib/packages'
 import { isStatStatus } from '@/lib/stats'
@@ -186,8 +187,14 @@ export async function saveFact(
   let saved: Pick<BookingFact, 'materialApproved' | 'paymentCleared'>
   let toReview: boolean
   try {
-    const [, stat, rows] = await db.batch([
+    const [, , stat, rows] = await db.batch([
       lockBooking(bookingId),
+      // «Не вышла» убирает публикацию из долга.
+      keepsLate(
+        published || can(user, 'clearance.grant')
+          ? sql`false`
+          : sql`c.booking_id = ${bookingId}::uuid`,
+      ),
       addStat({
         bookingId,
         value: values.impressions,
@@ -217,6 +224,13 @@ export async function saveFact(
     saved = rows[0]
     toReview = stat.rows.length > 0
   } catch (err) {
+    if (isLateKept(err)) {
+      return {
+        error: can(user, 'money.read')
+          ? lateKept('отметить «Не вышла»')
+          : MISS_KEPT,
+      }
+    }
     // Бронь сняли после проверки выше: факт не записан.
     if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
     throw err

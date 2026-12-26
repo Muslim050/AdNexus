@@ -16,6 +16,7 @@ import {
   type BookingEventKind,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { lateKept } from '@/lib/clearance'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
 import {
@@ -34,6 +35,7 @@ import {
   lockChannels,
   type Placed,
 } from '@/lib/data/channels'
+import { isLate } from '@/lib/data/clearance'
 import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
@@ -68,6 +70,8 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 /** «Отправлен» — заявка: её правит и отменяет рекламодатель. */
 const NOT_A_REQUEST =
   'Публикация входит в заказ — вернуть её в «Отправлен» нельзя'
+
+const TO_REQUEST = 'вернуть бронь в «Отправлен»'
 
 interface BookingValues {
   date: string
@@ -427,6 +431,7 @@ async function editableBooking(id: string, user: SessionUser) {
       contractClientId: contracts.advertiserId,
       clientManagerId,
       hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
+      late: isLate(id),
     })
     .from(bookings)
     .leftJoin(contracts, eq(contracts.id, bookings.contractId))
@@ -601,6 +606,49 @@ async function paidRefusal(
   return Object.keys(errors).length ? errors : null
 }
 
+/**
+ * Просроченную публикацию из долга не выводим: ни в заявки, ни в другой договор,
+ * ни меньшей суммой. Директору и admin можно: они и так вправе её выпустить.
+ */
+const keepsDebt = (
+  id: string,
+  values: BookingValues,
+  status: BookingStatus,
+  inOrder: boolean,
+) =>
+  // У публикации заказа договор и сумму форма не меняет.
+  sql`(not (${status}::text = 'sent' or (${!inOrder}::boolean and (
+      bookings.contract_id is distinct from ${values.contractId}::uuid
+      or ${values.amount}::numeric < bookings.amount)))
+    or not ${isLate(id)})`
+
+/** Ошибки у полей, которые не дала изменить просрочка; null — дело не в ней. */
+async function debtRefusal(
+  id: string,
+  values: BookingValues,
+  status: BookingStatus,
+  user: SessionUser,
+) {
+  const [row] = await getDb()
+    .select({
+      contractId: bookings.contractId,
+      amount: bookings.amount,
+      late: isLate(id),
+    })
+    .from(bookings)
+    .where(and(eq(bookings.id, id), writableBookings(user, 'bookings.write')))
+  if (!row?.late) return null
+  const errors: Record<string, string> = {}
+  if (status === 'sent') errors.status = lateKept(TO_REQUEST)
+  if (row.contractId !== values.contractId) {
+    errors.contractId = lateKept('сменить договор')
+  }
+  if (Number(values.amount) < Number(row.amount)) {
+    errors.amount = lateKept('уменьшить сумму')
+  }
+  return Object.keys(errors).length ? errors : null
+}
+
 /** Правка брони. Сдвиг даты или времени попадает в историю переносов. */
 export async function updateBooking(
   _prev: FormState,
@@ -682,6 +730,10 @@ export async function updateBooking(
               ? isNull(bookings.file)
               : undefined,
             existing.orderItemId ? undefined : keepsPaid(values, keepAmount),
+            // Заявка рекламодателя в долг не входит.
+            user.role === 'advertiser' || can(user, 'clearance.grant')
+              ? undefined
+              : keepsDebt(id, values, status, !!existing.orderItemId),
             // Принятую бронь рекламодатель не правит, даже если её приняли,
             // пока он сохранял.
             // Сумму оставляем или пересчитываем по прежним формату, договору,
@@ -766,6 +818,10 @@ export async function updateBooking(
           ? { error: 'По заявке уже есть оплата — изменить её может менеджер' }
           : { errors: paid }
       }
+      const debt = can(user, 'clearance.grant')
+        ? null
+        : await debtRefusal(id, values, status, user)
+      if (debt) return { errors: debt }
       return {
         error:
           'Бронь успели принять, изменить или снять. Закройте форму и проверьте карточку',
@@ -796,7 +852,8 @@ export async function setBookingStatus(
   const foreign = await notYourClient('bookings.status', 'booking', id, user)
   if (foreign) return foreign
   const db = getDb()
-  const [updated] = await writeAs(user, [
+  const [, updated] = await writeAs(user, [
+    lockBooking(id),
     db
       .update(bookings)
       .set({ status })
@@ -804,16 +861,21 @@ export async function setBookingStatus(
         and(
           eq(bookings.id, id),
           status === 'sent' ? isNull(bookings.orderItemId) : undefined,
+          status === 'sent' && !can(user, 'clearance.grant')
+            ? sql`not ${isLate(id)}`
+            : undefined,
         ),
       )
       .returning({ id: bookings.id }),
   ])
   if (!updated.length) {
     const [kept] = await db
-      .select({ id: bookings.id })
+      .select({ orderItemId: bookings.orderItemId })
       .from(bookings)
       .where(eq(bookings.id, id))
-    return { error: kept ? NOT_A_REQUEST : BOOKING_GONE }
+    refresh()
+    if (!kept) return { error: BOOKING_GONE }
+    return { error: kept.orderItemId ? NOT_A_REQUEST : lateKept(TO_REQUEST) }
   }
   refresh()
   return { ok: true }
@@ -872,6 +934,7 @@ export async function deleteBooking(
             user.role === 'advertiser' ? [] : seen,
           ),
           sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
+          can(user, 'clearance.grant') ? undefined : sql`not ${isLate(id)}`,
         ),
       )
       .returning({ id: bookings.id, file: bookings.file }),
@@ -888,7 +951,9 @@ export async function deleteBooking(
           ? 'По заявке уже есть оплата или факт публикации — обратитесь к менеджеру'
           : left.row.hasFact
             ? 'По брони есть факт публикации — сначала удалите его'
-            : 'Оплата брони изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз',
+            : left.row.late && !can(user, 'clearance.grant')
+              ? lateKept('снять бронь')
+              : 'Оплата брони изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз',
     }
   }
   const files = new Map(

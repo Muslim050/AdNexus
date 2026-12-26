@@ -3,18 +3,40 @@ import { desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { contracts, publicationPermits } from '@/db/schema'
 import { clearanceOf, type Clearance } from '@/lib/clearance'
+import { hasPgCode } from '@/lib/forms'
 import { todayTashkent } from '@/lib/week'
-import { chargesAt, creditedSql } from './payments'
+import { charges, chargesAt, creditedSql } from './payments'
 
-/** Просроченные строки договора на момент `at` — как «Просрочено» в «Финансах». */
-const lateCharges = (contractId: SQL, at: SQL) => sql`(
-  select c.due from ${chargesAt(at)} c
-  where c.contract_id = ${contractId} and c.owed and c.due > 0
-    and c.pay_by < (${at} at time zone 'Asia/Tashkent')::date)`
+/**
+ * Просроченные строки `which` (условие на `c`) на момент `at` — как «Просрочено» в
+ * «Финансах».
+ */
+const lateRows = (which: SQL, at?: SQL) => sql`(
+  select c.due from ${at ? chargesAt(at) : charges} c
+  where ${which} and c.owed and c.due > 0
+    and c.pay_by < (${at ?? sql`now()`} at time zone 'Asia/Tashkent')::date)`
+const lateCharges = (contractId: SQL, at: SQL) =>
+  lateRows(sql`c.contract_id = ${contractId}`, at)
 
 /** Есть ли по договору просрочка прямо сейчас. */
 export const hasOverdue = (contractId: SQL) =>
   sql`exists (select 1 from ${lateCharges(contractId, sql`now()`)} l)`
+
+/** Просрочена ли сама публикация. */
+export const isLate = (bookingId: string) =>
+  sql<boolean>`exists (select 1 from ${lateRows(sql`c.booking_id = ${bookingId}::uuid`)} l)`
+
+/**
+ * Запрос батча после блокировок: если среди строк `which` (условие на `c`) есть
+ * просроченная, отменяет всё делением на ноль — ловит `isLateKept`. Для действий,
+ * где условием в самой записи не обойтись.
+ */
+export const keepsLate = (which: SQL) =>
+  getDb().execute(
+    sql`select 1 / (case when exists (select 1 from ${lateRows(which)} l) then 0 else 1 end) as ok`,
+  )
+
+export const isLateKept = (err: unknown) => hasPgCode(err, '22012')
 
 /**
  * Допуск публикаций `which` (условие на `b`) на момент `at`: просрочка по

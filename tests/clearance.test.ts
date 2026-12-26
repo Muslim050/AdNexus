@@ -20,9 +20,18 @@ import { FactBlock } from '@/components/facts/FactBlock'
 import { ConfirmProvider } from '@/components/ui/Confirm'
 import { ToastProvider } from '@/components/ui/Toast'
 import { grantPermit, revokePermit } from '@/app/actions/clearance'
+import {
+  deleteBooking,
+  setBookingStatus,
+  updateBooking,
+} from '@/app/actions/bookings'
 import { createContract, updateContract } from '@/app/actions/contracts'
 import { deleteFact, saveFact } from '@/app/actions/facts'
-import { setPaymentDue } from '@/app/actions/orders'
+import {
+  cancelOrder,
+  removeOrderItem,
+  setPaymentDue,
+} from '@/app/actions/orders'
 import { bookingsBetween } from '@/lib/data/bookings'
 import { contractClearance } from '@/lib/data/clearance'
 import { factsForReport, listFacts } from '@/lib/data/facts'
@@ -33,6 +42,7 @@ import { addDays, todayTashkent } from '@/lib/week'
 import { cabinet, linked } from './db/market'
 import {
   as,
+  bookingForm,
   bookingRow,
   brand,
   changesNothing,
@@ -42,6 +52,7 @@ import {
   forbidden,
   format,
   formData,
+  orderRows,
   pack,
   person,
   placed,
@@ -860,6 +871,181 @@ describe('срок и предоплату не меняют в обход до�
       revalidated.clear()
       succeeded(await act())
       assert.ok(revalidated.has('/today') && revalidated.has('/facts'))
+    }
+  })
+})
+
+describe('просроченную публикацию не выводят из долга в обход допуска', () => {
+  type Row = Awaited<ReturnType<typeof bookingRow>>
+  const save = (who: Person, row: Row, over: Record<string, string>) =>
+    as(who, () =>
+      updateBooking(
+        {},
+        bookingForm(row, {
+          managerId: staff.manager.id,
+          campaignName: 'Кампания',
+          ...over,
+        }),
+      ),
+    )
+  const miss = (who: Person, id: string) =>
+    as(who, () =>
+      saveFact(
+        {},
+        formData({ bookingId: id, outcome: 'missed', comment: 'не вышла' }),
+      ),
+    )
+  /** Ещё один договор того же клиента. */
+  const second = async (own: Client) =>
+    (
+      await getDb()
+        .insert(contracts)
+        .values({ advertiserId: own.id, number: crypto.randomUUID() })
+        .returning()
+    )[0]
+  /** Заказ на две позиции с прошедшим сроком: публикация и услуга. */
+  const lateOrder = async () => {
+    const own = await brand()
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+      service(await format({ kind: 'service' })),
+    ])
+    await getDb()
+      .update(orders)
+      .set({ paymentDue: due })
+      .where(eq(orders.id, plan.id))
+    return { plan }
+  }
+
+  it('форма брони: статус, договор и сумму вниз — только директор и admin', async () => {
+    const { own, debt } = await debtor()
+    const other = await second(own)
+    for (const [field, value] of [
+      ['status', 'sent'],
+      ['contractId', other.id],
+      ['amount', '499999.99'],
+    ]) {
+      const { errors } = await changesNothing(() =>
+        save(staff.manager, debt, { [field]: value, comment: 'x' }),
+      )
+      assert.deepEqual(Object.keys(errors ?? {}), [field])
+      assert.match(errors![field], /просрочена.*директор или администратор/)
+    }
+    // Долг от этого не убывает.
+    succeeded(await save(staff.manager, debt, { comment: 'Уточнили' }))
+    succeeded(await save(staff.manager, debt, { status: 'reviewing' }))
+    succeeded(await save(staff.manager, debt, { amount: '500001' }))
+    succeeded(await save(staff.director, debt, { amount: '400000' }))
+    succeeded(await save(staff.admin, debt, { contractId: other.id }))
+  })
+
+  it('соседнюю публикацию без просрочки менеджер правит как раньше', async () => {
+    const { own } = await debtor()
+    const next = await post(own)
+    succeeded(await save(staff.manager, next, { amount: '1' }))
+    succeeded(await as(staff.manager, () => setBookingStatus(next.id, 'sent')))
+    succeeded(await as(staff.manager, () => deleteBooking(next.id)))
+  })
+
+  it('смена статуса и снятие брони', async () => {
+    const { debt } = await debtor()
+    const send = (who: Person) =>
+      as(who, () => setBookingStatus(debt.id, 'sent'))
+    const drop = (who: Person) => as(who, () => deleteBooking(debt.id))
+    for (const act of [send, drop]) {
+      const { error } = await changesNothing(() => act(staff.manager))
+      assert.match(error ?? '', /просрочена.*директор или администратор/)
+    }
+    succeeded(
+      await as(staff.manager, () => setBookingStatus(debt.id, 'reviewing')),
+    )
+    succeeded(await send(staff.director))
+    // Заявка уже не долг: её снимает и менеджер.
+    succeeded(await drop(staff.manager))
+    const { debt: another } = await debtor()
+    succeeded(await as(staff.admin, () => deleteBooking(another.id)))
+  })
+
+  it('«Не вышла»: причину видит тот, кому видны деньги', async () => {
+    const { debt } = await debtor()
+    const state = await changesNothing(() => miss(staff.manager, debt.id))
+    assert.match(state.error ?? '', /просрочена.*директор или администратор/)
+    for (const who of [staff.editor, staff.data]) {
+      const { error } = await changesNothing(() => miss(who, debt.id))
+      assert.match(error ?? '', /может только директор или администратор/)
+      assert.doesNotMatch(error ?? '', /просроч|оплат|долг/i)
+    }
+    // Выход записать можно всем, а вышедшую в «Не вышла» — снова нельзя.
+    await release(debt.id, addDays(today, -15))
+    await changesNothing(() => miss(staff.editor, debt.id))
+    succeeded(await miss(staff.director, debt.id))
+    // Она уже не долг: пояснение поправит и редактор.
+    succeeded(await miss(staff.editor, debt.id))
+  })
+
+  it('заказ: ни снять позицию, ни отменить', async () => {
+    const { plan } = await lateOrder()
+    for (const item of plan.items) {
+      const { error } = await changesNothing(() =>
+        as(staff.manager, () => removeOrderItem(plan.id, item.id, plan.seen)),
+      )
+      assert.match(error ?? '', /просрочена.*снять позицию/)
+    }
+    const { error } = await changesNothing(() =>
+      as(staff.manager, () => cancelOrder(plan.id, plan.seen)),
+    )
+    assert.match(error ?? '', /просрочена.*отменить заказ/)
+    succeeded(await as(staff.director, () => cancelOrder(plan.id, plan.seen)))
+  })
+
+  it('заказ: оплаченную позицию менеджер снимает и после срока', async () => {
+    const { plan } = await lateOrder()
+    const [post, service] = plan.items
+    await paid(plan.slots[0].id, String(post.amount))
+    const { seen } = await orderRows(plan.id)
+    succeeded(
+      await as(staff.manager, () => removeOrderItem(plan.id, post.id, seen)),
+    )
+    const left = await orderRows(plan.id)
+    assert.deepEqual(
+      left.items.map((i) => i.id),
+      [service.id],
+    )
+  })
+
+  it('погасили — менеджеру снова можно; в день срока — тоже', async () => {
+    const { own, debt } = await debtor()
+    await setContract(own, { paymentDate: today })
+    succeeded(await save(staff.manager, debt, { amount: '450000' }))
+    await setContract(own, { paymentDate: due })
+    await paid(debt.id, '450000')
+    succeeded(await as(staff.manager, () => setBookingStatus(debt.id, 'sent')))
+  })
+
+  it('просрочка появилась, пока правка ждала бронь, — отказ', async () => {
+    for (const act of [
+      (row: Row) => save(staff.manager, row, { amount: '1' }),
+      (row: Row) => as(staff.manager, () => setBookingStatus(row.id, 'sent')),
+      (row: Row) => as(staff.manager, () => deleteBooking(row.id)),
+      (row: Row) => miss(staff.manager, row.id),
+    ]) {
+      const { debt } = await debtor()
+      await getDb()
+        .update(bookings)
+        .set({ status: 'sent' })
+        .where(eq(bookings.id, debt.id))
+      const state = await during(
+        (tx) =>
+          tx.query(`update bookings set status = 'active' where id = $1`, [
+            debt.id,
+          ]),
+        () => act(debt),
+        1,
+      )
+      assert.match(
+        state.error ?? Object.values(state.errors ?? {})[0] ?? '',
+        /просрочена/,
+      )
     }
   })
 })
