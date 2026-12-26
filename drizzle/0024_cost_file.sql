@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "order_costs_file_unique" ON "order_costs" USING btree (("file"->>'pathname'));

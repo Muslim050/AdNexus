@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { COST_REQUEST_INDEX, orderCosts } from '@/db/schema'
+import { COST_FILE_INDEX, COST_REQUEST_INDEX, orderCosts } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
 import { dropFile } from '@/lib/blob'
 import { WHOLE_ORDER, isCostCategory } from '@/lib/costs'
@@ -83,18 +83,24 @@ export async function addCost(
       ? { ok: true, message: `Затрата ${formatSum(amount)} внесена` }
       : { error: 'Заказ отменили или позицию сняли. Обновите страницу' }
   } catch (err) {
-    if (!isUniqueViolation(err, COST_REQUEST_INDEX)) throw err
-    // Двойной клик или потерянный ответ: первая отправка уже записана.
+    const taken = isUniqueViolation(err, COST_FILE_INDEX)
+    if (!taken && !isUniqueViolation(err, COST_REQUEST_INDEX)) throw err
+    // Двойной клик или потерянный ответ: первая отправка уже записана. С
+    // документом Postgres мог назвать любой из двух индексов.
     const [saved] = await getDb()
       .select({ amount: orderCosts.amount })
       .from(orderCosts)
       .where(eq(orderCosts.requestKey, requestKey))
-    result = {
-      ok: true,
-      message: saved
-        ? `Затрата ${formatSum(saved.amount)} уже внесена прошлой отправкой. Правки, внесённые после неё, не вошли`
-        : 'Затрата уже внесена прошлой отправкой',
-    }
+    result = saved
+      ? {
+          ok: true,
+          message: `Затрата ${formatSum(saved.amount)} уже внесена прошлой отправкой. Правки, внесённые после неё, не вошли`,
+        }
+      : {
+          error: taken
+            ? 'Этот документ уже приложен к другой затрате. Загрузите файл заново'
+            : 'Не удалось внести затрату. Попробуйте ещё раз',
+        }
   }
   refresh()
   return result

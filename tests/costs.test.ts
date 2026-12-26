@@ -225,7 +225,8 @@ describe('внести затрату', () => {
 
   it('двойной клик и повтор той же формы — одна запись', async () => {
     const { plan } = await deal()
-    const fd = costForm(plan.order.id)
+    const scan = { ...file(), pathname: `costs/${crypto.randomUUID()}.pdf` }
+    const fd = costForm(plan.order.id, { file: JSON.stringify(scan) })
     const both = await as(staff.finance, () =>
       Promise.all([addCost({}, fd), addCost({}, fd)]),
     )
@@ -275,6 +276,23 @@ describe('подтвердить и удалить', () => {
     assert.match(gone.error ?? '', /уже удалена/)
     const late = await as(staff.director, () => setCostApproved(id, true))
     assert.match(late.error ?? '', /уже удалена/)
+  })
+
+  it('документ чужой затраты не присвоить, а значит, и не стереть', async () => {
+    const { plan } = await deal()
+    const scan = { ...file(), pathname: `costs/${crypto.randomUUID()}.pdf` }
+    const { id } = await spend(plan.order.id, { file: JSON.stringify(scan) })
+    succeeded(await as(staff.director, () => setCostApproved(id, true)))
+    // Тот же путь в новой записи: удалив её, стёрли бы подтверждённый документ.
+    const taken = await as(staff.finance, () =>
+      changesNothing(() =>
+        addCost({}, costForm(plan.order.id, { file: JSON.stringify(scan) })),
+      ),
+    )
+    assert.match(taken.error ?? '', /уже приложен/)
+    // Записи без документа друг другу не мешают.
+    await spend(plan.order.id)
+    await spend(plan.order.id)
   })
 
   it('свою неподтверждённую финансы удаляют', async () => {

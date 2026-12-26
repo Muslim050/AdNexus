@@ -584,6 +584,8 @@ export const payments = pgTable(
 
 /** Повтор отправки формы затрат: имя индекса нужно действию. */
 export const COST_REQUEST_INDEX = 'order_costs_request_key'
+/** Документ — у одной затраты: удаляют её, удаляется и он. */
+export const COST_FILE_INDEX = 'order_costs_file_unique'
 
 /**
  * Прямая затрата заказа: только уже понесённый расход, без зарплат и плановой
@@ -616,6 +618,7 @@ export const orderCosts = pgTable(
   },
   (t) => [
     uniqueIndex(COST_REQUEST_INDEX).on(t.requestKey),
+    uniqueIndex(COST_FILE_INDEX).on(sql`(${t.file}->>'pathname')`),
     index('order_costs_order_idx').on(t.orderId, t.spentOn),
     index('order_costs_item_idx').on(t.orderItemId),
     check('order_costs_amount_check', sql`${t.amount} > 0`),
