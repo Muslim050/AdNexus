@@ -74,10 +74,13 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE TRIGGER "audit_prices" AFTER INSERT OR UPDATE OR DELETE ON "prices" FOR EACH ROW EXECUTE FUNCTION "audit_row"('created_by,seq', '', 'format_id,package_id,valid_from');
+CREATE TRIGGER "audit_prices" AFTER INSERT OR UPDATE OR DELETE ON "prices" FOR EACH ROW EXECUTE FUNCTION "audit_row"('seq', '', 'format_id,package_id,valid_from');
 --> statement-breakpoint
--- Цена показа — тоже цена: по ней считают, пока в prices нет строки на дату.
-CREATE TRIGGER "audit_formats" AFTER UPDATE ON "placement_formats" FOR EACH ROW EXECUTE FUNCTION "audit_row"('', '', 'name', 'price_per_impression');
+-- Показы × цена показа — тоже цена: по ней считают, пока в prices нет строки
+-- на дату. Без цены показа число показов — просто описание формата.
+CREATE TRIGGER "audit_formats_new" AFTER INSERT ON "placement_formats" FOR EACH ROW WHEN (NEW."price_per_impression" > 0) EXECUTE FUNCTION "audit_row"('', '', 'name', 'price_per_impression,impressions');
+--> statement-breakpoint
+CREATE TRIGGER "audit_formats" AFTER UPDATE ON "placement_formats" FOR EACH ROW WHEN (OLD."price_per_impression" > 0 OR NEW."price_per_impression" > 0) EXECUTE FUNCTION "audit_row"('', '', 'name', 'price_per_impression,impressions');
 --> statement-breakpoint
 CREATE TRIGGER "audit_contracts" AFTER INSERT OR UPDATE OR DELETE ON "contracts" FOR EACH ROW EXECUTE FUNCTION "audit_row"('', 'file', 'number,advertiser_id');
 --> statement-breakpoint

@@ -47,6 +47,7 @@ const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
   'catalog.read': [A, A, A, A, _, A, _],
   'catalog.write': [A, A, A, _, _, _, _],
   'channels.write': [A, A, A, _, _, _, _],
+  'journal.read': [A, A, _, _, _, _, _],
   'staff.write': [A, _, _, _, _, _, _],
 }
 
@@ -121,7 +122,13 @@ describe('права ролей', () => {
     assert.deepEqual(sections('advertiser'), ['/calendar', '/orders'])
     for (const role of ['director', 'finance', 'viewer'] as const) {
       assert.deepEqual(sections(role), sections('admin'), role)
-      assert.deepEqual(profileNavFor(role), [], role)
+    }
+    const profile = (role: Role) => profileNavFor(role).map((n) => n.href)
+    assert.deepEqual(profile('admin'), ['/staff', '/journal'])
+    assert.deepEqual(profile('director'), ['/journal'])
+    for (const role of ROLES) {
+      if (role === 'admin' || role === 'director') continue
+      assert.deepEqual(profile(role), [], role)
     }
   })
 })

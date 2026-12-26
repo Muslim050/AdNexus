@@ -9,8 +9,10 @@ import {
   agencyBrands,
   auditLog,
   bookingMaterials,
+  contracts,
   packages,
   paymentAllocations,
+  prices,
 } from '@/db/schema'
 import { createAdvertiser, updateAdvertiser } from '@/app/actions/advertisers'
 import { closeLink, linkBrand } from '@/app/actions/agencies'
@@ -43,8 +45,13 @@ import {
 } from '@/app/actions/payments'
 import { createStaff, updateStaff } from '@/app/actions/staff'
 import { createAdvertiserUser, updateAdvertiserUser } from '@/app/actions/users'
-import type { AuditEntity } from '@/lib/audit'
-import { setActor } from '@/lib/data/audit'
+import { AUDIT_FIELDS, type AuditEntity } from '@/lib/audit'
+import {
+  AUDIT_PAGE_SIZE,
+  NO_ACTOR,
+  listAudit,
+  setActor,
+} from '@/lib/data/audit'
 import type { FormState } from '@/lib/forms'
 import { openClient } from './db/neon'
 import {
@@ -56,6 +63,7 @@ import {
   day,
   during,
   file,
+  forbidden,
   format,
   formData,
   itemForm,
@@ -310,6 +318,47 @@ describe('цены и договоры', () => {
     assert.deepEqual(of(next, 'placement_formats')[0].after, {
       price_per_impression: 150,
     })
+
+    // Расчётная цена — показы × цена показа: меняется и от показов.
+    const [fewer] = await by(manager, () =>
+      updateFormat(
+        {},
+        formData({
+          ...FORMAT,
+          id,
+          name,
+          pricePerImpression: '150',
+          impressions: '10000',
+        }),
+      ),
+    )
+    assert.deepEqual(fewer.after, { impressions: 10000 })
+  })
+
+  it('формат сразу с ценой показа, а без неё — тихо', async () => {
+    const [priced] = await by(manager, () =>
+      createFormat(
+        {},
+        formData({
+          ...FORMAT,
+          name: 'Расчётный',
+          pricePerImpression: '150',
+          impressions: '100000',
+        }),
+      ),
+    )
+    assert.deepEqual(priced.after, {
+      price_per_impression: 150,
+      impressions: 100000,
+    })
+    const quiet = await logged(async () =>
+      succeeded(
+        await as(manager, () =>
+          createFormat({}, formData({ ...FORMAT, name: 'Без цены' })),
+        ),
+      ),
+    )
+    assert.deepEqual(quiet, [])
   })
 
   it('новая цена пакета', async () => {
@@ -442,6 +491,40 @@ describe('цены и договоры', () => {
 })
 
 describe('заказы и брони', () => {
+  it('ни ссылки на файл, ни ключа формы в журнале нет', async () => {
+    const client = await brand()
+    const [inOrder, alone] = [file(), file()]
+    const f = await format()
+    const fd = orderForm(client, manager, [
+      slot(await format(), day(0), { file: inOrder }),
+    ])
+    const rows = await by(manager, () => createOrder({}, fd))
+    rows.push(
+      ...(await by(manager, () =>
+        createBooking(
+          {},
+          formData({
+            date: day(0),
+            time: '12:00',
+            formatId: f.id,
+            managerId: manager.id,
+            advertiserId: client.id,
+            contractId: client.contract.id,
+            campaignName: 'Весна',
+            amount: '500000',
+            status: 'received',
+            file: JSON.stringify(alone),
+          }),
+        ),
+      )),
+    )
+    assert.equal(of(rows, 'bookings').length, 2)
+    const json = JSON.stringify(rows)
+    for (const secret of [inOrder.pathname, alone.pathname, 'request_key']) {
+      assert.ok(!json.includes(secret), secret)
+    }
+  })
+
   it('заказ: создание, срок оплаты, позиция, услуга', async () => {
     const client = await brand()
     const work = await format({ kind: 'service' })
@@ -695,7 +778,7 @@ describe('сам журнал', () => {
 
   it('действия не пишут в журналируемые таблицы мимо writeAs', () => {
     const tables =
-      'prices|contracts|orders|orderItems|orderServices|bookings|payments|paymentAllocations|users|advertisers|agencyBrands'
+      'prices|placementFormats|contracts|orders|orderItems|orderServices|bookings|bookingEvents|payments|paymentAllocations|users|advertisers|agencyBrands'
     const write = new RegExp(`\\.(insert|update|delete)\\((${tables})\\)`)
     const direct = new RegExp(
       `(await|return)\\s+(db|getDb\\(\\))\\s*\\.(insert|update|delete)\\((${tables})\\)`,
@@ -713,5 +796,256 @@ describe('сам журнал', () => {
       assert.match(code, /writeAs\(/, name)
     }
     assert.ok(seen >= 9, `Проверено файлов: ${seen}`)
+    // Запросы живут отдельно от действий: сами они ничего туда не пишут.
+    for (const name of readdirSync('src/lib/data')) {
+      const code = readFileSync(join('src/lib/data', name), 'utf8')
+      assert.doesNotMatch(code, write, name)
+    }
+  })
+})
+
+describe('чтение журнала', () => {
+  const read = (query: Partial<Parameters<typeof listAudit>[0]> = {}) =>
+    as(admin, () => listAudit({ page: 1, ...query }))
+
+  it('видят админ и директор, остальных уводит на стартовый раздел', async () => {
+    const client = await brand()
+    for (const role of ['manager', 'finance', 'editor', 'viewer'] as const) {
+      await forbidden(await person(role), () => listAudit({ page: 1 }))
+    }
+    await forbidden(client.user, () => listAudit({ page: 1 }))
+    const director = await person('director')
+    const { total } = await as(director, () => listAudit({ page: 1 }))
+    assert.ok(total > 0)
+  })
+
+  it('отменённый заказ: одно событие, с именами снятого', async () => {
+    const client = await brand()
+    const f = await format()
+    const plan = await placed(client, manager, [
+      slot(f, day(0)),
+      service(await format({ kind: 'service' })),
+    ])
+    await pay(plan.slots[0].id, '70000')
+    const { seen } = await orderRows(plan.id)
+    succeeded(await as(manager, () => cancelOrder(plan.id, seen)))
+
+    // Заказа уже нет, а по номеру он находится: и оформление, и отмена.
+    const { number } = plan.order
+    const found = await read({ q: `№ ${number}` })
+    assert.deepEqual(
+      found.events.map((e) => e.text),
+      [
+        `Заказ № ${number} отменён`,
+        // Зачёт заготовка пишет сама, без кабинета.
+        found.events[1].text,
+        `Заказ № ${number} оформлен`,
+      ],
+    )
+    assert.match(found.events[1].text, /^Зачёт 70\s000 сум внесён$/)
+    assert.equal(found.events[1].actor, '')
+    assert.equal(found.total, 3)
+    const [cancelled] = found.events
+    assert.equal(cancelled.actor, manager.name)
+    assert.equal(cancelled.section, 'orders')
+    assert.ok(cancelled.changes.some((c) => c.from === client.name))
+    const texts = cancelled.lines.map((l) => l.text).join('|')
+    assert.ok(texts.includes(`${f.name} снята`), texts)
+    assert.match(texts, /Зачёт 70\s000 сум снят/)
+    assert.doesNotMatch(JSON.stringify(found.events), /запись удалена/)
+    // Под отбор «Оплаты» подходит одна строка — показываем всё действие.
+    const paid = await read({ q: `№ ${number}`, section: 'payments' })
+    assert.deepEqual(paid.events[0], cancelled)
+  })
+
+  it('по номеру договора — его правки, оплаты и брони, но не чужие', async () => {
+    const [mine, other] = [await brand(), await brand()]
+    const b = await single(mine, (await format()).id)
+    await single(other, (await format()).id)
+    await by(manager, () => addBookingPayment({}, money({ bookingId: b.id })))
+    const { events } = await read({ q: mine.contract.number })
+    assert.deepEqual(
+      events.map((e) => e.section),
+      ['payments', 'orders', 'contracts'],
+    )
+    assert.ok(!JSON.stringify(events).includes(other.contract.number))
+    // Процент — это знак, а не «что угодно».
+    assert.deepEqual((await read({ q: '%' })).events, [])
+  })
+
+  it('отбор: раздел, автор, дни по Ташкенту', async () => {
+    const boss = await person('admin')
+    const client = await brand()
+    await by(boss, () =>
+      addContractPayment({}, money({ contractId: client.contract.id })),
+    )
+    const mine = await read({ actor: boss.id })
+    assert.equal(mine.total, 1)
+    assert.ok(mine.people.some((p) => p.id === boss.id))
+    assert.ok(mine.people.some((p) => p.id === NO_ACTOR))
+    assert.equal((await read({ actor: boss.id, section: 'prices' })).total, 0)
+    assert.equal((await read({ actor: boss.id, section: 'payments' })).total, 1)
+    const outside = await read({ actor: NO_ACTOR })
+    assert.ok(outside.events.every((e) => e.actor === ''))
+
+    // 20:30 UTC 10 марта — в Ташкенте уже 11-е.
+    const night = crypto.randomUUID()
+    await getDb()
+      .insert(auditLog)
+      .values({
+        tx: 1,
+        at: new Date('2026-03-10T20:30:00Z'),
+        actorId: night,
+        actor: 'Ночная смена',
+        entity: 'contracts',
+        rowId: client.contract.id,
+        action: 'update',
+        context: { number: client.contract.number },
+        before: {},
+        after: { file: true },
+      })
+    const between = async (from: string, to: string) =>
+      (await read({ actor: night, from, to })).total
+    assert.equal(await between('2026-03-11', '2026-03-11'), 1)
+    assert.equal(await between('2026-03-09', '2026-03-10'), 0)
+    assert.equal(await between('2026-03-12', '2026-03-13'), 0)
+  })
+
+  it('прежняя цена — та, что действовала бы в этот день', async () => {
+    const f = await format()
+    const add = (price: string, validFrom: string) =>
+      getDb()
+        .insert(prices)
+        .values({ formatId: f.id, price, validFrom, createdBy: 'тест' })
+    await add('2000000', day(10))
+    // Внесена позже, но действует раньше: 2 000 000 к ней не относится.
+    await add('1500000', day(5))
+    const { events } = await read({ section: 'prices' })
+    const [late, early] = events
+    assert.match(late.changes[0].from ?? '', /^1\s000\s000 сум$/)
+    assert.match(early.changes[0].from ?? '', /^1\s000\s000 сум$/)
+    assert.match(late.changes[0].to ?? '', /^1\s500\s000 сум$/)
+  })
+
+  it('страницы не теряют и не повторяют; лишняя — последняя', async () => {
+    const client = await brand()
+    for (let i = 0; i < AUDIT_PAGE_SIZE + 1; i++) {
+      await getDb()
+        .update(contracts)
+        .set({ discount: String(20 + i) })
+        .where(eq(contracts.id, client.contract.id))
+    }
+    const q = client.contract.number
+    const [first, second, far] = [
+      await read({ q }),
+      await read({ q, page: 2 }),
+      await read({ q, page: 99 }),
+    ]
+    assert.equal(first.events.length, AUDIT_PAGE_SIZE)
+    const ids = [...first.events, ...second.events].map((e) => e.id)
+    assert.equal(new Set(ids).size, first.total)
+    assert.equal(ids.length, first.total)
+    assert.equal(far.page, 2)
+    assert.deepEqual(far.events, second.events)
+  })
+
+  it('встречные правки — в том порядке, в каком легли', async () => {
+    const client = await brand()
+    const [slow, quick] = [await openClient(), await openClient()]
+    const change = (db: typeof slow, discount: number) =>
+      db.query('update contracts set discount = $1 where id = $2', [
+        discount,
+        client.contract.id,
+      ])
+    try {
+      // Началась раньше, а записала позже: по времени она «старше».
+      await slow.query('begin')
+      await slow.query('select 1')
+      await change(quick, 20)
+      await change(slow, 30)
+      await slow.query('commit')
+    } finally {
+      await Promise.all([slow.end(), quick.end()])
+    }
+    const { events } = await read({
+      q: client.contract.number,
+      section: 'contracts',
+    })
+    assert.deepEqual(
+      events.slice(0, 2).map((e) => e.changes[0]),
+      [
+        { label: 'Скидка', from: '20%', to: '30%' },
+        { label: 'Скидка', from: '10%', to: '20%' },
+      ],
+    )
+  })
+
+  it('каждая колонка либо подписана, либо скрыта намеренно', async () => {
+    /** Чего в журнале нет; новую колонку надо отнести сюда или подписать. */
+    const HIDDEN: Partial<Record<AuditEntity, string[]>> = {
+      prices: ['seq'],
+      placement_formats: [
+        'sku',
+        'name',
+        'category',
+        'channel',
+        'kind',
+        'unit',
+        'slots_per_unit',
+        'min_quantity',
+        'package_only',
+        'color',
+        'description',
+        'includes',
+        'media',
+        'position',
+        'is_active',
+      ],
+      orders: ['request_key'],
+      order_items: ['position'],
+      order_services: ['position'],
+      bookings: ['file'],
+      payments: ['request_key', 'seq'],
+      users: ['salt', 'first_name', 'last_name'],
+      advertisers: [
+        'kind',
+        'name',
+        'legal_name',
+        'contact',
+        'email',
+        'creative_required',
+        'requisites',
+        'color',
+        'logo',
+      ],
+    }
+    const { rows } = await getDb().execute<{ entity: string; name: string }>(
+      `select table_name as entity, column_name as name
+       from information_schema.columns where table_schema = 'public'`,
+    )
+    for (const [entity, fields] of Object.entries(AUDIT_FIELDS)) {
+      assert.deepEqual(
+        rows
+          .filter((r) => r.entity === entity)
+          .map((r) => r.name)
+          .toSorted(),
+        [
+          'id',
+          ...rows
+            .filter((r) => r.entity === entity)
+            .map((r) => r.name)
+            .filter((n) => n === 'created_at' || n === 'updated_at'),
+          ...Object.keys(fields),
+          ...(HIDDEN[entity as AuditEntity] ?? []),
+        ].toSorted(),
+        entity,
+      )
+    }
+    // И то, что в журнале уже есть, — только из подписанного.
+    for (const row of await getDb().select().from(auditLog)) {
+      for (const key of Object.keys({ ...row.before, ...row.after })) {
+        assert.ok(key in AUDIT_FIELDS[row.entity], `${row.entity}.${key}`)
+      }
+    }
   })
 })

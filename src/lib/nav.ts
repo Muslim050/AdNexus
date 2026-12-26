@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ClipboardList,
   GitCompareArrows,
+  History,
   ListTodo,
   Users,
   type LucideIcon,
@@ -72,6 +73,14 @@ export const NAV: NavItem[] = [
     description: 'Кто работает на площадке и что ему можно',
     icon: Users,
     right: 'staff.write',
+    inProfile: true,
+  },
+  {
+    href: '/journal',
+    label: 'Журнал изменений',
+    description: 'Кто и когда менял цены, договоры, заказы, оплаты и права',
+    icon: History,
+    right: 'journal.read',
     inProfile: true,
   },
 ]

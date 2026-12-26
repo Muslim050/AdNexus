@@ -227,6 +227,10 @@ export const RIGHTS = {
     label: 'Менять правила каналов и закрывать даты',
     all: [...COMMERCE, 'manager'],
   },
+  'journal.read': {
+    label: 'Смотреть журнал изменений',
+    all: COMMERCE,
+  },
   'staff.write': {
     label: 'Добавлять сотрудников и менять роли',
     all: ['admin'],
