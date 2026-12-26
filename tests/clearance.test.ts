@@ -883,7 +883,7 @@ describe('просроченную публикацию не выводят из
         {},
         bookingForm(row, {
           managerId: staff.manager.id,
-          campaignName: 'Кампания',
+          campaignName: row.campaignName || 'Кампания',
           ...over,
         }),
       ),
@@ -1020,6 +1020,43 @@ describe('просроченную публикацию не выводят из
     await setContract(own, { paymentDate: due })
     await paid(debt.id, '450000')
     succeeded(await as(staff.manager, () => setBookingStatus(debt.id, 'sent')))
+  })
+
+  it('рекламодатель: заявка — не долг, а о просрочке ему не говорим', async () => {
+    const { own, debt } = await debtor()
+    const setStatus = (status: 'sent' | 'active') =>
+      getDb().update(bookings).set({ status }).where(eq(bookings.id, debt.id))
+    await setStatus('sent')
+    // Заявка на прошлую дату закрыта для правки, поэтому переносим вперёд.
+    await getDb()
+      .update(bookings)
+      .set({ date: soon })
+      .where(eq(bookings.id, debt.id))
+    const row = await bookingRow(debt.id)
+    succeeded(await save(own.user, row, { comment: 'Уточнил' }))
+    // Заявку приняли, пока он сохранял.
+    const state = await during(
+      (tx) =>
+        tx.query(`update bookings set status = 'active' where id = $1`, [
+          debt.id,
+        ]),
+      () => save(own.user, row, { comment: 'Ещё раз' }),
+      1,
+    )
+    assert.match(state.error ?? '', /успели принять/)
+    assert.equal(state.errors, undefined)
+    await setStatus('sent')
+    succeeded(await as(own.user, () => deleteBooking(debt.id)))
+  })
+
+  it('просроченную публикацию заказа менеджер правит в остальном', async () => {
+    const { plan } = await lateOrder()
+    succeeded(
+      await save(staff.manager, plan.slots[0], {
+        comment: 'Уточнили',
+        status: 'reviewing',
+      }),
+    )
   })
 
   it('просрочка появилась, пока правка ждала бронь, — отказ', async () => {

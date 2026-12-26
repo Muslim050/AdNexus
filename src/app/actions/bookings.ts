@@ -818,9 +818,10 @@ export async function updateBooking(
           ? { error: 'По заявке уже есть оплата — изменить её может менеджер' }
           : { errors: paid }
       }
-      const debt = can(user, 'clearance.grant')
-        ? null
-        : await debtRefusal(id, values, status, user)
+      const debt =
+        user.role === 'advertiser' || can(user, 'clearance.grant')
+          ? null
+          : await debtRefusal(id, values, status, user)
       if (debt) return { errors: debt }
       return {
         error:
