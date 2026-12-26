@@ -27,13 +27,22 @@ export const isLate = (bookingId: string) =>
   sql<boolean>`exists (select 1 from ${lateRows(sql`c.booking_id = ${bookingId}::uuid`)} l)`
 
 /**
+ * Снимать нельзя: бронь просрочена сама или на ней есть деньги, а по договору —
+ * долг. Снятие вернуло бы их в аванс, и ими закрыли бы просрочку.
+ */
+export const holdsDebt = (bookingId: string) =>
+  sql<boolean>`(${isLate(bookingId)} or (
+    exists (select 1 from payment_allocations a where a.booking_id = ${bookingId}::uuid)
+    and ${hasOverdue(sql`(select z.contract_id from bookings z where z.id = ${bookingId}::uuid)`)}))`
+
+/**
  * Запрос батча после блокировок: если среди строк `which` (условие на `c`) есть
- * просроченная, отменяет всё делением на ноль — ловит `isLateKept`. Для действий,
+ * просроченная или выполнено `also`, отменяет всё делением на ноль — ловит `isLateKept`. Для действий,
  * где условием в самой записи не обойтись.
  */
-export const keepsLate = (which: SQL) =>
+export const keepsLate = (which: SQL, also: SQL = sql`false`) =>
   getDb().execute(
-    sql`select 1 / (case when exists (select 1 from ${lateRows(which)} l) then 0 else 1 end) as ok`,
+    sql`select 1 / (case when exists (select 1 from ${lateRows(which)} l) or ${also} then 0 else 1 end) as ok`,
   )
 
 export const isLateKept = (err: unknown) => hasPgCode(err, '22012')

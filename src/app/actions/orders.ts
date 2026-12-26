@@ -29,7 +29,7 @@ import {
 import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
-import { DUE_KEPT, lateKept } from '@/lib/clearance'
+import { DUE_KEPT, removalKept } from '@/lib/clearance'
 import {
   blockText,
   isOver,
@@ -864,11 +864,15 @@ async function removeItems(
         .where(inArray(orderServices.orderItemId, scope))
         .orderBy(asc(orderServices.id))
         .for('update'),
-      // Снятая позиция унесла бы просроченный долг.
+      // Снятая позиция унесла бы просроченный долг или вернула бы в аванс деньги,
+      // которыми его закроют.
       keepsLate(
         can(user, 'clearance.grant')
           ? sql`false`
           : sql`(c.order_item_id in (${scope}) or c.booking_id in (select b.id from ${bookings} b where b.order_item_id in (${scope})))`,
+        can(user, 'clearance.grant')
+          ? undefined
+          : sql`(exists (select 1 from payment_allocations a where ${theirMoney}) and ${hasOverdue(sql`(select o.contract_id from orders o where o.id = ${orderId}::uuid)`)})`,
       ),
       db
         .select({ file: bookingMaterials.file })
@@ -918,7 +922,7 @@ async function removeItems(
   } catch (err) {
     if (!isLateKept(err)) throw err
     refresh()
-    return { error: lateKept(itemId ? 'снять позицию' : 'отменить заказ') }
+    return { error: removalKept(itemId ? 'снять позицию' : 'отменить заказ') }
   }
   const [, , , , , , materials, [returned], removed, items, [cancelled]] = done
   if (!items.length) {

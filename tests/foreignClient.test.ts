@@ -36,6 +36,8 @@ import {
   addOrderPayment,
   creditBooking,
   creditOrder,
+  deletePayment,
+  returnToAdvance,
 } from '@/app/actions/payments'
 import { createAdvertiserUser, updateAdvertiserUser } from '@/app/actions/users'
 import type { FormState } from '@/lib/forms'
@@ -247,6 +249,12 @@ const ACTIONS: Record<string, (w: World) => Promise<FormState>> = {
     closeLink({}, formData({ id: w.link.id, endDate: today })),
 }
 
+/** Снять зачёт или поступление менеджеру нельзя и у своего клиента. */
+const REMOVALS: Record<string, (w: World) => Promise<FormState>> = {
+  'вернуть в аванс': (w) => returnToAdvance(w.allocation.id),
+  'удалить поступление': (w) => deletePayment(w.payment.id, [w.allocation.id]),
+}
+
 /** Действия, где отказ стоит у поля формы. */
 const FIELDS: Record<string, (w: World) => Promise<FormState>> = {
   'новый договор': (w) =>
@@ -291,14 +299,12 @@ const PAYMENTS = [
   'поступление по заказу',
   'зачесть аванс в заказ',
   'зачесть аванс в бронь',
-  'вернуть в аванс',
-  'удалить поступление',
 ]
 const BY_ROLE: Record<string, string[]> = {
   director: Object.keys({ ...ACTIONS, ...FIELDS }).filter(
     (name) => !PAYMENTS.includes(name),
   ),
-  finance: PAYMENTS,
+  finance: [...PAYMENTS, ...Object.keys(REMOVALS)],
   editor: [
     'внести факт',
     'удалить факт',
@@ -322,6 +328,16 @@ describe('чужой клиент', () => {
         [NOT_YOUR_CLIENT],
         name,
       )
+    }
+  })
+
+  it('снять оплату менеджеру нельзя ни у чужого клиента, ни у своего', async () => {
+    const w = await shared()
+    for (const act of Object.values(REMOVALS)) {
+      await forbidden(w.brandLead, () => act(w))
+      await forbidden(w.agencyLead, () => act(w))
+      const state = await as(admin, async () => act(await shared()))
+      assert.equal(state.ok, true, JSON.stringify(state))
     }
   })
 
@@ -366,7 +382,7 @@ describe('чужой клиент', () => {
     it(`${role}: доступны только его действия, у любого клиента`, async () => {
       const user = await person(role as Person['role'])
       const w = await shared()
-      const all = Object.entries({ ...ACTIONS, ...FIELDS })
+      const all = Object.entries({ ...ACTIONS, ...FIELDS, ...REMOVALS })
       // Сначала запреты: разрешённые действия удаляют файлы, а это тоже след.
       for (const [name, act] of all) {
         if (!allowed.includes(name)) await forbidden(user, () => act(w))

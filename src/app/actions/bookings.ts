@@ -16,7 +16,7 @@ import {
   type BookingEventKind,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
-import { lateKept } from '@/lib/clearance'
+import { lateKept, removalKept } from '@/lib/clearance'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
 import {
@@ -35,7 +35,7 @@ import {
   lockChannels,
   type Placed,
 } from '@/lib/data/channels'
-import { isLate } from '@/lib/data/clearance'
+import { holdsDebt, isLate } from '@/lib/data/clearance'
 import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { lockBooking, materialOwner } from '@/lib/data/materials'
@@ -71,6 +71,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const NOT_A_REQUEST =
   'Публикация входит в заказ — вернуть её в «Отправлен» нельзя'
 
+const UNTIL_RETURNED = 'финансы или администратор не вернут деньги в аванс'
 const TO_REQUEST = 'вернуть бронь в «Отправлен»'
 
 interface BookingValues {
@@ -431,7 +432,7 @@ async function editableBooking(id: string, user: SessionUser) {
       contractClientId: contracts.advertiserId,
       clientManagerId,
       hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
-      late: isLate(id),
+      holdsDebt: holdsDebt(id),
     })
     .from(bookings)
     .leftJoin(contracts, eq(contracts.id, bookings.contractId))
@@ -592,7 +593,7 @@ async function paidRefusal(
   if (!row || paid === 0) return null
   const errors: Record<string, string> = {}
   if (row.contractId !== values.contractId) {
-    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется, пока финансы или администратор не вернут деньги в аванс`
+    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется, пока ${UNTIL_RETURNED}`
   }
   if (
     !keepAmount &&
@@ -600,8 +601,8 @@ async function paidRefusal(
   ) {
     errors.amount =
       paid > Number(row.amount)
-        ? `Бронь переплачена: сумма не может быть меньше нынешней, ${formatSum(row.amount)}`
-        : `Уже оплачено ${formatSum(paid)} — сумма не может быть меньше`
+        ? `Бронь переплачена: сумма не может быть меньше нынешней, ${formatSum(row.amount)}, пока ${UNTIL_RETURNED}`
+        : `Уже оплачено ${formatSum(paid)} — сумма не может быть меньше, пока ${UNTIL_RETURNED}`
   }
   return Object.keys(errors).length ? errors : null
 }
@@ -935,7 +936,7 @@ export async function deleteBooking(
             user.role === 'advertiser' ? [] : seen,
           ),
           sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
-          can(user, 'clearance.grant') ? undefined : sql`not ${isLate(id)}`,
+          can(user, 'clearance.grant') ? undefined : sql`not ${holdsDebt(id)}`,
         ),
       )
       .returning({ id: bookings.id, file: bookings.file }),
@@ -952,8 +953,8 @@ export async function deleteBooking(
           ? 'По заявке уже есть оплата или факт публикации — обратитесь к менеджеру'
           : left.row.hasFact
             ? 'По брони есть факт публикации — сначала удалите его'
-            : left.row.late && !can(user, 'clearance.grant')
-              ? lateKept('снять бронь')
+            : left.row.holdsDebt && !can(user, 'clearance.grant')
+              ? removalKept('снять бронь')
               : 'Оплата брони изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз',
     }
   }

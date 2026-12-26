@@ -14,6 +14,7 @@ import {
   payments,
   publicationPermits,
 } from '@/db/schema'
+import { PaymentsBlock } from '@/components/calendar/PaymentsBlock'
 import { ContractClearance } from '@/components/clearance/ContractClearance'
 import { SlotClearance } from '@/components/clearance/SlotClearance'
 import { FactBlock } from '@/components/facts/FactBlock'
@@ -1003,11 +1004,38 @@ describe('просроченную публикацию не выводят из
     succeeded(await as(staff.director, () => cancelOrder(plan.id, plan.seen)))
   })
 
-  it('заказ: оплаченную позицию менеджер снимает и после срока', async () => {
+  it('оплаченную соседнюю бронь при просрочке не снимают: деньги ушли бы в долг', async () => {
+    const { own, debt } = await debtor()
+    const next = await post(own)
+    await paid(next.id, '500000')
+    const [credit] = await getDb()
+      .select()
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.bookingId, next.id))
+    const drop = (who: Person) =>
+      as(who, () => deleteBooking(next.id, [credit.id]))
+    const { error } = await changesNothing(() => drop(staff.manager))
+    assert.match(error ?? '', /По договору просрочена.*снять бронь/)
+    // Просрочки нет — снимает и менеджер.
+    await setContract(own, { paymentDate: today })
+    succeeded(await drop(staff.manager))
+    assert.ok(await bookingRow(debt.id))
+  })
+
+  it('заказ: оплаченную позицию менеджер снимает, когда долга не осталось', async () => {
     const { plan } = await lateOrder()
     const [post, service] = plan.items
     await paid(plan.slots[0].id, String(post.amount))
     const { seen } = await orderRows(plan.id)
+    // Услуга просрочена: деньги публикации закрыли бы её.
+    const { error } = await changesNothing(() =>
+      as(staff.manager, () => removeOrderItem(plan.id, post.id, seen)),
+    )
+    assert.match(error ?? '', /По договору просрочена.*снять позицию/)
+    await getDb()
+      .update(orders)
+      .set({ paymentDue: today })
+      .where(eq(orders.id, plan.id))
     succeeded(
       await as(staff.manager, () => removeOrderItem(plan.id, post.id, seen)),
     )
@@ -1255,6 +1283,29 @@ describe('кто что видит', () => {
     const full = await page()
     assert.match(full, /Есть допуск/)
     assert.doesNotMatch(full, /без нужной предоплаты/)
+  })
+
+  it('оплаты в карточке: снимать — финансам, менеджеру — подсказка', async () => {
+    const own = await brand()
+    const row = await post(own)
+    await paid(row.id, '1000')
+    const slot = await slotOf(staff.finance, row.id)
+    const block = (canEdit: boolean, canRemove: boolean) =>
+      renderToStaticMarkup(
+        React.createElement(
+          ToastProvider,
+          null,
+          React.createElement(PaymentsBlock, { slot, canEdit, canRemove }),
+        ),
+      )
+    const buttons = /Вернуть в аванс|Удалить поступление/
+    const hint = /Ошиблись в оплате/
+    assert.match(block(true, true), buttons)
+    assert.doesNotMatch(block(true, true), hint)
+    assert.doesNotMatch(block(true, false), buttons)
+    assert.match(block(true, false), hint)
+    assert.doesNotMatch(block(false, false), buttons)
+    assert.doesNotMatch(block(false, false), hint)
   })
 
   it('карточка и форма факта предупреждают; без сумм — тем, кому их не видно', async () => {
