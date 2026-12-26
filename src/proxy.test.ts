@@ -129,6 +129,7 @@ describe('серверные действия', () => {
       updateBooking: 'bookings.write',
       deleteBooking: 'bookings.write',
       setBookingStatus: 'bookings.status',
+      readMoves: 'bookings.status',
       uploadMaterial: 'materials.upload',
       reviewMaterial: 'materials.review',
       saveFact: 'facts.write',

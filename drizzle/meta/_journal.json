@@ -176,6 +176,20 @@
       "when": 1798262515409,
       "tag": "0024_cost_file",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798262807759,
+      "tag": "0025_event_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798263451588,
+      "tag": "0026_old_moves_read",
+      "breakpoints": true
     }
   ]
 }

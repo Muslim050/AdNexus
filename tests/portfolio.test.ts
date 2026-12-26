@@ -321,8 +321,12 @@ describe('публикация по чужому договору', () => {
   it('в «ждёт внимания» попадают только свои', async () => {
     const { brandLead, agencyLead, cola, a, own, viaA } = await shared()
     // Заявки из `sale` — со статусом «Отправлен» и уже с фактом.
-    const counts = async (who: Person) =>
-      (await as(who, attentionItems)).map((i) => i.count)
+    const counts = async (who: Person) => {
+      const items = await as(who, attentionItems)
+      return ['request', 'review', 'fact'].map(
+        (kind) => items.find((i) => i.kind === kind)?.count,
+      )
+    }
     assert.ok(own.post.status === 'sent' && viaA.post.status === 'sent')
     assert.deepEqual(await counts(brandLead), [1, 0, 0])
     await single({ id: cola.id, contract: a.contract }, (await format()).id, {

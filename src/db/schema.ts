@@ -10,6 +10,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -753,6 +754,24 @@ export const bookingEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('booking_events_booking_idx').on(t.bookingId, t.createdAt)],
+)
+
+/**
+ * Перенос прочитан: нажали «Понятно» в списке дел. Остальные дела уходят сами,
+ * когда их сделали, а у переноса делать нечего, поэтому прочтение и храним.
+ */
+export const bookingEventReads = pgTable(
+  'booking_event_reads',
+  {
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => bookingEvents.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.userId] })],
 )
 
 export const REPORT_REQUEST_INDEX = 'client_reports_request_unique'

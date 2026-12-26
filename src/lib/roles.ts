@@ -138,6 +138,10 @@ export const RIGHTS = {
     all: ['admin', 'finance'],
     own: ['manager'],
   },
+  'payments.overdue': {
+    label: 'Получать просрочки оплаты в списке дел',
+    all: ['admin', 'director', 'finance'],
+  },
   'costs.read': {
     label: 'Видеть прямые затраты заказов и результат',
     all: ['admin', 'director', 'finance'],
