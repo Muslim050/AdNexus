@@ -490,7 +490,10 @@ describe('правка оплаченной брони', () => {
     const low = await changesNothing(() =>
       update(booking, { amount: '299999.99' }),
     )
-    assert.match(low.errors?.amount ?? '', /Уже оплачено 300\s000 сум/)
+    assert.match(
+      low.errors?.amount ?? '',
+      /Уже оплачено 300\s000 сум.*финансы или администратор/,
+    )
     const other = await brand()
     const moved = await changesNothing(() =>
       update(booking, {

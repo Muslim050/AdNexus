@@ -61,6 +61,7 @@ import {
   orderRows,
   pack,
   person,
+  payItem,
   placed,
   service,
   setupStand,
@@ -1043,6 +1044,33 @@ describe('просроченную публикацию не выводят из
     assert.deepEqual(
       left.items.map((i) => i.id),
       [service.id],
+    )
+  })
+
+  it('заказ без просрочки: долг другой брони договора держит и его деньги', async () => {
+    const { own } = await debtor()
+    const plan = await placed(own, staff.manager, [
+      slot(await format(), day(0)),
+      service(await format({ kind: 'service' })),
+      slot(await format(), day(1)),
+    ])
+    const [post, extra, unpaid] = plan.items
+    await paid(plan.slots[0].id, '500000')
+    await payItem(plan, extra.id)
+    const { seen } = await orderRows(plan.id)
+    for (const item of [post, extra]) {
+      const { error } = await changesNothing(() =>
+        as(staff.manager, () => removeOrderItem(plan.id, item.id, seen)),
+      )
+      assert.match(error ?? '', /По договору просрочена.*снять позицию/)
+    }
+    const { error } = await changesNothing(() =>
+      as(staff.manager, () => cancelOrder(plan.id, seen)),
+    )
+    assert.match(error ?? '', /По договору просрочена.*отменить заказ/)
+    // Неоплаченная позиция денег в аванс не вернёт.
+    succeeded(
+      await as(staff.manager, () => removeOrderItem(plan.id, unpaid.id, seen)),
     )
   })
 
