@@ -40,7 +40,13 @@ function refresh() {
 
 const DAY = 86_400_000
 
-const CREATED: FormState = { ok: true, message: 'Отчёт создан' }
+/** Непроверенные показы создать отчёт не мешают, но сказать о них надо. */
+const created = ({ totals }: ReportData): FormState => ({
+  ok: true,
+  message: totals.unverified
+    ? `Отчёт создан, он промежуточный. Публикаций с показами на проверке: ${totals.unverified}`
+    : 'Отчёт создан',
+})
 
 interface Asked {
   requestKey: string
@@ -75,7 +81,7 @@ async function repeated(asked: Asked): Promise<FormState | null> {
     !!data.money === asked.withMoney &&
     days === asked.days
   return same
-    ? CREATED
+    ? created(data)
     : {
         error:
           'Отчёт уже создан с прежними полями, он в списке. Чтобы сделать другой, закройте форму и откройте заново',
@@ -240,7 +246,7 @@ export async function createReport(
     return { error: 'Пока создавали отчёт, факт изменили. Создайте ещё раз' }
   }
   refresh()
-  return CREATED
+  return created(data)
 }
 
 /** Закрыть ссылку насовсем: вернуть нельзя, можно создать новую версию. */

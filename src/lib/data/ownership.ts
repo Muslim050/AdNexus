@@ -49,6 +49,8 @@ const LEAD = {
     ofBooking(
       sql`select t.booking_id from booking_materials t where t.id = ${id}`,
     ),
+  stat: (id) =>
+    ofBooking(sql`select t.booking_id from fact_stats t where t.id = ${id}`),
 } satisfies Record<string, (id: SQL) => SQL>
 
 /**

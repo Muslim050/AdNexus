@@ -6,11 +6,18 @@ import {
   type ReportHeader,
   type ReportSource,
 } from './clientReport'
+import type { StatMark, StatStatus } from './stats'
 
 const NOW = new Date('2027-01-10T12:00:00+05:00')
 type Slot = ReportSource['publications'][number]
 type Service = ReportSource['services'][number]
 
+const stat = (value: number, status: StatStatus = 'approved'): StatMark => ({
+  id: 's',
+  version: 1,
+  value,
+  status,
+})
 const slot = (over: Partial<Slot> = {}): Slot => ({
   name: 'Пост',
   brand: 'Кола',
@@ -22,6 +29,8 @@ const slot = (over: Partial<Slot> = {}): Slot => ({
   paid: '0',
   planImpressions: 0,
   fact: null,
+  // Проверены — если тест не говорит иного.
+  stat: over.fact?.impressions == null ? null : stat(over.fact.impressions),
   ...over,
 })
 const fact = (over: object = {}) => ({
@@ -149,6 +158,31 @@ describe('статусы и итог', () => {
       slot({ fact: fact({ planImpressions: 10, impressions: 0 }) }),
     ])
     assert.deepEqual([r.totals.noImpressions, r.final], [0, true])
+  })
+
+  it('непроверенные показы — без числа и не в сумме, даже без плана', () => {
+    const own = (planImpressions: number, impressions: number) =>
+      fact({ planImpressions, impressions })
+    const r = build([
+      slot({ fact: own(1000, 900) }),
+      slot({ fact: own(500, 400), stat: stat(400, 'pending') }),
+      slot({ fact: own(0, 300), stat: stat(300, 'returned') }),
+      slot({ fact: own(0, 200), stat: null }),
+    ])
+    assert.deepEqual(
+      r.publications.map((p) => [p.impressions, p.unverified]),
+      [
+        [900, undefined],
+        [null, true],
+        [null, true],
+        [null, true],
+      ],
+    )
+    assert.deepEqual(
+      [r.totals.impressions, r.totals.unverified, r.totals.noImpressions],
+      [900, 3, 0],
+    )
+    assert.equal(r.final, false)
   })
 
   it('невышедшая итогу не мешает, невыполненная услуга — мешает', () => {

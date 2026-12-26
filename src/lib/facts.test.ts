@@ -48,3 +48,10 @@ describe('checkFact: согласование материала', () => {
     assert.equal(checkFact(plan, missed).verdict, 'missed')
   })
 })
+
+it('клиенту о непроверенных показах говорим, а число не называем', () => {
+  assert.deepEqual(
+    checkFact(plan, fact({ impressions: null, unverified: true })),
+    { verdict: 'waiting', notes: ['Показы на проверке'] },
+  )
+})

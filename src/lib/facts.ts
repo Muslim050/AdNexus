@@ -21,6 +21,8 @@ export interface BookingFact {
   createdBy: string
   /** Был ли материал согласован к выходу; null — факт внесён до этого правила. */
   materialApproved: boolean | null
+  /** Клиенту: показы внесли, но ещё не проверили — числа здесь нет. */
+  unverified?: boolean
 }
 
 /** Итог стыковки плана и факта. */
@@ -106,7 +108,10 @@ export function checkFact(
   if (notes.length) return { verdict: 'mismatch', notes }
   // Вышло вовремя, но показы ещё не посчитаны.
   if (fact.planImpressions > 0 && fact.impressions === null) {
-    return { verdict: 'waiting', notes: ['Показы ещё не внесены'] }
+    return {
+      verdict: 'waiting',
+      notes: [fact.unverified ? 'Показы на проверке' : 'Показы ещё не внесены'],
+    }
   }
   return { verdict: 'matched', notes: [] }
 }

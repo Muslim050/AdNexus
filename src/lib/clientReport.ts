@@ -3,6 +3,7 @@ import type { BookingStatus } from './bookings'
 import { plannedAt, type BookingFact } from './facts'
 import type { AttachedFile } from './files'
 import { sumMoney } from './orderPlan'
+import { reportable, statState, type StatMark } from './stats'
 
 /** Больше строк клиент не прочтёт, а печать страницы со скриншотами зависнет. */
 export const MAX_REPORT_ROWS = 300
@@ -62,6 +63,8 @@ export interface ReportPublication {
   planImpressions: number
   /** null — данных нет, это не ноль. */
   impressions: number | null
+  /** Число внесли, но не проверили; в прежних снимках поля нет. */
+  unverified?: true
   screenshot: Pick<AttachedFile, 'pathname' | 'name' | 'contentType'> | null
   amount?: number
 }
@@ -90,6 +93,8 @@ export interface ReportTotals {
   impressions: number
   /** Вышли, показы планировали, но ещё не внесли. */
   noImpressions: number
+  /** Вышли, а показы ещё на проверке; в прежних снимках поля нет. */
+  unverified?: number
 }
 
 export interface ReportSource {
@@ -112,6 +117,7 @@ export interface ReportSource {
       | 'planImpressions'
       | 'screenshot'
     > | null
+    stat: StatMark | null
   }[]
   services: {
     itemId: string
@@ -189,6 +195,7 @@ export function buildReport(
 
   const publications = slots.map((p): ReportPublication => {
     const released = p.fact?.outcome === 'published' ? p.fact : null
+    const verified = reportable(p.fact, p.stat)
     return {
       name: p.name,
       ...brandOf(p),
@@ -201,7 +208,10 @@ export function buildReport(
         : null,
       link: released?.link ?? '',
       planImpressions: p.fact?.planImpressions ?? p.planImpressions,
-      impressions: released?.impressions ?? null,
+      impressions: verified && released ? released.impressions : null,
+      ...(!verified && statState(p.fact, p.stat)
+        ? { unverified: true as const }
+        : {}),
       screenshot: released?.screenshot
         ? {
             pathname: released.screenshot.pathname,
@@ -225,8 +235,10 @@ export function buildReport(
       (p) =>
         p.status === 'released' &&
         p.planImpressions > 0 &&
-        p.impressions === null,
+        p.impressions === null &&
+        !p.unverified,
     ).length,
+    unverified: publications.filter((p) => p.unverified).length,
   }
   const charged = [...slots, ...services.filter((s) => s.own)]
 
@@ -236,6 +248,7 @@ export function buildReport(
     final:
       totals.waiting === 0 &&
       totals.noImpressions === 0 &&
+      !totals.unverified &&
       totals.servicesDone === services.length,
     publications,
     services: services.map((s) => ({
