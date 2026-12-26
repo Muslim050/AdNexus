@@ -5,6 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { users } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { hashPassword } from '@/lib/password'
 import { ROLE_INFO, STAFF, isStaffRole } from '@/lib/roles'
@@ -15,7 +16,7 @@ export async function createStaff(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRight('staff.write')
+  const me = await requireRight('staff.write')
   const role = text(fd, 'role', 20)
   const read = readUser(fd, true)
   const errors = {
@@ -25,9 +26,11 @@ export async function createStaff(
   if (!read.ok || !isStaffRole(role)) return { errors }
 
   try {
-    await getDb()
-      .insert(users)
-      .values({ ...read.values, role, ...hashPassword(read.password) })
+    await writeAs(me, [
+      getDb()
+        .insert(users)
+        .values({ ...read.values, role, ...hashPassword(read.password) }),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return LOGIN_TAKEN
     throw err
@@ -64,15 +67,17 @@ export async function updateStaff(
   if (!read.ok || !isStaffRole(role)) return { errors }
 
   try {
-    const updated = await getDb()
-      .update(users)
-      .set({
-        ...read.values,
-        role,
-        ...(read.password ? hashPassword(read.password) : {}),
-      })
-      .where(and(eq(users.id, id), inArray(users.role, STAFF)))
-      .returning({ id: users.id })
+    const [updated] = await writeAs(me, [
+      getDb()
+        .update(users)
+        .set({
+          ...read.values,
+          role,
+          ...(read.password ? hashPassword(read.password) : {}),
+        })
+        .where(and(eq(users.id, id), inArray(users.role, STAFF)))
+        .returning({ id: users.id }),
+    ])
     if (!updated.length) return { error: 'Сотрудник не найден' }
   } catch (err) {
     if (isUniqueViolation(err)) return LOGIN_TAKEN

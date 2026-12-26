@@ -16,6 +16,7 @@ import {
   type BookingEventKind,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
 import {
   blockText,
@@ -493,7 +494,7 @@ export async function createBooking(
   const { placed, over, overReason } = checked
   try {
     // Одной транзакцией: бронь без версии материала или причины не появится.
-    await db.batch([
+    await writeAs(user, [
       lockFormat(values.formatId, 'share'),
       lockChannels([values.formatId]),
       db.insert(bookings).values({
@@ -647,7 +648,7 @@ export async function updateBooking(
   const db = getDb()
   try {
     // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
-    const [, , , updated] = await db.batch([
+    const [, , , updated] = await writeAs(user, [
       lockFormat(values.formatId, 'share'),
       lockChannels([values.formatId]),
       // Оплату, которую вносят прямо сейчас, условия ниже увидят.
@@ -795,16 +796,18 @@ export async function setBookingStatus(
   const foreign = await notYourClient('bookings.status', 'booking', id, user)
   if (foreign) return foreign
   const db = getDb()
-  const updated = await db
-    .update(bookings)
-    .set({ status })
-    .where(
-      and(
-        eq(bookings.id, id),
-        status === 'sent' ? isNull(bookings.orderItemId) : undefined,
-      ),
-    )
-    .returning({ id: bookings.id })
+  const [updated] = await writeAs(user, [
+    db
+      .update(bookings)
+      .set({ status })
+      .where(
+        and(
+          eq(bookings.id, id),
+          status === 'sent' ? isNull(bookings.orderItemId) : undefined,
+        ),
+      )
+      .returning({ id: bookings.id }),
+  ])
   if (!updated.length) {
     const [kept] = await db
       .select({ id: bookings.id })
@@ -844,7 +847,7 @@ export async function deleteBooking(
   // лягут раньше и попадут в условия удаления — или позже и уже не найдут
   // брони.
   const db = getDb()
-  const [, , [returned], removed] = await db.batch([
+  const [, , [returned], removed] = await writeAs(user, [
     lockContract(
       sql`(select b.contract_id from ${bookings} b where b.id = ${id}::uuid)`,
     ),

@@ -27,6 +27,7 @@ import {
   placementFormats,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
 import {
   blockText,
@@ -257,7 +258,8 @@ async function placeOrder(
       overReason,
     })
     // Замок — раньше заказа: иначе КП успеют заменить или аннулировать.
-    return db.batch(
+    return writeAs(
+      user,
       offerId
         ? [lockOffers(), keepsOffer(offerId), order, ...rows]
         : [order, ...rows],
@@ -728,7 +730,7 @@ async function placeItem(
 
   try {
     return await save(placements, () =>
-      db.batch([
+      writeAs(user, [
         lockOrder(orderId),
         ...positionRows({
           orderId,
@@ -837,7 +839,7 @@ async function removeItems(
   // пишут прямо сейчас, лягут раньше и попадут в условия ниже — или позже и уже
   // не найдут брони. Условие общее на все позиции: снимаем всё или ничего.
   const [, , , , , materials, [returned], removed, items, [cancelled]] =
-    await db.batch([
+    await writeAs(user, [
       lockContract(
         sql`(select o.contract_id from ${orders} o where o.id = ${orderId}::uuid)`,
       ),
@@ -1002,13 +1004,15 @@ export async function setPaymentDue(
   if (foreign) return foreign
   const paymentDue = dueField(value)
   if (paymentDue === false) return { error: 'Неверная дата' }
-  const updated = isUuid(orderId)
-    ? await getDb()
-        .update(orders)
-        .set({ paymentDue, updatedAt: new Date() })
-        .where(eq(orders.id, orderId))
-        .returning({ id: orders.id })
-    : []
+  const [updated] = isUuid(orderId)
+    ? await writeAs(user, [
+        getDb()
+          .update(orders)
+          .set({ paymentDue, updatedAt: new Date() })
+          .where(eq(orders.id, orderId))
+          .returning({ id: orders.id }),
+      ])
+    : [[]]
   refresh()
   if (!updated.length) return { error: ORDER_GONE }
   return {
@@ -1029,21 +1033,23 @@ export async function setServiceDone(
   const foreign = await notYourClient('services.write', 'service', id, user)
   if (foreign) return foreign
   const db = getDb()
-  const updated = await db
-    .update(orderServices)
-    .set(
-      done
-        ? { doneAt: new Date(), doneBy: user.name }
-        : { doneAt: null, doneBy: '' },
-    )
-    .where(
-      and(
-        eq(orderServices.id, id),
-        // Уже отмечена — кто и когда отметил первым, не переписываем.
-        done ? isNull(orderServices.doneAt) : undefined,
-      ),
-    )
-    .returning({ id: orderServices.id })
+  const [updated] = await writeAs(user, [
+    db
+      .update(orderServices)
+      .set(
+        done
+          ? { doneAt: new Date(), doneBy: user.name }
+          : { doneAt: null, doneBy: '' },
+      )
+      .where(
+        and(
+          eq(orderServices.id, id),
+          // Уже отмечена — кто и когда отметил первым, не переписываем.
+          done ? isNull(orderServices.doneAt) : undefined,
+        ),
+      )
+      .returning({ id: orderServices.id }),
+  ])
   refresh()
   if (!updated.length) {
     const [there] = await db

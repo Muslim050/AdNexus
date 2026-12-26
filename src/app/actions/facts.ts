@@ -10,6 +10,7 @@ import {
   placementFormats,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
 import { isInReport } from '@/lib/data/clientReports'
@@ -171,10 +172,14 @@ export async function saveFact(
 
   const { verdict, notes } = checkFact(booking, { ...values, ...saved })
   if (verdict === 'matched') {
-    await db
-      .update(bookings)
-      .set({ status: 'completed' })
-      .where(and(eq(bookings.id, bookingId), ne(bookings.status, 'completed')))
+    await writeAs(user, [
+      db
+        .update(bookings)
+        .set({ status: 'completed' })
+        .where(
+          and(eq(bookings.id, bookingId), ne(bookings.status, 'completed')),
+        ),
+    ])
   }
   refresh()
   return {

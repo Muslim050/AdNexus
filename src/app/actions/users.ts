@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, users } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { hashPassword } from '@/lib/password'
@@ -40,12 +41,14 @@ export async function createAdvertiserUser(
   if (!advertiser) return { error: 'Рекламодатель не найден' }
 
   try {
-    await db.insert(users).values({
-      ...read.values,
-      role: 'advertiser',
-      advertiserId,
-      ...hashPassword(read.password),
-    })
+    await writeAs(user, [
+      db.insert(users).values({
+        ...read.values,
+        role: 'advertiser',
+        advertiserId,
+        ...hashPassword(read.password),
+      }),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return LOGIN_TAKEN
     throw err
@@ -72,14 +75,16 @@ export async function updateAdvertiserUser(
   if (!read.ok) return { errors: read.errors }
 
   try {
-    const updated = await getDb()
-      .update(users)
-      .set({
-        ...read.values,
-        ...(read.password ? hashPassword(read.password) : {}),
-      })
-      .where(and(eq(users.id, id), eq(users.role, 'advertiser')))
-      .returning({ id: users.id })
+    const [updated] = await writeAs(user, [
+      getDb()
+        .update(users)
+        .set({
+          ...read.values,
+          ...(read.password ? hashPassword(read.password) : {}),
+        })
+        .where(and(eq(users.id, id), eq(users.role, 'advertiser')))
+        .returning({ id: users.id }),
+    ])
     if (!updated.length) return { error: 'Пользователь не найден' }
   } catch (err) {
     if (isUniqueViolation(err)) return LOGIN_TAKEN

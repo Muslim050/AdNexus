@@ -6,6 +6,7 @@ import { del } from '@vercel/blob'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { formatPrices, lockFormat } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
 import { parseAttachedFiles } from '@/lib/files'
@@ -135,7 +136,7 @@ export async function createFormat(
 
   const id = crypto.randomUUID()
   try {
-    await db.batch([
+    await writeAs(user, [
       db
         .insert(placementFormats)
         .values({ ...read.values, id, channel, position: (last ?? 0) + 1 }),
@@ -206,7 +207,7 @@ export async function updateFormat(
 
   try {
     // Условие — в самом запросе: бронь могла появиться, пока форма открыта.
-    const [, updated] = await db.batch([
+    const [, updated] = await writeAs(user, [
       lockFormat(id, 'update'),
       db
         .update(placementFormats)

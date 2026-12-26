@@ -7,6 +7,7 @@ import { getDb } from '@/db'
 import { advertisers } from '@/db/schema'
 import { NO_MANAGER, isAdvertiserStatus, isBrandColor } from '@/lib/advertisers'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { parseAttachedFile } from '@/lib/files'
 import { notYourClient } from '@/lib/data/ownership'
 import { leadsBookings } from '@/lib/data/parties'
@@ -89,9 +90,11 @@ export async function createAdvertiser(
   // Вид — только здесь: правка его не меняет.
   const kind = text(fd, 'kind', 10) === 'agency' ? 'agency' : 'brand'
 
-  await getDb()
-    .insert(advertisers)
-    .values({ ...read.values, kind, managerId })
+  await writeAs(user, [
+    getDb()
+      .insert(advertisers)
+      .values({ ...read.values, kind, managerId }),
+  ])
   refresh()
   return {
     ok: true,
@@ -126,11 +129,13 @@ export async function updateAdvertiser(
   const picked = await readManager(fd, user, existing.managerId)
   if (picked.error) return { errors: { managerId: picked.error } }
 
-  await db
-    .update(advertisers)
-    // managerId: undefined Drizzle не пишет — остаётся прежний.
-    .set({ ...read.values, managerId: picked.managerId })
-    .where(eq(advertisers.id, id))
+  await writeAs(user, [
+    db
+      .update(advertisers)
+      // managerId: undefined Drizzle не пишет — остаётся прежний.
+      .set({ ...read.values, managerId: picked.managerId })
+      .where(eq(advertisers.id, id)),
+  ])
 
   if (existing.logo && existing.logo.pathname !== read.values.logo?.pathname) {
     try {

@@ -13,6 +13,7 @@ import {
   payments,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { lockBooking } from '@/lib/data/materials'
 import { ownContract } from '@/lib/data/clientScope'
@@ -172,14 +173,16 @@ export async function addContractPayment(
   )
   if (foreign) return foreign
   return record(user, fd, async (values) => {
-    const { rowCount } = isUuid(contractId)
-      ? await insertPayment(
-          crypto.randomUUID(),
-          values,
-          user,
-          sql`select c.id as contract_id from ${contracts} c where c.id = ${contractId}::uuid`,
-        )
-      : { rowCount: 0 }
+    const [{ rowCount }] = isUuid(contractId)
+      ? await writeAs(user, [
+          insertPayment(
+            crypto.randomUUID(),
+            values,
+            user,
+            sql`select c.id as contract_id from ${contracts} c where c.id = ${contractId}::uuid`,
+          ),
+        ])
+      : [{ rowCount: 0 }]
     return rowCount
       ? recorded(values.amount, [])
       : { error: 'Договор не найден' }
@@ -218,7 +221,7 @@ export async function addBookingPayment(
     const { contractId, error } = await bookingContract(bookingId)
     if (!contractId) return { error }
     const id = crypto.randomUUID()
-    const [, , { rowCount }, { rows }] = await getDb().batch([
+    const [, , { rowCount }, { rows }] = await writeAs(user, [
       lockContract(contractId),
       lockBooking(bookingId),
       // Бронь сняли или перевели на другой договор — не пишем ничего.
@@ -300,7 +303,7 @@ export async function addOrderPayment(
     const target = itemId
       ? sql`c.order_id = ${orderId}::uuid and c.order_item_id = ${itemId}::uuid`
       : sql`c.order_id = ${orderId}::uuid`
-    const [, , , , { rowCount }, { rows }] = await getDb().batch([
+    const [, , , , { rowCount }, { rows }] = await writeAs(user, [
       ...lockOrderMoney(contractId, orderId),
       insertPayment(
         id,
@@ -343,7 +346,7 @@ export async function creditOrder(orderId: string): Promise<FormState> {
   if (foreign) return foreign
   const contractId = await orderContract(orderId)
   if (!contractId) return { error: ORDER_GONE }
-  const [, , , , { rows }] = await getDb().batch([
+  const [, , , , { rows }] = await writeAs(user, [
     ...lockOrderMoney(contractId, orderId),
     allocate({
       contractId,
@@ -366,7 +369,7 @@ export async function creditBooking(bookingId: string): Promise<FormState> {
   if (foreign) return foreign
   const { contractId, error } = await bookingContract(bookingId)
   if (!contractId) return { error }
-  const [, , { rows }] = await getDb().batch([
+  const [, , { rows }] = await writeAs(user, [
     lockContract(contractId),
     lockBooking(bookingId),
     allocate({
@@ -385,7 +388,7 @@ export async function returnToAdvance(id: string): Promise<FormState> {
   const foreign = await notYourClient('payments.write', 'allocation', id, user)
   if (foreign) return foreign
   const db = getDb()
-  const [, removed] = await db.batch([
+  const [, removed] = await writeAs(user, [
     lockContract(
       sql`(select p.contract_id from ${payments} p join ${paymentAllocations} a on a.payment_id = p.id where a.id = ${id}::uuid)`,
     ),
@@ -417,7 +420,7 @@ export async function deletePayment(
   const foreign = await notYourClient('payments.write', 'payment', id, user)
   if (foreign) return foreign
   const db = getDb()
-  const [, removed, left] = await db.batch([
+  const [, removed, left] = await writeAs(user, [
     lockContract(
       sql`(select p.contract_id from ${payments} p where p.id = ${id}::uuid)`,
     ),

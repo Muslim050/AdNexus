@@ -5,6 +5,7 @@ import { and, eq, inArray, max, ne, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { packageItems, packages, placementFormats, prices } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { packagePrices } from '@/lib/data/packages'
 import { formatDay } from '@/lib/dates'
 import {
@@ -114,7 +115,7 @@ export async function createPackage(
 
   const id = crypto.randomUUID()
   try {
-    await db.batch([
+    await writeAs(user, [
       db
         .insert(packages)
         .values({ ...read.values, id, position: (last ?? 0) + 1 }),
@@ -182,7 +183,7 @@ export async function updatePackage(
   const updatedAt = new Date()
   const saved = sql`exists (select 1 from ${packages} p where p.id = ${id}::uuid and p.updated_at = ${updatedAt.toISOString()}::timestamptz)`
   try {
-    const [updated] = await db.batch([
+    const [updated] = await writeAs(user, [
       db
         .update(packages)
         .set({

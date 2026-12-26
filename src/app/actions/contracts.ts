@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, contracts, type ContractStatus } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
 import { parseAttachedFile } from '@/lib/files'
@@ -109,9 +110,11 @@ export async function createContract(
 
   try {
     // Юр. лицо — из карточки бренда, в форме договора не спрашиваем.
-    await db
-      .insert(contracts)
-      .values({ ...values, legalName: advertiser.legalName })
+    await writeAs(user, [
+      db
+        .insert(contracts)
+        .values({ ...values, legalName: advertiser.legalName }),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return NUMBER_TAKEN
     throw err
@@ -152,7 +155,9 @@ export async function updateContract(
   }
 
   try {
-    await db.update(contracts).set(values).where(eq(contracts.id, id))
+    await writeAs(user, [
+      db.update(contracts).set(values).where(eq(contracts.id, id)),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return NUMBER_TAKEN
     throw err

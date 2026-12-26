@@ -206,7 +206,10 @@ describe('createOrder', () => {
     assert.match(state.errors?.['slots.1.time'] ?? '', /Слот занят/)
     const now = await snapshot()
     assert.equal(now.bookings.length, was.bookings.length + 1)
-    assert.deepEqual({ ...now, bookings: 0 }, { ...was, bookings: 0 })
+    // В журнале — только бронь соседней вкладки.
+    assert.equal(now.audit_log.length, was.audit_log.length + 1)
+    const rest = { bookings: 0, audit_log: 0 }
+    assert.deepEqual({ ...now, ...rest }, { ...was, ...rest })
   })
 
   it('канал формата сменили в момент записи — в брони уже новый', async () => {
@@ -325,7 +328,10 @@ describe('addOrderItem', () => {
     )
     assert.match(state.errors?.['slots.0.time'] ?? '', /Слот занят/)
     const now = await snapshot()
-    assert.deepEqual({ ...now, bookings: 0 }, { ...was, bookings: 0 })
+    // В журнале — только бронь соседней вкладки.
+    assert.equal(now.audit_log.length, was.audit_log.length + 1)
+    const rest = { bookings: 0, audit_log: 0 }
+    assert.deepEqual({ ...now, ...rest }, { ...was, ...rest })
   })
 
   it('заказ отменили, пока добавляли, — «Заказ не найден»', async () => {

@@ -6,6 +6,7 @@ import { getDb } from '@/db'
 import { AGENCY_LINK_INDEX, advertisers, agencyBrands } from '@/db/schema'
 import { linksOverlap } from '@/lib/agencies'
 import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { notYourClient } from '@/lib/data/ownership'
 import { formatDay } from '@/lib/dates'
 import { dateField, isUniqueViolation, text, type FormState } from '@/lib/forms'
@@ -81,9 +82,17 @@ export async function linkBrand(
   }
 
   try {
-    await db
-      .insert(agencyBrands)
-      .values({ agencyId, brandId, startDate, endDate, createdBy: user.name })
+    await writeAs(user, [
+      db
+        .insert(agencyBrands)
+        .values({
+          agencyId,
+          brandId,
+          startDate,
+          endDate,
+          createdBy: user.name,
+        }),
+    ])
   } catch (err) {
     if (isUniqueViolation(err, AGENCY_LINK_INDEX)) return ALREADY
     throw err
@@ -109,17 +118,19 @@ export async function closeLink(
   if (foreign) return foreign
 
   const db = getDb()
-  const closed = await db
-    .update(agencyBrands)
-    .set({ endDate })
-    .where(
-      and(
-        eq(agencyBrands.id, id),
-        isNull(agencyBrands.endDate),
-        lte(agencyBrands.startDate, endDate),
-      ),
-    )
-    .returning({ id: agencyBrands.id })
+  const [closed] = await writeAs(user, [
+    db
+      .update(agencyBrands)
+      .set({ endDate })
+      .where(
+        and(
+          eq(agencyBrands.id, id),
+          isNull(agencyBrands.endDate),
+          lte(agencyBrands.startDate, endDate),
+        ),
+      )
+      .returning({ id: agencyBrands.id }),
+  ])
   if (!closed.length) {
     const [link] = await db
       .select({

@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { AuditAction, AuditEntity, AuditValues } from '../lib/audit'
 import type { ReportData } from '../lib/clientReport'
 import type { AdvertiserKind, AdvertiserStatus } from '../lib/advertisers'
 import type { BookingStatus } from '../lib/bookings'
@@ -926,5 +927,44 @@ export const clientReports = pgTable(
     uniqueIndex(REPORT_VERSION_INDEX).on(t.scope, t.version),
     index('client_reports_contract_idx').on(t.contractId, t.createdAt),
     index('client_reports_order_idx').on(t.orderId),
+  ],
+)
+
+/* -------------------------------- журнал --------------------------------- */
+
+/**
+ * Журнал изменений. Строки пишут триггеры базы (миграция 0029) в транзакции
+ * самой правки, поэтому сюда попадает и то, что ушло каскадом. Изменить или
+ * стереть строку база не даёт. Автора задаёт `writeAs`.
+ */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: bigint('id', { mode: 'number' })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    /** Транзакция: строки одного действия. */
+    tx: bigint('tx', { mode: 'number' }).notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    /** Без внешнего ключа: запись не зависит от учётной записи. */
+    actorId: uuid('actor_id'),
+    /** Имя на тот день. Пусто — правка мимо кабинета. */
+    actor: text('actor').notNull().default(''),
+    entity: text('entity').$type<AuditEntity>().notNull(),
+    rowId: uuid('row_id').notNull(),
+    action: text('action').$type<AuditAction>().notNull(),
+    /** По каким полям строку узнают: номер, бренд, дата — на момент правки. */
+    context: jsonb('context').$type<AuditValues>().notNull(),
+    /** При правке — только изменённые поля. */
+    before: jsonb('before').$type<AuditValues>().notNull(),
+    after: jsonb('after').$type<AuditValues>().notNull(),
+  },
+  (t) => [
+    index('audit_log_at_idx').on(t.at, t.tx),
+    index('audit_log_row_idx').on(t.entity, t.rowId),
+    check(
+      'audit_log_action_check',
+      sql`${t.action} in ('insert', 'update', 'delete')`,
+    ),
   ],
 )
