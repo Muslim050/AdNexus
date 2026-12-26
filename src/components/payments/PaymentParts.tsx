@@ -62,6 +62,14 @@ export function PaymentParts({
   )
 }
 
+/** Тому, кто вносит оплаты, но не снимает: к кому идти с ошибкой. */
+export const RemovalHint = () => (
+  <p className="mt-2 text-xs text-ink-muted">
+    Ошиблись в оплате? Снять зачёт или удалить поступление могут финансы и
+    администратор.
+  </p>
+)
+
 export const ReturnButton = ({
   id,
   name,

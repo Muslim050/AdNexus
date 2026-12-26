@@ -36,7 +36,7 @@ import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { MoneyAction } from '@/components/payments/MoneyAction'
 import { PaymentForm } from '@/components/payments/PaymentForm'
-import { PaymentParts } from '@/components/payments/PaymentParts'
+import { PaymentParts, RemovalHint } from '@/components/payments/PaymentParts'
 import { PaymentRow } from '@/components/payments/PaymentRow'
 import { Badge } from '@/components/ui/Badge'
 import { ReportsBlock } from '@/components/reports/ReportsBlock'
@@ -278,6 +278,7 @@ export function PlanDetails({
         <OrderPayments
           plan={plan}
           canEdit={canPay}
+          canRemove={can({ role }, 'payments.remove')}
           paying={paying}
           onPaying={setPaying}
         />
@@ -376,11 +377,13 @@ interface Paying {
 function OrderPayments({
   plan,
   canEdit,
+  canRemove,
   paying,
   onPaying,
 }: {
   plan: OrderPlan
   canEdit: boolean
+  canRemove: boolean
   paying: Paying | null
   onPaying: (target: Paying | null) => void
 }) {
@@ -474,18 +477,19 @@ function OrderPayments({
               whole={p}
               amount={p.amount}
               payment={p}
-              canDelete={canEdit}
+              canDelete={canRemove}
               onDeleted={() => heading.current?.focus()}
             >
               <PaymentParts
                 payment={p}
-                canEdit={canEdit}
+                canEdit={canRemove}
                 onReturned={() => heading.current?.focus()}
               />
             </PaymentRow>
           ))}
         </ol>
       )}
+      {canEdit && !canRemove && payments.length > 0 && <RemovalHint />}
     </section>
   )
 }

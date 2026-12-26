@@ -334,7 +334,11 @@ export function SlotDetails({
 
           {!slot.moneyHidden && (
             <Block title="Оплата" plain>
-              <PaymentsBlock slot={slot} canEdit={may('payments.write')} />
+              <PaymentsBlock
+                slot={slot}
+                canEdit={may('payments.write')}
+                canRemove={may('payments.remove')}
+              />
             </Block>
           )}
 

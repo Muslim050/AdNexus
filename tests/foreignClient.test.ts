@@ -36,8 +36,6 @@ import {
   addOrderPayment,
   creditBooking,
   creditOrder,
-  deletePayment,
-  returnToAdvance,
 } from '@/app/actions/payments'
 import { createAdvertiserUser, updateAdvertiserUser } from '@/app/actions/users'
 import type { FormState } from '@/lib/forms'
@@ -179,8 +177,6 @@ const ACTIONS: Record<string, (w: World) => Promise<FormState>> = {
     addOrderPayment({}, paymentForm({ orderId: w.plan.id })),
   'зачесть аванс в заказ': (w) => creditOrder(w.plan.id),
   'зачесть аванс в бронь': (w) => creditBooking(w.post.id),
-  'вернуть в аванс': (w) => returnToAdvance(w.allocation.id),
-  'удалить поступление': (w) => deletePayment(w.payment.id, [w.allocation.id]),
   'новая позиция': (w) =>
     addOrderItem({}, itemForm(w.plan.id, slot(w.spare, day(3)))),
   // Повтор формы отвечает суммой позиции — чужому не должен.

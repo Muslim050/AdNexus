@@ -686,7 +686,7 @@ describe('оплаты', () => {
 
     const [credit] = await by(manager, () => creditBooking(b.id))
     assert.equal(credit.after.amount, 40000)
-    const [back] = await by(manager, () => returnToAdvance(credit.rowId))
+    const [back] = await by(admin, () => returnToAdvance(credit.rowId))
     assert.equal(back.action, 'delete')
     assert.equal(back.context.booking_id, b.id)
 
@@ -695,7 +695,7 @@ describe('оплаты', () => {
       .select({ id: paymentAllocations.id })
       .from(paymentAllocations)
       .where(eq(paymentAllocations.bookingId, b.id))
-    const gone = await by(manager, () =>
+    const gone = await by(admin, () =>
       deletePayment(advance.rowId, [zachet.id]),
     )
     assert.equal(of(gone, 'payments')[0].before.comment, 'Платёжка 7')

@@ -28,6 +28,11 @@ import {
 import { createContract, updateContract } from '@/app/actions/contracts'
 import { deleteFact, saveFact } from '@/app/actions/facts'
 import {
+  creditBooking,
+  deletePayment,
+  returnToAdvance,
+} from '@/app/actions/payments'
+import {
   cancelOrder,
   removeOrderItem,
   setPaymentDue,
@@ -1020,6 +1025,35 @@ describe('просроченную публикацию не выводят из
     await setContract(own, { paymentDate: due })
     await paid(debt.id, '450000')
     succeeded(await as(staff.manager, () => setBookingStatus(debt.id, 'sent')))
+  })
+
+  it('зачёты менеджер не перекладывает: снимают их финансы и admin', async () => {
+    const { own, debt } = await debtor()
+    const next = await post(own)
+    await paid(next.id, '500000')
+    const [credit] = await getDb()
+      .select()
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.bookingId, next.id))
+    for (const role of ['manager', 'director'] as const) {
+      await forbidden(staff[role], () => returnToAdvance(credit.id))
+      await forbidden(staff[role], () =>
+        deletePayment(credit.paymentId, [credit.id]),
+      )
+    }
+    assert.equal(await state(next.id), 'blocked')
+    succeeded(await as(staff.finance, () => returnToAdvance(credit.id)))
+    // Зачесть аванс в долг менеджер вправе, а забрать обратно — уже нет.
+    succeeded(await as(staff.manager, () => creditBooking(debt.id)))
+    assert.equal(await state(next.id), 'cleared')
+    const [again] = await getDb()
+      .select()
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.bookingId, debt.id))
+    await forbidden(staff.manager, () => returnToAdvance(again.id))
+    succeeded(
+      await as(staff.admin, () => deletePayment(again.paymentId, [again.id])),
+    )
   })
 
   it('рекламодатель: заявка — не долг, а о просрочке ему не говорим', async () => {

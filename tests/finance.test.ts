@@ -269,8 +269,9 @@ describe('просрочка', () => {
 
     // «Зачесть» раскладывает в том же порядке.
     const { payments } = (await as(manager, () => orderPlan(order.id)))!
+    const finance = await person('finance')
     for (const part of payments.flatMap((p) => p.parts)) {
-      succeeded(await as(manager, () => returnToAdvance(part.id)))
+      succeeded(await as(finance, () => returnToAdvance(part.id)))
     }
     assert.deepEqual(await paid(), [0, 0])
     succeeded(await as(manager, () => creditOrder(order.id)))

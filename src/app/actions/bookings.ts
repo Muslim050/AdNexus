@@ -592,7 +592,7 @@ async function paidRefusal(
   if (!row || paid === 0) return null
   const errors: Record<string, string> = {}
   if (row.contractId !== values.contractId) {
-    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется, пока её не вернули в аванс`
+    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется, пока финансы или администратор не вернут деньги в аванс`
   }
   if (
     !keepAmount &&
