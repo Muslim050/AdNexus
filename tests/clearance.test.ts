@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
@@ -12,6 +14,9 @@ import {
   payments,
   publicationPermits,
 } from '@/db/schema'
+import { SlotClearance } from '@/components/clearance/SlotClearance'
+import { FactBlock } from '@/components/facts/FactBlock'
+import { ToastProvider } from '@/components/ui/Toast'
 import { grantPermit, revokePermit } from '@/app/actions/clearance'
 import { createContract, updateContract } from '@/app/actions/contracts'
 import { deleteFact, saveFact } from '@/app/actions/facts'
@@ -20,6 +25,7 @@ import { bookingsBetween } from '@/lib/data/bookings'
 import { contractClearance } from '@/lib/data/clearance'
 import { factsForReport, listFacts } from '@/lib/data/facts'
 import { contractFinance } from '@/lib/data/finance'
+import { workday } from '@/lib/data/today'
 import type { Role } from '@/lib/roles'
 import { addDays, todayTashkent } from '@/lib/week'
 import { cabinet, linked } from './db/market'
@@ -64,6 +70,9 @@ setupStand(async () => {
     staff[role] = await person(role)
   }
 })
+
+// tsx собирает .jsx (наш Toast) по-старому: ему нужен React в глобальной области.
+Object.assign(globalThis, { React })
 
 const today = todayTashkent()
 const due = addDays(today, -5)
@@ -867,6 +876,85 @@ describe('кто что видит', () => {
       const finance = await as(who, () => contractFinance(own.contract.id))
       assert.doesNotMatch(JSON.stringify(finance), /ТАЙНАЯ|prepay|permits/)
     }
+  })
+
+  it('«Рабочий день»: запрет видит и редактор, и чужой менеджер', async () => {
+    const { own } = await debtor()
+    const next = await post(own)
+    const stranger = await person('manager')
+    const labels = async (who: Person) =>
+      (await as(who, workday)).rows
+        .find((r) => r.id === next.id)
+        ?.reasons.map((r) => r.label)
+    for (const who of [staff.admin, staff.editor, staff.data, stranger]) {
+      assert.deepEqual(await labels(who), ['Нет допуска'], who.role)
+    }
+    succeeded(await grant(own))
+    assert.deepEqual(await labels(staff.editor), [])
+  })
+
+  it('страница договора: сотруднику — долг, предоплата и история', async () => {
+    const { own } = await debtor()
+    await setContract(own, { prepayPercent: '30' })
+    succeeded(await grant(own))
+    succeeded(await grant(own, { until: today, reason: 'короче' }))
+    const seen = async (who: Person) =>
+      (await as(who, () => contractFinance(own.contract.id)))?.clearance
+    for (const role of ['admin', 'manager', 'finance', 'viewer'] as const) {
+      const info = await seen(staff[role])
+      assert.deepEqual([info?.late, info?.prepayPercent], [500_000, '30.00'])
+      assert.deepEqual(
+        info?.permits.map((p) => [p.reason, p.active, p.replaced]),
+        [
+          ['короче', true, false],
+          ['Клиент платит в пятницу', false, true],
+        ],
+      )
+    }
+    assert.equal(await seen(own.user), null)
+    const [permit] = (await seen(staff.admin))!.permits
+    succeeded(await as(staff.admin, () => revokePermit(permit.id)))
+    const [revoked] = (await seen(staff.admin))!.permits
+    assert.deepEqual([revoked.active, revoked.replaced], [false, false])
+  })
+
+  it('карточка и форма факта предупреждают; без сумм — тем, кому их не видно', async () => {
+    const { own } = await debtor()
+    const out = await post(own, { date: addDays(today, -2) })
+    const fine = await post(await brand(), { date: addDays(today, -2) })
+    const form = async (id: string) => {
+      const slot = await slotOf(staff.editor, id)
+      return renderToStaticMarkup(
+        React.createElement(
+          ToastProvider,
+          null,
+          React.createElement(FactBlock, {
+            slot,
+            canEdit: true,
+            startOpen: true,
+          }),
+        ),
+      )
+    }
+    assert.match(await form(out.id), /факт сохранится как\s+расхождение/)
+    assert.doesNotMatch(await form(fine.id), /Нет допуска/)
+
+    const next = await post(own)
+    const card = async (who: Person) => {
+      const slot = await slotOf(who, next.id)
+      return renderToStaticMarkup(
+        React.createElement(SlotClearance, {
+          slot,
+          clearance: slot.clearance!,
+          started: false,
+        }),
+      ).replace(/\s/g, ' ')
+    }
+    const [full, bare] = [await card(staff.manager), await card(staff.editor)]
+    assert.match(full, /Нет допуска.*просрочено 500 000 сум/)
+    assert.ok(full.includes(`/orders/finance/${own.contract.id}`))
+    assert.match(bare, /Нет допуска.*уточните у менеджера клиента/)
+    assert.doesNotMatch(bare, /просрочено|сум|\/orders\/finance/)
   })
 
   it('отчёт «Стыковки» называет причину сотруднику', async () => {

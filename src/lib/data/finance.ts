@@ -5,8 +5,10 @@ import { advertisers, bookings, contracts, payments } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
 import { addTotals, type ContractRow } from '@/lib/finance'
 import { isUuid } from '@/lib/packages'
+import { isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { bookingsQuery, withDetails } from './bookings'
+import { contractClearance } from './clearance'
 import { ownClient, visibleContracts } from './clientScope'
 import { advancesOf, charges, listPayments } from './payments'
 
@@ -158,7 +160,7 @@ export async function contractFinance(id: string) {
     .where(and(eq(contracts.id, id), visibleContracts(user)))
   if (!contract) return null
 
-  const [{ rows }, slots, received, advances] = await Promise.all([
+  const [{ rows }, slots, received, advances, clearance] = await Promise.all([
     db.execute<
       MoneyRow & {
         order_id: string | null
@@ -185,6 +187,8 @@ export async function contractFinance(id: string) {
       .then(withDetails),
     listPayments(eq(payments.contractId, id)),
     advancesOf([id]),
+    // Допуск — внутренний: клиенту о нём не говорим.
+    isStaffRole(user.role) ? contractClearance(id) : null,
   ])
   const { kind, ...head } = contract
   return {
@@ -213,6 +217,7 @@ export async function contractFinance(id: string) {
       totals: totalsOf(rows.find((r) => r.booking_id === slot.id)),
     })),
     payments: received,
+    clearance,
   }
 }
 

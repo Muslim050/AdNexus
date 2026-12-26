@@ -278,13 +278,21 @@ function FactForm({
         </p>
       )}
 
+      {published && slot.clearance?.state === 'blocked' && (
+        <p className="border-l-2 border-warning bg-warning/8 px-3 py-2 text-sm text-warning">
+          Нет допуска: на плановое время по договору не было оплаты или
+          разрешения. Если публикация вышла тогда, факт сохранится как
+          расхождение.
+        </p>
+      )}
+
       {published && (
         <>
           <div className="grid gap-4 sm:grid-cols-[1fr_130px]">
             <Field
               label="Дата выхода"
               required
-              hint={`Допуск — ${LATE_MINUTES} минут от плана.`}
+              hint={`До ${LATE_MINUTES} минут от плана — не расхождение.`}
               error={errors?.date}
             >
               <DatePicker name="date" defaultValue={when.date} />

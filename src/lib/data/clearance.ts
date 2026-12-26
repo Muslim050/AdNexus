@@ -1,7 +1,7 @@
 import 'server-only'
 import { desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { publicationPermits } from '@/db/schema'
+import { contracts, publicationPermits } from '@/db/schema'
 import { clearanceOf, type Clearance } from '@/lib/clearance'
 import { todayTashkent } from '@/lib/week'
 import { chargesAt, creditedSql } from './payments'
@@ -95,12 +95,19 @@ export async function clearancesOf(
   )
 }
 
-/** Просрочка договора и все его разрешения, новые сверху. Доступ — у страницы. */
+/**
+ * Просрочка договора, предоплата и все разрешения, новые сверху. Доступ
+ * проверяет `contractFinance`: клиенту этого не отдаём.
+ */
 export async function contractClearance(contractId: string) {
-  const [{ rows }, permits] = await Promise.all([
+  const [{ rows }, [terms], permits] = await Promise.all([
     getDb().execute<{ late: string }>(
       sql`select coalesce(sum(l.due), 0) as late from ${lateCharges(sql`${contractId}::uuid`, sql`now()`)} l`,
     ),
+    getDb()
+      .select({ prepayPercent: contracts.prepayPercent })
+      .from(contracts)
+      .where(eq(contracts.id, contractId)),
     getDb()
       .select()
       .from(publicationPermits)
@@ -110,6 +117,7 @@ export async function contractClearance(contractId: string) {
   const today = todayTashkent()
   return {
     late: Number(rows[0].late),
+    prepayPercent: terms?.prepayPercent ?? '0',
     permits: permits.map((p) => ({
       id: p.id,
       untilDate: p.untilDate,
@@ -118,6 +126,10 @@ export async function contractClearance(contractId: string) {
       createdAt: p.createdAt.toISOString(),
       revokedBy: p.revokedBy,
       revokedAt: p.revokedAt?.toISOString() ?? null,
+      /** Отозвано не само по себе, а новым разрешением — в одной транзакции. */
+      replaced: permits.some(
+        (next) => next.createdAt.getTime() === p.revokedAt?.getTime(),
+      ),
       active: !p.revokedAt && p.untilDate >= today,
     })),
   }

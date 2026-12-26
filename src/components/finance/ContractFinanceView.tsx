@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { ArrowLeft, Wallet } from 'lucide-react'
 import { addContractPayment } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
+import { ContractClearance } from '@/components/clearance/ContractClearance'
 import { CostsBlock } from '@/components/costs/CostsBlock'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { DocumentsBlock } from '@/components/documents/DocumentsBlock'
@@ -75,6 +76,15 @@ export function ContractFinanceView({
       />
       <div className="space-y-6">
         <MoneyTiles totals={f.totals} />
+
+        {f.clearance && (
+          <ContractClearance
+            key={f.id}
+            contractId={f.id}
+            clearance={f.clearance}
+            canGrant={can({ role }, 'clearance.grant')}
+          />
+        )}
 
         <Section title={`Заказы: ${f.orders.length}`}>
           {f.orders.length === 0 ? (

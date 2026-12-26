@@ -112,6 +112,36 @@ describe('чьё дело', () => {
     assert.deepEqual(await ids(staff.manager, 'request'), [])
   })
 
+  it('нет допуска: менеджеру — по его клиентам, директору и admin — по всем', async () => {
+    const own = await clientOf(staff.manager)
+    const blocked = await post(own, { amount: '100' })
+    await post(own, { date: addDays(today, 4) })
+    await post(await clientOf(staff.manager))
+    await getDb()
+      .update(contracts)
+      .set({ prepayPercent: '50' })
+      .where(eq(contracts.id, own.contract.id))
+    for (const who of [staff.manager, staff.director, staff.admin]) {
+      const found = await group(who, 'clearance')
+      assert.deepEqual(
+        [found?.count, found?.tasks.map((t) => t.id)],
+        [1, [blocked.id]],
+        who.role,
+      )
+      assert.match(
+        found?.tasks[0].note.replace(/\s/g, ' ') ?? '',
+        /Предоплата: зачтено 0 сум из 50 сум/,
+      )
+    }
+    const other = await person('manager')
+    assert.equal((await group(other, 'clearance'))?.count, 0)
+    for (const role of ['finance', 'editor', 'data', 'viewer'] as const) {
+      assert.equal(await group(staff[role], 'clearance'), undefined, role)
+    }
+    await pay(blocked.id, '50')
+    assert.equal((await group(staff.manager, 'clearance'))?.count, 0)
+  })
+
   it('ответственный отключён или сменил роль — дело не теряется', async () => {
     const lead = await person('manager')
     const task = await post(await clientOf(lead), { status: 'sent' })
@@ -397,10 +427,15 @@ describe('просрочка оплаты', () => {
       assert.equal(inFinance?.late, 271_828)
       assert.match(task.note.replace(/\s/g, ''), /^271828сум/)
     }
-    for (const role of ['manager', 'editor'] as const) {
-      const json = JSON.stringify(await as(staff[role], attentionItems))
-      assert.ok(!/overdue|271.?828/.test(json), role)
-    }
+    const editor = JSON.stringify(await as(staff.editor, attentionItems))
+    assert.ok(!/overdue|271.?828/.test(editor))
+    // Менеджеру — не долг, а публикация, которую из-за него не выпустить.
+    const his = await as(staff.manager, attentionItems)
+    assert.deepEqual(
+      his.filter((i) => /271.?828/.test(JSON.stringify(i))).map((i) => i.kind),
+      ['clearance'],
+    )
+    assert.ok(!his.some((i) => i.kind === 'overdue'))
     await pay(row.id, '271828')
     assert.equal((await group(staff.finance, 'overdue'))?.count, 0)
   })

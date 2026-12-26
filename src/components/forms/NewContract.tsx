@@ -32,6 +32,7 @@ export interface ContractInitial {
   paymentDate: string | null
   status: ContractStatus
   discount: string
+  prepayPercent: string
   file: AttachedFile | null
 }
 
@@ -84,6 +85,10 @@ export function EditContractDrawer({
   )
 }
 
+/** Процент «12.50» из базы — в поле как «12,5», ноль — пустым. */
+const typed = (percent = '0') =>
+  Number(percent) ? String(Number(percent)).replace('.', ',') : ''
+
 function ContractFields({
   state: { errors },
   advertisers = [],
@@ -93,11 +98,6 @@ function ContractFields({
   advertisers?: AdvertiserOption[]
   initial?: ContractInitial
 }) {
-  // Скидка «12.50» из базы — в поле как «12,5».
-  const discount =
-    initial && Number(initial.discount)
-      ? String(Number(initial.discount)).replace('.', ',')
-      : ''
   return (
     <>
       {initial ? (
@@ -157,7 +157,7 @@ function ContractFields({
             name="discount"
             inputMode="decimal"
             placeholder="0"
-            defaultValue={discount}
+            defaultValue={typed(initial?.discount)}
           />
         </Field>
       </div>
@@ -192,17 +192,29 @@ function ContractFields({
             clearable
           />
         </Field>
-        <Field label="Статус договора" error={errors?.status}>
-          <SelectField
-            name="status"
-            defaultValue={initial?.status ?? 'active'}
-            options={Object.entries(CONTRACT_STATUS).map(([value, s]) => ({
-              value,
-              label: s.label,
-            }))}
+        <Field
+          label="Предоплата, %"
+          hint="Столько нужно зачесть до выхода. 0 — оплата по сроку."
+          error={errors?.prepayPercent}
+        >
+          <Input
+            name="prepayPercent"
+            inputMode="decimal"
+            placeholder="0"
+            defaultValue={typed(initial?.prepayPercent)}
           />
         </Field>
       </div>
+      <Field label="Статус договора" error={errors?.status}>
+        <SelectField
+          name="status"
+          defaultValue={initial?.status ?? 'active'}
+          options={Object.entries(CONTRACT_STATUS).map(([value, s]) => ({
+            value,
+            label: s.label,
+          }))}
+        />
+      </Field>
       <Field group label="Файл договора" error={errors?.file}>
         <FileDrop
           name="file"
