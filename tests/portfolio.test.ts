@@ -200,6 +200,8 @@ describe('разделы сотрудников', () => {
       const buyer = { id: cola.id, contract }
       await single(buyer, (await format()).id, {
         date: today,
+        // Поздно вечером: к моменту проверки она ещё впереди.
+        time: '23:59',
         amount: '271828',
       })
       const past = await single(buyer, (await format()).id, {
