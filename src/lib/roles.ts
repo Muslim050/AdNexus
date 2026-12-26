@@ -8,6 +8,7 @@ export const ROLES = [
   'manager',
   'finance',
   'editor',
+  'data',
   'viewer',
   'advertiser',
 ] as const
@@ -20,6 +21,7 @@ export const STAFF = [
   'manager',
   'finance',
   'editor',
+  'data',
   'viewer',
 ] as const
 export type StaffRole = (typeof STAFF)[number]
@@ -54,6 +56,11 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
     about:
       'Загружает и согласовывает материалы, вносит факт публикации. Сумм, договоров и заказов не видит.',
   },
+  data: {
+    label: 'Менеджер данных',
+    about:
+      'Вносит факт публикации и проверяет показы, прежде чем их увидит клиент. Сумм, договоров и заказов не видит.',
+  },
   viewer: {
     label: 'Наблюдатель',
     about: 'Видит всё, кроме затрат, но ничего не меняет.',
@@ -66,7 +73,7 @@ export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
 
 /** Коммерция всех клиентов. */
 const COMMERCE = ['admin', 'director'] as const
-/** Материалы и факт всех клиентов. */
+/** Материалы всех клиентов. */
 const CONTENT = ['admin', 'director', 'editor'] as const
 /** Деньги всех клиентов. */
 const MONEY = ['admin', 'director', 'finance', 'viewer'] as const
@@ -120,8 +127,12 @@ export const RIGHTS = {
   },
   'facts.write': {
     label: 'Вносить факт публикации',
-    all: CONTENT,
+    all: [...CONTENT, 'data'],
     own: ['manager'],
+  },
+  'stats.review': {
+    label: 'Проверять показы, которые внёс другой',
+    all: [...COMMERCE, 'data'],
   },
   'orders.write': {
     label: 'Оформлять заказы, менять позиции и срок оплаты, отменять',

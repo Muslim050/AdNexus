@@ -151,6 +151,7 @@ describe('серверные действия', () => {
       reviewMaterial: 'materials.review',
       saveFact: 'facts.write',
       deleteFact: 'facts.write',
+      reviewStat: 'stats.review',
       createOrder: 'orders.write',
       addOrderItem: 'orders.write',
       removeOrderItem: 'orders.write',

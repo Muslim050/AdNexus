@@ -82,6 +82,7 @@ export async function reportSource(
       paid: paidOf.get(s.id) ?? '0',
       planImpressions: s.planImpressions,
       fact: s.fact,
+      stat: s.stat,
     })),
     services,
   }

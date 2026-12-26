@@ -32,6 +32,7 @@ import { advancesOf, partsOf } from './payments'
 import { LEADS, isStaffRole } from '@/lib/roles'
 import { forViewer, visibleEvents } from '@/lib/visibility'
 import { clientManagerId, visibleBookings } from './clientScope'
+import { statNow, statsOf } from './stats'
 
 /** Сторона договора: сам бренд или его агентство. */
 const client = alias(advertisers, 'client')
@@ -70,6 +71,8 @@ export const bookingFields = {
     createdBy: bookingFacts.createdBy,
     materialApproved: bookingFacts.materialApproved,
   },
+  /** Последняя версия показов: проверены ли они. */
+  stat: statNow,
   /** Чей договор — по нему решаем, что показать. В браузер не уходит. */
   contractClientId: contracts.advertiserId,
   /** Кто отвечает за этого клиента — туда же. */
@@ -112,9 +115,11 @@ type BookingRow = Awaited<ReturnType<typeof bookingsQuery>>[number]
 
 /** Выплаты, версии материала и переносы — по запросу на все брони сразу. */
 async function loadDetails(ids: string[]) {
-  if (!ids.length) return { payments: [], parts: [], materials: [], events: [] }
+  if (!ids.length) {
+    return { payments: [], parts: [], materials: [], events: [], stats: [] }
+  }
   const db = getDb()
-  const [paid, materials, events] = await Promise.all([
+  const [paid, materials, events, stats] = await Promise.all([
     db
       .select({
         id: paymentAllocations.id,
@@ -144,9 +149,10 @@ async function loadDetails(ids: string[]) {
       .from(bookingEvents)
       .where(inArray(bookingEvents.bookingId, ids))
       .orderBy(desc(bookingEvents.createdAt)),
+    statsOf(ids),
   ])
   const parts = await partsOf([...new Set(paid.map((p) => p.paymentId))])
-  return { payments: paid, parts, materials, events }
+  return { payments: paid, parts, materials, events, stats }
 }
 
 /**
@@ -158,12 +164,13 @@ async function loadDetails(ids: string[]) {
 export async function withDetails<T extends BookingRow>(rows: T[]) {
   const user = await requireRight('bookings.read')
   const internal = isStaffRole(user.role)
-  const [{ payments, parts, materials, events }, advances] = await Promise.all([
-    loadDetails(rows.map((r) => r.id)),
-    advancesOf([
-      ...new Set(rows.flatMap((r) => (r.contractId ? [r.contractId] : []))),
-    ]),
-  ])
+  const [{ payments, parts, materials, events, stats }, advances] =
+    await Promise.all([
+      loadDetails(rows.map((r) => r.id)),
+      advancesOf([
+        ...new Set(rows.flatMap((r) => (r.contractId ? [r.contractId] : []))),
+      ]),
+    ])
   return rows.map((r) => {
     const own = payments
       .filter((p) => p.bookingId === r.id)
@@ -196,6 +203,22 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           reviewedAt: m.reviewedAt?.toISOString() ?? null,
           createdBy: m.createdBy,
           createdAt: m.createdAt.toISOString(),
+        })),
+      stats: stats
+        .filter((s) => s.bookingId === r.id)
+        .map((s) => ({
+          id: s.id,
+          version: s.version,
+          value: s.value,
+          measuredOn: s.measuredOn,
+          source: s.source,
+          status: s.status,
+          reviewComment: s.reviewComment,
+          reviewedBy: s.reviewedBy,
+          reviewedAt: s.reviewedAt?.toISOString() ?? null,
+          createdBy: s.createdBy,
+          createdAt: s.createdAt.toISOString(),
+          mine: s.createdById === user.id,
         })),
       events: visibleEvents(
         events

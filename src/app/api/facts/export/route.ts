@@ -7,6 +7,7 @@ import { VERDICT } from '@/lib/facts'
 import { parseFactsQuery } from '@/lib/factsQuery'
 import { buildFactsReport } from '@/lib/factsReport'
 import { can } from '@/lib/roles'
+import { STAT_STATE } from '@/lib/stats'
 import { MONTHS } from '@/lib/week'
 
 /** Отчёт по стыковке в Excel — по тем же фильтрам, что на странице. */
@@ -18,13 +19,14 @@ export async function GET(request: Request) {
   }
 
   const params = new URL(request.url).searchParams
-  const { period, verdict, advertiserId, contractId } = parseFactsQuery(
+  const { period, verdict, stat, advertiserId, contractId } = parseFactsQuery(
     (key) => params.get(key) ?? '',
   )
   const [{ rows, totals }, advertisers, contracts] = await Promise.all([
     factsForReport({
       month: period === 'all' ? undefined : period,
       verdict,
+      stat,
       advertiserId: advertiserId || undefined,
       contractId: contractId || undefined,
     }),
@@ -51,6 +53,7 @@ export async function GET(request: Request) {
           : 'Все рекламодатели',
         contract && `Договор № ${contract}`,
         verdict && `Итог: ${VERDICT[verdict].many.toLowerCase()}`,
+        stat && `Показы: ${STAT_STATE[stat].label.toLowerCase()}`,
       ]
         .filter(Boolean)
         .join(' · '),

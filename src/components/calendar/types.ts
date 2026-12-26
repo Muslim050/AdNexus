@@ -4,6 +4,7 @@ import type { PaymentEntry } from '@/lib/data/payments'
 import type { BookingFact } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
 import type { MaterialVersion } from '@/lib/materials'
+import type { StatMark, StatVersion } from '@/lib/stats'
 
 export interface CalendarSlot {
   id: string
@@ -41,6 +42,9 @@ export interface CalendarSlot {
   /** Показы по плану — из формата. */
   planImpressions: number
   fact: BookingFact | null
+  /** Последняя версия показов и все версии, новые сверху; клиенту — пусто. */
+  stat: StatMark | null
+  stats: StatVersion[]
   /** Агентство, по договору которого размещён бренд. */
   agencyName: string | null
   contractNumber: string | null

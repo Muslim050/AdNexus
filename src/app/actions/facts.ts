@@ -7,6 +7,7 @@ import {
   bookingFacts,
   bookingMaterials,
   bookings,
+  factStats,
   placementFormats,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
@@ -26,6 +27,10 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
+import { addStat, unsourced } from '@/lib/data/stats'
+import { isUuid } from '@/lib/packages'
+import { isStatStatus } from '@/lib/stats'
+import { todayTashkent } from '@/lib/week'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -88,8 +93,19 @@ export async function saveFact(
   const link = linkField(fd)
   const rawImpressions = text(fd, 'impressions', 32)
   const impressions = numberField(fd, 'impressions', { integer: true })
+  const measuredOn = dateField(fd, 'measuredOn')
+  const source = text(fd, 'source', 200)
   const comment = text(fd, 'comment', 1000)
   const screenshot = parseAttachedFile(fd.get('screenshot'), 'facts')
+
+  // Показы внесли до правила о замере: пока меняют не их, правило не
+  // применяем — иначе правка ссылки сняла бы проверку.
+  const asBefore =
+    !!rawImpressions &&
+    impressions !== false &&
+    !measuredOn &&
+    !source &&
+    (await unsourced(bookingId, impressions, screenshot?.pathname ?? null))
 
   const errors: Record<string, string> = {}
   if (!isFactOutcome(outcome)) return { error: 'Выберите, вышла ли публикация' }
@@ -100,6 +116,14 @@ export async function saveFact(
     if (link === false) errors.link = 'Проверьте ссылку'
     if (impressions === false)
       errors.impressions = 'Целое число, например 25 000'
+    if (rawImpressions && !asBefore) {
+      if (!measuredOn) errors.measuredOn = 'Укажите, когда сняли показы'
+      else if (measuredOn > todayTashkent())
+        errors.measuredOn = 'Этот день ещё не наступил'
+      else if (date && measuredOn < date)
+        errors.measuredOn = 'Замер не бывает раньше выхода'
+      if (!source) errors.source = 'Укажите, откуда число'
+    }
   } else if (!comment) {
     errors.comment = 'Напишите, почему публикация не вышла'
   }
@@ -146,9 +170,18 @@ export async function saveFact(
     createdBy: user.name,
   }
   let saved: { materialApproved: boolean | null }
+  let toReview: boolean
   try {
-    const [, rows] = await db.batch([
+    const [, stat, rows] = await db.batch([
       lockBooking(bookingId),
+      addStat({
+        bookingId,
+        value: values.impressions,
+        measuredOn: measuredOn || null,
+        source,
+        proof: values.screenshot?.pathname ?? null,
+        user,
+      }),
       db
         .insert(bookingFacts)
         .values({ bookingId, ...values })
@@ -159,6 +192,7 @@ export async function saveFact(
         .returning({ materialApproved: bookingFacts.materialApproved }),
     ])
     saved = rows[0]
+    toReview = stat.rows.length > 0
   } catch (err) {
     // Бронь сняли после проверки выше: факт не записан.
     if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
@@ -184,9 +218,105 @@ export async function saveFact(
   refresh()
   return {
     ok: true,
-    message: [`Факт внесён: ${VERDICT[verdict].label.toLowerCase()}`, ...notes]
-      .slice(0, 2)
-      .join(' · '),
+    message: [
+      `Факт внесён: ${VERDICT[verdict].label.toLowerCase()}`,
+      ...notes.slice(0, 1),
+      ...(toReview ? ['Показы ждут проверки'] : []),
+    ].join(' · '),
+  }
+}
+
+/**
+ * Подтвердить показы или вернуть на исправление. Решает не тот, кто их внёс, и
+ * только по последней версии, пока её число стоит в факте.
+ */
+export async function reviewStat(
+  _prev: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const user = await requireRight('stats.review')
+  const id = text(fd, 'statId', 36)
+  const seen = text(fd, 'seen', 20)
+  const decision = text(fd, 'decision', 20)
+  const comment = text(fd, 'comment', 1000)
+  if (
+    !isUuid(id) ||
+    !isStatStatus(seen) ||
+    (decision !== 'approved' && decision !== 'returned')
+  ) {
+    return { error: 'Неизвестное решение' }
+  }
+  const foreign = await notYourClient('stats.review', 'stat', id, user)
+  if (foreign) return foreign
+  if (decision === 'returned' && !comment) {
+    return { errors: { comment: 'Напишите, что исправить' } }
+  }
+
+  const db = getDb()
+  const [asked] = await db
+    .select({ authorId: factStats.createdById })
+    .from(factStats)
+    .where(eq(factStats.id, id))
+  if (asked?.authorId === user.id) {
+    return {
+      error: 'Эти показы внесли вы — проверить их должен другой сотрудник',
+    }
+  }
+
+  const reviewComment = decision === 'returned' ? comment : ''
+  // Последняя версия, и число в факте — всё ещё её.
+  const current = sql`not exists (select 1 from ${factStats} newer where newer.booking_id = ${factStats}.booking_id and newer.version > ${factStats}.version)
+    and exists (select 1 from ${bookingFacts} f where f.booking_id = ${factStats}.booking_id and f.outcome = 'published' and f.impressions = ${factStats}.value)`
+  const [, updated] = await db.batch([
+    lockBooking(
+      sql`(select t.booking_id from ${factStats} t where t.id = ${id})`,
+    ),
+    db
+      .update(factStats)
+      .set({
+        status: decision,
+        reviewComment,
+        reviewedBy: user.name,
+        reviewedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(factStats.id, id),
+          eq(factStats.status, seen),
+          ne(factStats.status, decision),
+          current,
+        ),
+      )
+      .returning({ version: factStats.version }),
+  ])
+  refresh()
+  // Повтор той же отправки после обрыва связи: решение уже записано.
+  const [saved] = updated.length
+    ? updated
+    : await db
+        .select({ version: factStats.version })
+        .from(factStats)
+        .where(
+          and(
+            eq(factStats.id, id),
+            eq(factStats.status, decision),
+            eq(factStats.reviewComment, reviewComment),
+            eq(factStats.reviewedBy, user.name),
+            current,
+          ),
+        )
+  if (!saved) {
+    return {
+      error:
+        'Решение не сохранено: показы уже изменили или проверили. Посмотрите их ещё раз',
+    }
+  }
+  return {
+    ok: true,
+    message:
+      decision === 'approved'
+        ? 'Показы проверены, клиент их увидит'
+        : 'Показы возвращены на исправление',
   }
 }
 

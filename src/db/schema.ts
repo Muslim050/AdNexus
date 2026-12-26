@@ -25,6 +25,7 @@ import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
 import type { FormatKind } from '../lib/formats'
 import type { MaterialStatus } from '../lib/materials'
+import type { StatStatus } from '../lib/stats'
 import type { OfferData } from '../lib/offers'
 import type { Role } from '../lib/roles'
 
@@ -740,6 +741,43 @@ export const bookingFacts = pgTable('booking_facts', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
+
+/**
+ * Версии показов: каждую проверяет другой сотрудник, и до этого клиенту число
+ * не называют. Текущее число — в `booking_facts`; версии живут с бронью, а не
+ * с фактом: удалённый факт историю не стирает.
+ */
+export const factStats = pgTable(
+  'fact_stats',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    bookingId: uuid('booking_id')
+      .notNull()
+      .references(() => bookings.id, { onDelete: 'cascade' }),
+    /** 1, 2, 3… внутри брони. */
+    version: integer('version').notNull(),
+    value: bigint('value', { mode: 'number' }).notNull(),
+    /** День замера; null — внесли до этого правила. */
+    measuredOn: date('measured_on', { mode: 'string' }),
+    /** Откуда число: «статистика канала», «отчёт редакции». */
+    source: text('source').notNull().default(''),
+    status: text('status').$type<StatStatus>().notNull().default('pending'),
+    /** Что исправить — обязательно при возврате. */
+    reviewComment: text('review_comment').notNull().default(''),
+    reviewedBy: text('reviewed_by').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    /** Свои показы не проверяют; null — внесли до этого правила. */
+    createdById: uuid('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('fact_stats_version_unique').on(t.bookingId, t.version),
+    check('fact_stats_value_check', sql`${t.value} >= 0`),
+  ],
+)
 
 export const MATERIAL_FILE_INDEX = 'booking_materials_file_unique'
 

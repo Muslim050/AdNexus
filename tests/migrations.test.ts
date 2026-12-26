@@ -177,3 +177,42 @@ it('0018 не удаляет копию, пока в ней есть выпла�
     await db.end()
   }
 })
+
+it('0030 отправляет прежние показы на проверку, а пустые — нет', async () => {
+  const db = await openClient()
+  try {
+    // Между 0018 и 0030 таблица фактов не менялась в этих полях.
+    const [counted, empty, missed] = [
+      await single(client, (await format()).id),
+      await single(client, (await format()).id),
+      await single(client, (await format()).id),
+    ]
+    const add = (id: string, outcome: string, impressions: number | null) =>
+      db.query(
+        `insert into booking_facts (booking_id, outcome, impressions, created_by)
+         values ($1, $2, $3, 'Анна')`,
+        [id, outcome, impressions],
+      )
+    await add(counted.id, 'published', 0)
+    await add(empty.id, 'published', null)
+    await add(missed.id, 'missed', null)
+    await migrate(db, '0030_fact_stats')
+    const { rows } = await db.query(
+      `select booking_id, version, value::int, status, created_by, created_by_id, measured_on
+       from fact_stats`,
+    )
+    assert.deepEqual(rows, [
+      {
+        booking_id: counted.id,
+        version: 1,
+        value: 0,
+        status: 'pending',
+        created_by: 'Анна',
+        created_by_id: null,
+        measured_on: null,
+      },
+    ])
+  } finally {
+    await db.end()
+  }
+})

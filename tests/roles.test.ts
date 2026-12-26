@@ -190,10 +190,21 @@ describe('редактор', () => {
 
     const bell = async (who: Person) =>
       (await as(who, attentionItems)).map((i) => i.kind)
-    assert.deepEqual(await bell(staff.editor), ['material', 'review', 'fact'])
+    assert.deepEqual(await bell(staff.editor), [
+      'material',
+      'review',
+      'fact',
+      'statReturned',
+    ])
+    // Менеджер данных материалы не согласует, зато проверяет показы.
+    assert.deepEqual(await bell(await person('data')), [
+      'fact',
+      'stat',
+      'statReturned',
+    ])
     const counts = (await as(staff.editor, attentionItems)).map((i) => i.count)
     assert.ok(counts[1] >= 1 && counts[2] >= 1, `${counts} ${past.id}`)
-    assert.equal((await bell(staff.director)).length, 6)
+    assert.equal((await bell(staff.director)).length, 8)
     // Финансам — только просрочки, наблюдателю делать нечего.
     assert.deepEqual(await bell(staff.finance), ['overdue'])
     assert.deepEqual(await bell(staff.viewer), [])

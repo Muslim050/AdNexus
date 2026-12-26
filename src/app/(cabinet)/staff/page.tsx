@@ -22,6 +22,7 @@ const ROLE_TONE: Record<StaffRole, BadgeTone> = {
   manager: 'indigo',
   finance: 'warning',
   editor: 'lime',
+  data: 'lime',
   viewer: 'muted',
 }
 

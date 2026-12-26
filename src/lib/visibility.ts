@@ -6,6 +6,8 @@ import {
   type Right,
   type SessionUser,
 } from './roles'
+import type { BookingFact } from './facts'
+import { clientFact, type StatMark, type StatVersion } from './stats'
 
 /**
  * Причины и поздние брони — внутренняя кухня площадки: рекламодателю отдаём
@@ -129,10 +131,24 @@ const HIDDEN = {
   advertiserColor: null,
   planImpressions: 0,
   fact: null,
+  stat: null,
 } as const
 
+interface Checked {
+  fact: Pick<BookingFact, 'outcome' | 'impressions' | 'screenshot'> | null
+  stat: StatMark | null
+}
+
+/** Проверка показов — внутренняя: клиенту только проверенное число. */
+const forClient = <T extends Checked>(row: T) => ({
+  ...row,
+  fact: row.fact && clientFact(row.fact as NonNullable<T['fact']>, row.stat),
+  stat: null,
+  stats: [] as StatVersion[],
+})
+
 /** Строка брони такой, какой её вправе видеть этот человек. */
-export function forViewer<T extends Owned>(
+export function forViewer<T extends Owned & Checked>(
   { contractClientId, clientManagerId, ...row }: T,
   user: Viewer,
 ) {
@@ -140,8 +156,16 @@ export function forViewer<T extends Owned>(
     { advertiserId: row.advertiserId, contractClientId, clientManagerId },
     user,
   )
-  if (access === 'full') return row
+  const seen = isStaffRole(user.role) ? row : forClient(row)
+  if (access === 'full') return seen
   return access === 'noMoney'
-    ? { ...row, ...NO_MONEY, payments: [] }
-    : { ...row, ...HIDDEN, payments: [], materials: [], events: [] }
+    ? { ...seen, ...NO_MONEY, payments: [] }
+    : {
+        ...seen,
+        ...HIDDEN,
+        payments: [],
+        materials: [],
+        events: [],
+        stats: [],
+      }
 }

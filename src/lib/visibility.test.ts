@@ -1,3 +1,4 @@
+import type { AttachedFile } from './files'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { CalendarSlot } from '@/components/calendar/types'
@@ -144,7 +145,14 @@ describe('forViewer', () => {
     advance: '777',
     planImpressions: 777,
     file: { name: secret },
-    fact: { comment: secret },
+    fact: {
+      comment: secret,
+      outcome: 'published' as const,
+      impressions: 777,
+      screenshot: null as AttachedFile | null,
+    },
+    stat: { id: 's', version: 1, value: 777, status: 'approved' as const },
+    stats: [{ source: secret }],
     payments: [{ comment: secret }],
     materials: [{ reviewComment: secret }],
     events: [{ reason: secret }],
@@ -161,7 +169,12 @@ describe('forViewer', () => {
   it('своя бронь не меняется, чей договор — в браузер не уходит', () => {
     assert.equal(contractClientId, 'brand-1')
     assert.equal(clientManagerId, 'other')
-    assert.deepEqual(forViewer(row, client('brand-1')), whole)
+    // Проверка показов — внутренняя: сами показы проверены, версии не видны.
+    assert.deepEqual(forViewer(row, client('brand-1')), {
+      ...whole,
+      stat: null,
+      stats: [],
+    })
     assert.deepEqual(forViewer(row, staff), whole)
   })
 
@@ -193,6 +206,8 @@ describe('forViewer', () => {
         planImpressions,
         file,
         fact,
+        stat: null,
+        stats: [],
         materials,
         events,
         createdBy,
@@ -221,6 +236,25 @@ describe('forViewer', () => {
         inPackage: false,
       },
     )
+  })
+
+  it('непроверенные показы видит только сотрудник', () => {
+    const waiting = {
+      ...row,
+      stat: { ...row.stat, status: 'pending' as const },
+    }
+    assert.equal(forViewer(waiting, staff).fact?.impressions, 777)
+    for (const contractClientId of ['brand-1', 'agency']) {
+      const seen = forViewer(
+        { ...waiting, contractClientId },
+        client('brand-1'),
+      )
+      assert.deepEqual(seen.fact, {
+        ...row.fact,
+        impressions: null,
+        unverified: true,
+      })
+    }
   })
 
   it('в чужой остаются только слот и формат', () => {

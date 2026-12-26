@@ -15,40 +15,41 @@ import {
 /* Таблица записана отдельно: правка прав по ошибке здесь не пройдёт. */
 const [A, O, _] = ['all', 'own', null] as const
 const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
-  // admin, директор, менеджер, финансы, редактор, наблюдатель, рекламодатель
-  'bookings.read': [A, A, A, A, A, A, O],
-  'money.read': [A, A, O, A, _, A, O],
-  'bookings.write': [A, A, O, _, _, _, O],
-  'bookings.status': [A, A, O, _, _, _, _],
-  'materials.upload': [A, A, O, _, A, _, O],
-  'materials.review': [A, A, O, _, A, _, _],
-  'facts.read': [A, A, A, A, A, A, _],
-  'facts.write': [A, A, O, _, A, _, _],
-  'orders.write': [A, A, O, _, _, _, _],
-  'services.write': [A, A, O, _, _, _, _],
-  'payments.write': [A, _, O, A, _, _, _],
-  'payments.overdue': [A, A, _, A, _, _, _],
-  'costs.read': [A, A, _, A, _, _, _],
-  'costs.write': [A, A, _, A, _, _, _],
-  'costs.approve': [A, A, _, _, _, _, _],
-  'reports.read': [A, A, O, A, _, A, _],
-  'reports.write': [A, A, O, _, _, _, _],
-  'documents.read': [A, A, O, A, _, A, _],
-  'documents.write': [A, A, O, A, _, _, _],
-  'offers.read': [A, A, O, A, _, A, _],
-  'offers.write': [A, A, O, _, _, _, _],
-  'seller.write': [A, A, _, A, _, _, _],
-  'clients.read': [A, A, A, A, _, A, _],
-  'clients.create': [A, A, A, _, _, _, _],
-  'clients.write': [A, A, O, _, _, _, _],
-  'contracts.write': [A, A, O, _, _, _, _],
-  'access.write': [A, A, O, _, _, _, _],
-  'clients.assign': [A, _, _, _, _, _, _],
-  'catalog.read': [A, A, A, A, _, A, _],
-  'catalog.write': [A, A, A, _, _, _, _],
-  'channels.write': [A, A, A, _, _, _, _],
-  'journal.read': [A, A, _, _, _, _, _],
-  'staff.write': [A, _, _, _, _, _, _],
+  // admin, директор, менеджер, финансы, редактор, данные, наблюдатель, рекламодатель
+  'bookings.read': [A, A, A, A, A, A, A, O],
+  'money.read': [A, A, O, A, _, _, A, O],
+  'bookings.write': [A, A, O, _, _, _, _, O],
+  'bookings.status': [A, A, O, _, _, _, _, _],
+  'materials.upload': [A, A, O, _, A, _, _, O],
+  'materials.review': [A, A, O, _, A, _, _, _],
+  'facts.read': [A, A, A, A, A, A, A, _],
+  'facts.write': [A, A, O, _, A, A, _, _],
+  'stats.review': [A, A, _, _, _, A, _, _],
+  'orders.write': [A, A, O, _, _, _, _, _],
+  'services.write': [A, A, O, _, _, _, _, _],
+  'payments.write': [A, _, O, A, _, _, _, _],
+  'payments.overdue': [A, A, _, A, _, _, _, _],
+  'costs.read': [A, A, _, A, _, _, _, _],
+  'costs.write': [A, A, _, A, _, _, _, _],
+  'costs.approve': [A, A, _, _, _, _, _, _],
+  'reports.read': [A, A, O, A, _, _, A, _],
+  'reports.write': [A, A, O, _, _, _, _, _],
+  'documents.read': [A, A, O, A, _, _, A, _],
+  'documents.write': [A, A, O, A, _, _, _, _],
+  'offers.read': [A, A, O, A, _, _, A, _],
+  'offers.write': [A, A, O, _, _, _, _, _],
+  'seller.write': [A, A, _, A, _, _, _, _],
+  'clients.read': [A, A, A, A, _, _, A, _],
+  'clients.create': [A, A, A, _, _, _, _, _],
+  'clients.write': [A, A, O, _, _, _, _, _],
+  'contracts.write': [A, A, O, _, _, _, _, _],
+  'access.write': [A, A, O, _, _, _, _, _],
+  'clients.assign': [A, _, _, _, _, _, _, _],
+  'catalog.read': [A, A, A, A, _, _, A, _],
+  'catalog.write': [A, A, A, _, _, _, _, _],
+  'channels.write': [A, A, A, _, _, _, _, _],
+  'journal.read': [A, A, _, _, _, _, _, _],
+  'staff.write': [A, _, _, _, _, _, _, _],
 }
 
 describe('права ролей', () => {
@@ -118,7 +119,9 @@ describe('права ролей', () => {
 
   it('разделы меню: редактору закрыты суммы, клиенты и прайс', () => {
     const sections = (role: Role) => navFor(role).map((n) => n.href)
-    assert.deepEqual(sections('editor'), ['/today', '/calendar', '/facts'])
+    for (const role of ['editor', 'data'] as const) {
+      assert.deepEqual(sections(role), ['/today', '/calendar', '/facts'], role)
+    }
     assert.deepEqual(sections('advertiser'), ['/calendar', '/orders'])
     for (const role of ['director', 'finance', 'viewer'] as const) {
       assert.deepEqual(sections(role), sections('admin'), role)

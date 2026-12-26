@@ -5,6 +5,7 @@ import writeExcelFile, { type Feature } from 'write-excel-file/node'
 import { sanitizeAttributeValue } from 'write-excel-file/utility'
 import type { CheckedBooking, FactsTotals } from '@/lib/data/facts'
 import { VERDICT, plannedAt, shiftMinutes, type Verdict } from '@/lib/facts'
+import { STAT_STATE, statState } from './stats'
 
 /** Ячейка отчёта: значение и оформление, как их ждёт write-excel-file. */
 interface Cell {
@@ -44,12 +45,13 @@ const COLUMNS = [
   { header: 'Отклонение, мин', width: 13 },
   { header: 'Показы, план', width: 14 },
   { header: 'Показы, факт', width: 14 },
+  { header: 'Проверка показов', width: 18 },
   { header: 'Выполнение', width: 12 },
   { header: 'Итог', width: 18 },
   { header: 'Примечание', width: 38 },
   { header: 'Ссылка', width: 40 },
 ]
-const LINK_COLUMN = 'N'
+const LINK_COLUMN = 'O'
 
 /** Дата для Excel: пояса в нём нет, поэтому кладём время по Ташкенту. */
 const local = (moment: Date) => new Date(moment.getTime() + 5 * 3_600_000)
@@ -197,6 +199,7 @@ export async function buildFactsReport({
     const fact = r.fact?.outcome === 'published' ? r.fact : null
     const plan = r.fact?.planImpressions ?? r.planImpressions
     const done = fact?.impressions ?? null
+    const stat = statState(r.fact, r.stat)
     const publishedAt = fact?.publishedAt ? new Date(fact.publishedAt) : null
     if (fact?.link) {
       links.push({ ref: `${LINK_COLUMN}${sheet.length + 1}`, url: fact.link })
@@ -221,6 +224,7 @@ export async function buildFactsReport({
       numberCell(shiftMinutes(r, r.fact), '+0;-0;0'),
       numberCell(plan || null),
       numberCell(done),
+      textCell(stat && STAT_STATE[stat].label),
       numberCell(plan && done !== null ? done / plan : null, '0%'),
       textCell(VERDICT[r.verdict].label, {
         fontWeight: 'bold',
