@@ -26,6 +26,8 @@ import { useDraftRef, useFocusFirstError } from '@/lib/draft'
 import { LATE_MINUTES, VERDICT, checkFact } from '@/lib/facts'
 import { MAX_SCREENSHOT_BYTES } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
+import { approvalAtRelease, materialState } from '@/lib/materials'
+import { safeAction } from '@/lib/safeAction'
 
 const num = (n: number) => n.toLocaleString('ru-RU')
 
@@ -191,7 +193,10 @@ function FactForm({
   const [removing, startRemove] = useTransition()
   const [state, action, pending] = useActionState<FormState, FormData>(
     async (prev, fd) => {
-      const result = await saveFact(prev, fd)
+      const result = await safeAction(
+        saveFact(prev, fd),
+        'Не удалось сохранить факт. Попробуйте ещё раз.',
+      )
       if (result.ok) {
         toast.success(result.message ?? 'Факт внесён')
         onDone()
@@ -203,6 +208,13 @@ function FactForm({
   useFocusFirstError(formRef, state)
   const errors = state.errors
   const published = outcome === 'published'
+  const material = materialState(slot.materials)
+  const unapproved =
+    approvalAtRelease(
+      published ? 'published' : 'missed',
+      material === 'approved',
+      fact,
+    ) === false
   // По умолчанию — как в плане: обычно публикация выходит вовремя.
   const when = fact?.publishedAt
     ? localParts(fact.publishedAt)
@@ -216,7 +228,10 @@ function FactForm({
 
   const remove = () =>
     startRemove(async () => {
-      const result = await deleteFact(slot.id)
+      const result = await safeAction(
+        deleteFact(slot.id),
+        'Не удалось удалить факт. Попробуйте ещё раз.',
+      )
       if (result.ok) {
         toast.success(result.message ?? 'Факт удалён')
         onDone()
@@ -242,6 +257,17 @@ function FactForm({
           ]}
         />
       </Field>
+
+      {unapproved && (
+        <p className="border-l-2 border-warning bg-warning/8 px-3 py-2 text-sm text-warning">
+          Материал не согласован: стыковка покажет расхождение.{' '}
+          {fact?.outcome === 'published'
+            ? 'Если его утвердили, удалите факт, согласуйте версию в карточке брони и внесите факт заново.'
+            : material === 'none'
+              ? 'Если он был, сначала загрузите и согласуйте его в карточке брони.'
+              : 'Если его утвердили, сначала согласуйте версию в карточке брони.'}
+        </p>
+      )}
 
       {published && (
         <>

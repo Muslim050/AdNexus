@@ -21,6 +21,8 @@ import { BrandAvatar } from '@/components/ui/BrandAvatar'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SelectField } from '@/components/ui/SelectField'
+import type { AdvertiserKind } from '@/lib/advertisers'
+import { can, reaches, type Role } from '@/lib/roles'
 import { cn } from '@/lib/cn'
 import type { FactRow } from '@/lib/data/facts'
 import { formatMoment } from '@/lib/dates'
@@ -46,9 +48,16 @@ interface Props {
     contractId: string
   }
   currentMonth: string
-  advertisers: { id: string; name: string }[]
-  contracts: { id: string; advertiserId: string; number: string }[]
-  canEdit: boolean
+  advertisers: { id: string; kind: AdvertiserKind; name: string }[]
+  contracts: {
+    id: string
+    advertiserId: string
+    number: string
+    agencyName: string | null
+    /** Все бренды агентства, и прежние: стыкуют прошлое. */
+    ledBrandIds: string[]
+  }[]
+  role: Role
 }
 
 /** «Стыковка публикаций»: вышедшие публикации, план рядом с фактом и итог. */
@@ -65,8 +74,11 @@ export function FactsView({
   currentMonth,
   advertisers,
   contracts,
-  canEdit,
+  role,
 }: Props) {
+  // Чей договор, редактору не говорим: отбор по нему был бы всегда пуст.
+  const deals = can({ role }, 'money.read')
+  const mayEdit = (r: FactRow) => reaches(role, 'facts.write', !r.moneyHidden)
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
@@ -99,7 +111,10 @@ export function FactsView({
   }
 
   const brandContracts = contracts.filter(
-    (c) => !query.advertiserId || c.advertiserId === query.advertiserId,
+    (c) =>
+      !query.advertiserId ||
+      c.advertiserId === query.advertiserId ||
+      c.ledBrandIds.includes(query.advertiserId),
   )
 
   return (
@@ -188,32 +203,48 @@ export function FactsView({
             )
           })}
         </div>
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] lg:w-[560px]">
+        <div
+          className={cn(
+            'grid gap-3',
+            deals
+              ? 'sm:grid-cols-[1fr_1fr_auto] lg:w-[560px]'
+              : 'sm:grid-cols-[1fr_auto] lg:w-[360px]',
+          )}
+        >
           <SelectField
             name="brandFilter"
-            label="Бренд"
+            label={deals ? 'Бренд или агентство' : 'Бренд'}
             value={query.advertiserId || 'all'}
             onChange={(v) =>
               go({ brand: v === 'all' ? null : v, contract: null })
             }
             options={[
               { value: 'all', label: 'Все бренды' },
-              ...advertisers.map((a) => ({ value: a.id, label: a.name })),
+              ...advertisers
+                .filter((a) => deals || a.kind !== 'agency')
+                .map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  hint: a.kind === 'agency' ? 'Агентство' : undefined,
+                })),
             ]}
           />
-          <SelectField
-            name="contractFilter"
-            label="Договор"
-            value={query.contractId || 'all'}
-            onChange={(v) => go({ contract: v === 'all' ? null : v })}
-            options={[
-              { value: 'all', label: 'Все договоры' },
-              ...brandContracts.map((c) => ({
-                value: c.id,
-                label: `№ ${c.number}`,
-              })),
-            ]}
-          />
+          {deals && (
+            <SelectField
+              name="contractFilter"
+              label="Договор"
+              value={query.contractId || 'all'}
+              onChange={(v) => go({ contract: v === 'all' ? null : v })}
+              options={[
+                { value: 'all', label: 'Все договоры' },
+                ...brandContracts.map((c) => ({
+                  value: c.id,
+                  label: `№ ${c.number}`,
+                  hint: c.agencyName ? `агентство ${c.agencyName}` : undefined,
+                })),
+              ]}
+            />
+          )}
           {/* Обычная ссылка: файл скачивается с теми же фильтрами. */}
           <a
             href={`/api/facts/export?${params.toString()}`}
@@ -254,7 +285,7 @@ export function FactsView({
                 key={r.id}
                 index={(page - 1) * pageSize + i + 1}
                 row={r}
-                canEdit={canEdit}
+                canEdit={mayEdit(r)}
                 onOpen={(form) => open(r, form)}
               />
             ))}
@@ -292,6 +323,7 @@ export function FactsView({
           opened
             ? [
                 opened.advertiserName,
+                opened.agencyName && `через агентство ${opened.agencyName}`,
                 opened.formatName,
                 `${longDay(opened.date)}, ${opened.time}`,
               ]
@@ -304,7 +336,7 @@ export function FactsView({
           <FactBlock
             key={`${opened.id}-${withForm}`}
             slot={opened}
-            canEdit={canEdit}
+            canEdit={mayEdit(opened)}
             startOpen={withForm}
           />
         )}

@@ -11,14 +11,21 @@ import { SwitchRow } from '@/components/ui/Switch'
 import {
   ADVERTISER_STATUS,
   BRAND_COLORS,
+  NO_MANAGER,
+  type AdvertiserKind,
   type AdvertiserStatus,
 } from '@/lib/advertisers'
 import type { AttachedFile } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
+import { ROLE_INFO, type Role } from '@/lib/roles'
 import { CreateDrawer, FormDrawer } from './CreateDrawer'
+
+/** Кого можно назначить ответственным. Не admin — списка нет, поля тоже. */
+export type ManagerChoices = { id: string; name: string; role: Role }[] | null
 
 export interface AdvertiserInitial {
   id: string
+  kind: AdvertiserKind
   name: string
   legalName: string
   contact: string
@@ -28,19 +35,33 @@ export interface AdvertiserInitial {
   requisites: string
   color: string
   logo: AttachedFile | null
+  manager: { id: string; name: string } | null
 }
 
-export function NewAdvertiser() {
+export function NewAdvertiser({
+  kind,
+  managers,
+}: {
+  kind: AdvertiserKind
+  managers: ManagerChoices
+}) {
+  const agency = kind === 'agency'
   return (
     <CreateDrawer
-      label="Добавить рекламодателя"
-      title="Новый рекламодатель"
-      description="Бренд, с которым заключаются договоры."
+      label={agency ? 'Добавить агентство' : 'Добавить рекламодателя'}
+      title={agency ? 'Новое агентство' : 'Новый рекламодатель'}
+      description={
+        agency
+          ? 'Размещает бренды по своему договору. Бренды добавите в его карточке.'
+          : 'Бренд, с которым заключаются договоры.'
+      }
       icon={Building2}
       action={createAdvertiser}
       submitLabel="Добавить"
     >
-      {(state) => <AdvertiserFields state={state} />}
+      {(state) => (
+        <AdvertiserFields state={state} kind={kind} managers={managers} />
+      )}
     </CreateDrawer>
   )
 }
@@ -48,8 +69,10 @@ export function NewAdvertiser() {
 /** Кнопка «Изменить» и панель правки рекламодателя. */
 export function EditAdvertiser({
   advertiser,
+  managers,
 }: {
   advertiser: AdvertiserInitial
+  managers: ManagerChoices
 }) {
   const [open, setOpen] = useState(false)
   const [round, setRound] = useState(0)
@@ -69,6 +92,7 @@ export function EditAdvertiser({
       </Button>
       <EditAdvertiserDrawer
         advertiser={advertiser}
+        managers={managers}
         open={open}
         onClose={() => setOpen(false)}
         round={round}
@@ -80,11 +104,13 @@ export function EditAdvertiser({
 /** Панель правки без кнопки — открытием управляет родитель. */
 export function EditAdvertiserDrawer({
   advertiser,
+  managers,
   open,
   onClose,
   round,
 }: {
   advertiser: AdvertiserInitial
+  managers: ManagerChoices
   open: boolean
   onClose: () => void
   round: number
@@ -94,30 +120,69 @@ export function EditAdvertiserDrawer({
       open={open}
       onClose={onClose}
       round={round}
-      title="Изменить рекламодателя"
+      title={
+        advertiser.kind === 'agency'
+          ? 'Изменить агентство'
+          : 'Изменить рекламодателя'
+      }
       description={advertiser.name}
       icon={Pencil}
       action={updateAdvertiser}
       submitLabel="Сохранить"
     >
-      {(state) => <AdvertiserFields state={state} initial={advertiser} />}
+      {(state) => (
+        <AdvertiserFields
+          state={state}
+          kind={advertiser.kind}
+          initial={advertiser}
+          managers={managers}
+        />
+      )}
     </FormDrawer>
   )
 }
 
 function AdvertiserFields({
   state,
+  kind,
   initial,
+  managers,
 }: {
   state: FormState
+  kind: AdvertiserKind
   initial?: AdvertiserInitial
+  managers: ManagerChoices
 }) {
   const { errors } = state
+  const agency = kind === 'agency'
+  const options = (managers ?? []).map((m) => ({
+    value: m.id,
+    label: m.name,
+    hint: ROLE_INFO[m.role].label,
+  }))
+  // Прежний, которого больше нет в списке, остаётся выбранным.
+  const former = initial?.manager
+  if (former && !options.some((o) => o.value === former.id)) {
+    options.push({
+      value: former.id,
+      label: former.name,
+      hint: 'Не ведёт клиентов — лучше выбрать другого',
+    })
+  }
   return (
     <>
-      {initial && <input type="hidden" name="id" value={initial.id} />}
+      {initial ? (
+        <input type="hidden" name="id" value={initial.id} />
+      ) : (
+        // Вид задаётся один раз: к нему привязаны договоры.
+        <input type="hidden" name="kind" value={kind} />
+      )}
 
-      <Field label="Название бренда" required error={errors?.name}>
+      <Field
+        label={agency ? 'Название агентства' : 'Название бренда'}
+        required
+        error={errors?.name}
+      >
         <Input name="name" defaultValue={initial?.name} autoFocus={!initial} />
       </Field>
 
@@ -138,7 +203,7 @@ function AdvertiserFields({
       <div className="grid gap-5 sm:grid-cols-2">
         <Field
           label="Наименование юр. лица"
-          hint="Подставляется в договоры бренда."
+          hint={`Подставляется в договоры ${agency ? 'агентства' : 'бренда'}.`}
           error={errors?.legalName}
         >
           <Input
@@ -149,7 +214,11 @@ function AdvertiserFields({
         </Field>
         <Field
           label="Статус"
-          hint="Отключённый не бронирует и не входит в кабинет."
+          hint={
+            agency
+              ? 'Отключённое не получает новых заказов и не входит в кабинет.'
+              : 'Отключённый не бронирует и не входит в кабинет.'
+          }
           error={errors?.status}
         >
           <SelectField
@@ -164,12 +233,32 @@ function AdvertiserFields({
         </Field>
       </div>
 
-      <SwitchRow
-        name="creativeRequired"
-        label="Рекламный ролик обязателен"
-        hint="Без файла новую бронь этого рекламодателя не создать."
-        defaultChecked={initial?.creativeRequired}
-      />
+      {managers && (
+        <Field
+          label="Ответственный менеджер"
+          hint="Чей это клиент. Меняет только администратор."
+          error={errors?.managerId}
+        >
+          <SelectField
+            // После сохранения прежнее значение меняется — поле создаём заново.
+            key={initial?.manager?.id ?? NO_MANAGER}
+            name="managerId"
+            defaultValue={initial?.manager?.id ?? NO_MANAGER}
+            invalid={!!errors?.managerId}
+            options={[{ value: NO_MANAGER, label: 'Не назначен' }, ...options]}
+          />
+        </Field>
+      )}
+
+      {/* Правило бренда: у агентства ролик требует тот, кого оно размещает. */}
+      {!agency && (
+        <SwitchRow
+          name="creativeRequired"
+          label="Рекламный ролик обязателен"
+          hint="Без файла новую бронь этого рекламодателя не создать."
+          defaultChecked={initial?.creativeRequired}
+        />
+      )}
 
       <Field
         label="Реквизиты"
@@ -187,7 +276,7 @@ function AdvertiserFields({
 
       <fieldset className="space-y-2">
         <legend className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-ink-soft">
-          Цвет бренда
+          {agency ? 'Цвет агентства' : 'Цвет бренда'}
         </legend>
         <div className="flex flex-wrap gap-2.5 pt-1">
           {BRAND_COLORS.map((c) => (
@@ -212,7 +301,11 @@ function AdvertiserFields({
         {errors?.color && <p className="text-xs text-danger">{errors.color}</p>}
       </fieldset>
 
-      <Field group label="Логотип рекламодателя" error={errors?.logo}>
+      <Field
+        group
+        label={agency ? 'Логотип агентства' : 'Логотип рекламодателя'}
+        error={errors?.logo}
+      >
         <FileDrop
           name="logo"
           folder="logos"

@@ -24,8 +24,12 @@ export function dateField(fd: FormData, key: string): string | null | false {
 }
 
 /** Процент 0–100 с запятой или точкой; пусто — 0, неверно — false. */
-export function percentField(fd: FormData, key: string): number | false {
-  const raw = text(fd, key, 10).replace(',', '.').replace('%', '').trim()
+export const percentField = (fd: FormData, key: string) =>
+  readPercent(text(fd, key, 10))
+
+/** То же из строки: форма считает той же скидкой, что и сервер. */
+export function readPercent(typed: string): number | false {
+  const raw = typed.replace(',', '.').replace('%', '').trim()
   if (!raw) return 0
   const value = Number(raw)
   if (!Number.isFinite(value) || value < 0 || value > 100) return false
@@ -55,21 +59,61 @@ export function numberField(
   return integer ? value : Math.round(value * 100) / 100
 }
 
+/**
+ * Новая строка прайса из полей `price` и `validFrom`. Обе пусты — null, прайс
+ * не меняем. Ошибки дописывает в `errors`.
+ */
+export function newPriceField(fd: FormData, errors: Record<string, string>) {
+  const typed = text(fd, 'price', 32)
+  const price = numberField(fd, 'price')
+  const validFrom = dateField(fd, 'validFrom')
+  if (!typed) {
+    if (validFrom) errors.price = 'Впишите цену — или очистите дату'
+    return null
+  }
+  if (!price) errors.price = 'Цена больше нуля — или оставьте поле пустым'
+  if (!validFrom) errors.validFrom = 'Укажите, с какой даты действует цена'
+  return price && validFrom ? { price: price.toFixed(2), validFrom } : null
+}
+
 /** Сумма в сумах: «1 250 000 сум». */
 export function formatSum(value: number | string | null | undefined) {
   const n = Number(value ?? 0)
   return `${n.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сум`
 }
 
+/** Хвост ответа: сколько вернулось в аванс. Ничего — пусто. */
+export const returnedNote = (amount: string | number) =>
+  Number(amount) ? `, ${formatSum(amount)} — в авансе договора` : ''
+
+/** Сумма, которую нельзя разорвать переносом перед «сум». */
+export const solidSum = (value: number | string) =>
+  formatSum(value).replaceAll(' ', '\u00a0')
+
 export const isEmail = (value: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 
-/** Нарушение уникальности в Postgres — код 23505, в том числе внутри обёртки Drizzle. */
-export function isUniqueViolation(err: unknown): boolean {
+/** Ошибка Postgres с этим кодом, в том числе внутри обёртки Drizzle. */
+function pgError(err: unknown, wanted: string) {
   let e: unknown = err
   for (let i = 0; i < 3 && e; i++) {
-    if ((e as { code?: string }).code === '23505') return true
-    e = (e as { cause?: unknown }).cause
+    const found = e as { code?: string; constraint?: string; cause?: unknown }
+    if (found.code === wanted) return found
+    e = found.cause
   }
-  return false
+  return null
 }
+
+/** Нарушение уникальности — код 23505. С именем индекса — только его. */
+export function isUniqueViolation(err: unknown, index?: string): boolean {
+  const found = pgError(err, '23505')
+  return !!found && (!index || found.constraint === index)
+}
+
+/** Ошибка Postgres с этим кодом. */
+export const hasPgCode = (err: unknown, code: string): boolean =>
+  !!pgError(err, code)
+
+/** Строки, на которую ссылается запись, уже нет — код 23503. */
+export const isForeignKeyViolation = (err: unknown): boolean =>
+  !!pgError(err, '23503')

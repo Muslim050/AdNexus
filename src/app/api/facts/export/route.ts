@@ -6,14 +6,14 @@ import { formatMoment } from '@/lib/dates'
 import { VERDICT } from '@/lib/facts'
 import { parseFactsQuery } from '@/lib/factsQuery'
 import { buildFactsReport } from '@/lib/factsReport'
-import { isStaffRole } from '@/lib/roles'
+import { can } from '@/lib/roles'
 import { MONTHS } from '@/lib/week'
 
 /** Отчёт по стыковке в Excel — по тем же фильтрам, что на странице. */
 export async function GET(request: Request) {
   const user = await getCurrentUser()
   if (!user) return new Response('Нужен вход', { status: 401 })
-  if (!isStaffRole(user.role)) {
+  if (!can(user, 'facts.read')) {
     return new Response('Нет доступа', { status: 403 })
   }
 
@@ -32,7 +32,8 @@ export async function GET(request: Request) {
     contractOptions(),
   ])
 
-  const brand = advertisers.find((a) => a.id === advertiserId)?.name
+  const client = advertisers.find((a) => a.id === advertiserId)
+  const brand = client?.name
   const contract = contracts.find((c) => c.id === contractId)?.number
   const periodLabel =
     period === 'all'
@@ -45,7 +46,9 @@ export async function GET(request: Request) {
     subtitle: [
       `Период: ${periodLabel}`,
       [
-        brand ? `Рекламодатель: ${brand}` : 'Все рекламодатели',
+        client
+          ? `${client.kind === 'agency' ? 'Агентство' : 'Рекламодатель'}: ${client.name}`
+          : 'Все рекламодатели',
         contract && `Договор № ${contract}`,
         verdict && `Итог: ${VERDICT[verdict].many.toLowerCase()}`,
       ]

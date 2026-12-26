@@ -5,19 +5,23 @@ import { Palette, Pencil } from 'lucide-react'
 import { createFormat, updateFormat } from '@/app/actions/formats'
 import { Button } from '@/components/ui/Button'
 import { CreateDrawer, FormDrawer } from './CreateDrawer'
-import { FormatFields, type FormatInitial } from './FormatFields'
+import {
+  FormatFields,
+  type FormatInitial,
+  type FormatLists,
+} from './FormatFields'
 
-export function NewFormat({ takenColors }: { takenColors: string[] }) {
+export function NewFormat({ lists }: { lists: FormatLists }) {
   return (
     <CreateDrawer
       label="Добавить формат"
-      title="Новый формат публикации"
-      description="Формат задаёт цвет слота в календаре, состав и цену публикации."
+      title="Новая позиция"
+      description="Формат публикации или услуга: канал, состав и цена."
       icon={Palette}
       action={createFormat}
       submitLabel="Добавить формат"
     >
-      {(state) => <FormatFields state={state} takenColors={takenColors} />}
+      {(state) => <FormatFields state={state} lists={lists} />}
     </CreateDrawer>
   )
 }
@@ -25,10 +29,10 @@ export function NewFormat({ takenColors }: { takenColors: string[] }) {
 /** Кнопка «Изменить» и панель правки формата. */
 export function EditFormat({
   format,
-  takenColors,
+  lists,
 }: {
   format: FormatInitial
-  takenColors: string[]
+  lists: FormatLists
 }) {
   const [open, setOpen] = useState(false)
   const [round, setRound] = useState(0)
@@ -56,11 +60,7 @@ export function EditFormat({
         submitLabel="Сохранить"
       >
         {(state) => (
-          <FormatFields
-            state={state}
-            initial={format}
-            takenColors={takenColors}
-          />
+          <FormatFields state={state} initial={format} lists={lists} />
         )}
       </FormDrawer>
     </>

@@ -1,23 +1,37 @@
 'use client'
 
 import { useState } from 'react'
-import { EditAdvertiserDrawer } from '@/components/forms/NewAdvertiser'
+import {
+  EditAdvertiserDrawer,
+  type ManagerChoices,
+} from '@/components/forms/NewAdvertiser'
 import { ListOrGrid } from '@/components/ui/ListOrGrid'
+import { managerText, type AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { AdvertiserDetails, type BrandContract } from './AdvertiserDetails'
 import { AdvertiserGrid } from './AdvertiserGrid'
 import { AdvertiserTable } from './AdvertiserTable'
+import type { BrandOption } from './AgencyLinks'
 import { ListSearch, matches } from './ListSearch'
 
-/** Бренды таблицей или карточками; клик открывает карточку бренда. */
+/** Бренды или агентства таблицей или карточками; клик открывает карточку. */
 export function AdvertisersView({
+  kind,
   rows,
+  brands,
+  today,
   contracts,
   canEdit,
+  managers,
 }: {
+  kind: AdvertiserKind
   rows: AdvertiserRow[]
+  /** Кого можно отдать агентству. */
+  brands: BrandOption[]
+  today: string
   contracts: BrandContract[]
   canEdit: boolean
+  managers: ManagerChoices
 }) {
   // Бренд берём из свежих данных по id: после правки карточка обновится сама.
   const [openId, setOpenId] = useState<string | null>(null)
@@ -30,17 +44,30 @@ export function AdvertisersView({
       a.legalName,
       a.contact,
       a.email,
+      managerText(a),
       ...a.accounts.map((u) => u.login),
+      ...a.links.map((l) => l.name),
     ]),
   )
-  const list = { rows: found, canEdit, onOpen: setOpenId }
+  const list = {
+    kind,
+    rows: found,
+    today,
+    canEdit,
+    managers,
+    onOpen: setOpenId,
+  }
 
   return (
     <>
       <ListSearch
         value={query}
         onChange={setQuery}
-        placeholder="Бренд, юр. лицо, контакт или логин"
+        placeholder={
+          kind === 'agency'
+            ? 'Агентство, бренд, контакт, менеджер или логин'
+            : 'Бренд, агентство, контакт, менеджер или логин'
+        }
         found={found.length}
         total={rows.length}
       />
@@ -54,6 +81,8 @@ export function AdvertisersView({
       <AdvertiserDetails
         advertiser={rows.find((a) => a.id === openId) ?? null}
         contracts={contracts.filter((c) => c.advertiserId === openId)}
+        brands={brands}
+        today={today}
         onClose={() => setOpenId(null)}
         onEdit={
           canEdit
@@ -67,6 +96,7 @@ export function AdvertisersView({
       {edited && (
         <EditAdvertiserDrawer
           advertiser={edited}
+          managers={managers}
           open={editing.open}
           onClose={() => setEditing((e) => ({ ...e, open: false }))}
           round={editing.round}

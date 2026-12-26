@@ -1,22 +1,43 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, bookings, placementFormats } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import {
+  bookingFacts,
+  bookingMaterials,
+  bookings,
+  placementFormats,
+} from '@/db/schema'
+import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
+import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
+import { isInReport } from '@/lib/data/clientReports'
+import { BOOKING_GONE } from '@/lib/bookings'
+import { lockBooking } from '@/lib/data/materials'
 import { VERDICT, checkFact, isFactOutcome, plannedAt } from '@/lib/facts'
-import { parseAttachedFile } from '@/lib/files'
-import { dateField, numberField, text, type FormState } from '@/lib/forms'
-import { EDITORS } from '@/lib/roles'
+import { parseAttachedFile, type AttachedFile } from '@/lib/files'
+import {
+  dateField,
+  isForeignKeyViolation,
+  numberField,
+  text,
+  type FormState,
+} from '@/lib/forms'
+import { approvalAtRelease } from '@/lib/materials'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 function refresh() {
+  revalidatePath('/today')
   revalidatePath('/facts')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
+  revalidatePath('/orders/finance')
+  revalidatePath('/orders/finance/[contractId]', 'page')
 }
 
 /** Ссылка на публикацию: только http(s), иначе false. Пусто — можно. */
@@ -34,6 +55,21 @@ function linkField(fd: FormData): string | false {
   }
 }
 
+/** Скриншот из отчёта клиенту оставляем: снимок не меняется. */
+async function dropScreenshot(file: AttachedFile | null) {
+  if (!file) return
+  try {
+    if (!(await isInReport(file.pathname))) await dropFile(file)
+  } catch (err) {
+    // Факт уже записан: лишний файл в хранилище лучше ошибки в форме.
+    console.error(
+      'Не удалось проверить скриншот, оставляем',
+      file.pathname,
+      err,
+    )
+  }
+}
+
 /**
  * Внести или поправить факт публикации. Когда план и факт сошлись, бронь
  * становится «Выполнен»; обратно статус сам не возвращаем.
@@ -42,8 +78,10 @@ export async function saveFact(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(EDITORS)
+  const user = await requireRight('facts.write')
   const bookingId = text(fd, 'bookingId', 36)
+  const foreign = await notYourClient('facts.write', 'booking', bookingId, user)
+  if (foreign) return foreign
   const outcome = text(fd, 'outcome', 20)
   const date = dateField(fd, 'date')
   const time = text(fd, 'time', 5)
@@ -80,7 +118,7 @@ export async function saveFact(
     .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  if (!booking) return { error: 'Бронь не найдена — возможно, её уже сняли' }
+  if (!booking) return { error: BOOKING_GONE }
 
   const now = Date.now()
   const publishedAt = published ? new Date(`${date}T${time}:00+05:00`) : null
@@ -101,25 +139,47 @@ export async function saveFact(
     comment,
     // План запоминаем один раз — при первом внесении.
     planImpressions: booking.fact?.planImpressions ?? booking.planImpressions,
+    // Согласование читаем в самой записи: его могли дать секунду назад.
+    materialApproved:
+      approvalAtRelease(outcome, true, booking.fact) &&
+      sql<boolean>`coalesce((select m.status = 'approved' from ${bookingMaterials} m where m.booking_id = ${bookingId} order by m.version desc limit 1), false)`,
     createdBy: user.name,
   }
-  await db
-    .insert(bookingFacts)
-    .values({ bookingId, ...values })
-    .onConflictDoUpdate({
-      target: bookingFacts.bookingId,
-      set: { ...values, updatedAt: new Date() },
-    })
+  let saved: { materialApproved: boolean | null }
+  try {
+    const [, rows] = await db.batch([
+      lockBooking(bookingId),
+      db
+        .insert(bookingFacts)
+        .values({ bookingId, ...values })
+        .onConflictDoUpdate({
+          target: bookingFacts.bookingId,
+          set: { ...values, updatedAt: new Date() },
+        })
+        .returning({ materialApproved: bookingFacts.materialApproved }),
+    ])
+    saved = rows[0]
+  } catch (err) {
+    // Бронь сняли после проверки выше: факт не записан.
+    if (isForeignKeyViolation(err)) return { error: BOOKING_GONE }
+    throw err
+  }
 
   const old = booking.fact?.screenshot
-  if (old && old.pathname !== values.screenshot?.pathname) await dropFile(old)
+  if (old && old.pathname !== values.screenshot?.pathname) {
+    await dropScreenshot(old)
+  }
 
-  const { verdict, notes } = checkFact(booking, values)
+  const { verdict, notes } = checkFact(booking, { ...values, ...saved })
   if (verdict === 'matched') {
-    await db
-      .update(bookings)
-      .set({ status: 'completed' })
-      .where(and(eq(bookings.id, bookingId), ne(bookings.status, 'completed')))
+    await writeAs(user, [
+      db
+        .update(bookings)
+        .set({ status: 'completed' })
+        .where(
+          and(eq(bookings.id, bookingId), ne(bookings.status, 'completed')),
+        ),
+    ])
   }
   refresh()
   return {
@@ -132,13 +192,15 @@ export async function saveFact(
 
 /** Убрать ошибочный факт: публикация снова ждёт стыковки. */
 export async function deleteFact(bookingId: string): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRight('facts.write')
+  const foreign = await notYourClient('facts.write', 'booking', bookingId, user)
+  if (foreign) return foreign
   const removed = await getDb()
     .delete(bookingFacts)
     .where(eq(bookingFacts.bookingId, bookingId))
     .returning({ screenshot: bookingFacts.screenshot })
   if (!removed.length) return { error: 'Факт уже удалён' }
-  await dropFile(removed[0].screenshot)
+  await dropScreenshot(removed[0].screenshot)
   refresh()
   return { ok: true, message: 'Факт удалён' }
 }

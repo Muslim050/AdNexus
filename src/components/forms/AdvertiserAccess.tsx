@@ -24,9 +24,11 @@ export interface AccountInitial {
 export function NewAdvertiserAccess({
   advertiserId,
   advertiserName,
+  receiver,
 }: {
   advertiserId: string
   advertiserName: string
+  receiver: string
 }) {
   return (
     <CreateDrawer
@@ -43,7 +45,7 @@ export function NewAdvertiserAccess({
       {(state) => (
         <>
           <input type="hidden" name="advertiserId" value={advertiserId} />
-          <AccountFields state={state} />
+          <AccountFields state={state} receiver={receiver} />
         </>
       )}
     </CreateDrawer>

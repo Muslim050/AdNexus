@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { upload } from '@vercel/blob/client'
 import { CloudUpload, Download, FileText, X } from 'lucide-react'
 import { cn } from '@/lib/cn'
@@ -8,6 +8,9 @@ import {
   MAX_FILE_BYTES,
   fileHref,
   formatBytes,
+  isShowcase,
+  opensInline,
+  safeName,
   type AttachedFile,
   type FileFolder,
 } from '@/lib/files'
@@ -24,11 +27,9 @@ interface FileDropProps {
   /** Только картинки — для логотипа: 'image/*'. */
   accept?: 'image/*'
   maxBytes?: number
+  /** Фокус на зону загрузки, когда форма открылась по кнопке. */
+  autoFocus?: boolean
 }
-
-/** Безопасное имя для пути: буквы, цифры, точка, дефис. Кириллица остаётся. */
-const safeName = (name: string) =>
-  name.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'file'
 
 /**
  * Загрузка файла перетаскиванием или выбором. Файл уходит из браузера прямо
@@ -42,12 +43,35 @@ export function FileDrop({
   invalid,
   accept,
   maxBytes = MAX_FILE_BYTES,
+  autoFocus = false,
 }: FileDropProps) {
   const [file, setFile] = useState<AttachedFile | null>(defaultValue)
+  // Только что выбранный файл показываем с устройства: пока форма не
+  // отправлена, сервер не отдаёт его рекламодателю.
+  const [local, setLocal] = useState<{ blob: Blob; inline: boolean } | null>(
+    null,
+  )
+  const [localUrl, setLocalUrl] = useState<string | null>(null)
+  // Ссылка живёт вместе с эффектом: скрытая и снова показанная страница
+  // («Назад» и «Вперёд») получает новую вместо отозванной.
+  useEffect(() => {
+    if (!local) return
+    const url = URL.createObjectURL(local.blob)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- ссылку создаёт браузер, при рендере её нет
+    setLocalUrl(url)
+    return () => {
+      URL.revokeObjectURL(url)
+      setLocalUrl(null)
+    }
+  }, [local])
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const zoneRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (autoFocus) zoneRef.current?.focus()
+  }, [autoFocus])
   const field = useField()
   const flagged = invalid || field?.invalid
   const abortRef = useRef<AbortController | null>(null)
@@ -73,6 +97,15 @@ export function FileDrop({
         abortSignal: controller.signal,
         onUploadProgress: ({ percentage }) =>
           setProgress(Math.round(percentage)),
+      })
+      // blob: живёт на нашем домене, поэтому то, что может выполнить скрипт
+      // (SVG), отдаём безликим файлом — его можно только скачать.
+      const inline = opensInline(picked.type)
+      setLocal({
+        blob: inline
+          ? picked
+          : new Blob([picked], { type: 'application/octet-stream' }),
+        inline,
       })
       setFile({
         name: picked.name,
@@ -125,50 +158,73 @@ export function FileDrop({
       />
 
       {file && !uploading ? (
-        <div className="flex items-center gap-3 border border-line bg-surface px-3 py-2.5">
-          {file.contentType.startsWith('image/') ? (
-            // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
-            <img
-              src={fileHref(file)}
-              alt=""
-              className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
-            />
-          ) : (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-indigo-50 text-indigo-600">
-              <FileText size={18} />
-            </span>
+        <div
+          role="group"
+          aria-label={file.name}
+          aria-describedby={field?.describedBy}
+          // Ошибка бывает и у выбранного файла — фокус формы придёт сюда.
+          tabIndex={-1}
+          data-invalid={flagged || undefined}
+          className={cn(
+            'flex flex-wrap items-center gap-x-3 gap-y-1.5 border bg-surface px-3 py-2.5 focus-ring',
+            flagged ? 'border-danger/60' : 'border-line',
           )}
-          <div className="min-w-0 flex-1">
-            <a
-              href={fileHref(file)}
-              target="_blank"
-              rel="noopener"
-              className="block truncate text-sm font-semibold text-ink hover:text-indigo-600 hover:underline"
-            >
-              {file.name}
-            </a>
-            <p className="text-xs text-ink-muted tnum">
-              {formatBytes(file.size)}
-            </p>
+        >
+          {/* На узком экране кнопки уходят вниз, а имя остаётся читаемым. */}
+          <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
+            {file.contentType.startsWith('image/') &&
+            (local?.inline !== false || isShowcase(file.pathname)) ? (
+              // eslint-disable-next-line @next/next/no-img-element -- приватный файл через наш маршрут
+              <img
+                src={local?.inline ? (localUrl ?? undefined) : fileHref(file)}
+                alt=""
+                className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
+              />
+            ) : (
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-indigo-50 text-indigo-600">
+                <FileText size={18} />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <a
+                href={local ? (localUrl ?? undefined) : fileHref(file)}
+                download={local?.inline === false ? file.name : undefined}
+                title={file.name}
+                target="_blank"
+                rel="noopener"
+                className="block truncate text-sm font-semibold text-ink hover:text-indigo-600 hover:underline"
+              >
+                {file.name}
+              </a>
+              <p className="text-xs text-ink-muted tnum">
+                {formatBytes(file.size)}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="px-2 py-1 text-xs font-semibold text-ink-soft hover:text-ink focus-ring"
-          >
-            Заменить
-          </button>
-          <button
-            type="button"
-            onClick={() => setFile(null)}
-            aria-label="Убрать файл"
-            className="flex h-8 w-8 items-center justify-center text-ink-muted hover:bg-danger/8 hover:text-danger focus-ring"
-          >
-            <X size={16} />
-          </button>
+          <div className="ml-auto flex items-center">
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="px-2 py-1 text-xs font-semibold text-ink-soft hover:text-ink focus-ring"
+            >
+              Заменить
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFile(null)
+                setLocal(null)
+              }}
+              aria-label="Убрать файл"
+              className="flex h-8 w-8 items-center justify-center text-ink-muted hover:bg-danger/8 hover:text-danger focus-ring"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
       ) : (
         <div
+          ref={zoneRef}
           role="button"
           tabIndex={uploading ? -1 : 0}
           aria-label="Загрузить файл"
@@ -251,6 +307,7 @@ export function FileLink({ file }: { file: AttachedFile }) {
       href={fileHref(file)}
       target="_blank"
       rel="noopener"
+      title={file.name}
       className="group inline-flex min-w-0 max-w-full items-center gap-2 text-sm font-semibold text-indigo-600 hover:underline"
     >
       <FileText size={15} className="shrink-0" />
@@ -281,6 +338,7 @@ export function FileCard({
           href={fileHref(file)}
           target="_blank"
           rel="noopener"
+          title={file.name}
           className="mt-0.5 block truncate text-sm font-semibold text-ink hover:text-indigo-600 hover:underline"
         >
           {file.name}

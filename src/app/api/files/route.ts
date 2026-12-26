@@ -1,13 +1,26 @@
 import { get } from '@vercel/blob'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, not, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { bookingFacts, bookings, contracts } from '@/db/schema'
+import {
+  bookingFacts,
+  bookingMaterials,
+  bookings,
+  contracts,
+  documents,
+} from '@/db/schema'
 import { getCurrentUser } from '@/lib/auth'
-import { FILE_FOLDERS, isShowcase, opensInline } from '@/lib/files'
+import {
+  ownContract,
+  visibleBookings,
+  visibleContracts,
+} from '@/lib/data/clientScope'
+import { isShowcase, isStoredPath, opensInline } from '@/lib/files'
+import { can, isStaffRole, type SessionUser } from '@/lib/roles'
 
 /**
  * Отдаёт файл из приватного Blob вошедшему пользователю. Сотрудникам — любой,
- * рекламодателю — только файлы его договоров, броней и их стыковки.
+ * кроме сканов договоров чужих клиентов и документов затрат, рекламодателю — только файлы его
+ * договоров, броней и их стыковки.
  *
  *   /api/files?path=contracts/scan-abc.pdf&name=Договор.pdf[&download=1]
  */
@@ -17,18 +30,36 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url)
   const path = url.searchParams.get('path') ?? ''
-  const inFolder = FILE_FOLDERS.some((f) => path.startsWith(`${f}/`))
-  if (!inFolder || path.includes('..')) {
+  if (!isStoredPath(path)) {
     return new Response('Файл не найден', { status: 404 })
   }
 
-  // Рекламодателю — только файлы своего бренда: его договоры и брони.
+  // Документ затрат говорит о себестоимости, даже если путь кто-то переслал.
+  if (path.startsWith('costs/') && !can(user, 'costs.read')) {
+    return new Response('Нет доступа', { status: 403 })
+  }
+
+  // Клиенту — только файлы его договоров и публикаций, которые он видит.
   if (
-    user.role === 'advertiser' &&
+    !isStaffRole(user.role) &&
     // Превью форматов и логотипы — витрина, их видит любой вошедший.
     !isShowcase(path) &&
-    !(await ownsFile(user.advertiserId, path))
+    !(await ownsFile(user, path))
   ) {
+    return new Response('Нет доступа', { status: 403 })
+  }
+
+  // Скан чужого договора — это его условия и суммы.
+  if (
+    isStaffRole(user.role) &&
+    path.startsWith('contracts/') &&
+    (await foreignContract(user, path))
+  ) {
+    return new Response('Нет доступа', { status: 403 })
+  }
+
+  // Подписанный документ чужого клиента — тоже.
+  if (path.startsWith('documents/') && (await foreignDocument(user, path))) {
     return new Response('Нет доступа', { status: 403 })
   }
 
@@ -75,15 +106,41 @@ export async function GET(request: Request) {
   })
 }
 
-async function ownsFile(advertiserId: string | null, path: string) {
-  if (!advertiserId) return false
+/** Файл договора, который сотруднику не виден. */
+async function foreignContract(user: SessionUser, path: string) {
+  if (!can(user, 'money.read')) return true
+  const visible = visibleContracts(user)
+  if (!visible) return false
+  const [found] = await getDb()
+    .select({ id: contracts.id })
+    .from(contracts)
+    .where(and(sql`${contracts.file}->>'pathname' = ${path}`, not(visible)))
+    .limit(1)
+  return !!found
+}
+
+/** Скан документа, который человеку не виден. */
+async function foreignDocument(user: SessionUser, path: string) {
+  if (!can(user, 'documents.read')) return true
+  const visible = ownContract(documents.contractId, user, 'documents.read')
+  if (!visible) return false
+  const [found] = await getDb()
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(sql`${documents.file}->>'pathname' = ${path}`, not(visible)))
+    .limit(1)
+  return !!found
+}
+
+async function ownsFile(user: SessionUser, path: string) {
+  const theirs = visibleBookings(user)
   const db = getDb()
   const [contract] = await db
     .select({ id: contracts.id })
     .from(contracts)
     .where(
       and(
-        eq(contracts.advertiserId, advertiserId),
+        visibleContracts(user),
         sql`${contracts.file}->>'pathname' = ${path}`,
       ),
     )
@@ -92,24 +149,22 @@ async function ownsFile(advertiserId: string | null, path: string) {
   const [booking] = await db
     .select({ id: bookings.id })
     .from(bookings)
-    .where(
-      and(
-        eq(bookings.advertiserId, advertiserId),
-        sql`${bookings.file}->>'pathname' = ${path}`,
-      ),
-    )
+    .where(and(theirs, sql`${bookings.file}->>'pathname' = ${path}`))
     .limit(1)
   if (booking) return true
+  // Прошлые версии материала его броней.
+  const [material] = await db
+    .select({ id: bookingMaterials.id })
+    .from(bookingMaterials)
+    .innerJoin(bookings, eq(bookings.id, bookingMaterials.bookingId))
+    .where(and(theirs, sql`${bookingMaterials.file}->>'pathname' = ${path}`))
+    .limit(1)
+  if (material) return true
   const [fact] = await db
     .select({ id: bookingFacts.bookingId })
     .from(bookingFacts)
     .innerJoin(bookings, eq(bookings.id, bookingFacts.bookingId))
-    .where(
-      and(
-        eq(bookings.advertiserId, advertiserId),
-        sql`${bookingFacts.screenshot}->>'pathname' = ${path}`,
-      ),
-    )
+    .where(and(theirs, sql`${bookingFacts.screenshot}->>'pathname' = ${path}`))
     .limit(1)
   return Boolean(fact)
 }

@@ -4,15 +4,28 @@ import { getCurrentUser } from '@/lib/auth'
 import {
   ALLOWED_CONTENT_TYPES,
   FILE_FOLDERS,
+  isStoredPath,
   MAX_FILE_BYTES,
   MAX_SCREENSHOT_BYTES,
+  type FileFolder,
 } from '@/lib/files'
-import { isEditor } from '@/lib/roles'
+import { can, type Right } from '@/lib/roles'
+
+/** Кто грузит в какую папку. */
+const FOLDER_RIGHT: Record<FileFolder, Right> = {
+  contracts: 'contracts.write',
+  bookings: 'materials.upload',
+  formats: 'catalog.write',
+  logos: 'clients.write',
+  facts: 'facts.write',
+  costs: 'costs.write',
+  documents: 'documents.write',
+}
 
 /**
  * Токен для загрузки файла из браузера прямо в приватный Blob — так нет
- * лимита функции в 4,5 МБ. admin грузит в папки сущностей, рекламодатель —
- * только материалы своих броней.
+ * лимита функции в 4,5 МБ. Сотрудник грузит туда, что вправе менять,
+ * рекламодатель — только материалы своих броней, агентство — ничего.
  */
 export async function POST(request: Request) {
   let body: HandleUploadBody
@@ -28,16 +41,12 @@ export async function POST(request: Request) {
       request,
       onBeforeGenerateToken: async (pathname) => {
         const user = await getCurrentUser()
-        // admin и manager — в любые папки сущностей; рекламодатель — только материалы брони.
-        const folders: readonly string[] =
-          user && isEditor(user.role)
-            ? FILE_FOLDERS
-            : user?.role === 'advertiser' && user.advertiserId
-              ? ['bookings']
-              : []
+        // Агентство только смотрит, хотя права у него — рекламодателя.
+        const folders = user?.isAgency
+          ? []
+          : FILE_FOLDERS.filter((f) => can(user, FOLDER_RIGHT[f]))
         if (!folders.length) throw new Error('Нет прав на загрузку файлов')
-        const inFolder = folders.some((f) => pathname.startsWith(`${f}/`))
-        if (!inFolder || pathname.includes('..')) {
+        if (!isStoredPath(pathname, folders)) {
           throw new Error('Недопустимый путь файла')
         }
         // Логотипы и скриншоты — только картинки.

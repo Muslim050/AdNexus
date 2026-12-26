@@ -1,16 +1,24 @@
+import type { ManagerChoices } from '@/components/forms/NewAdvertiser'
+import type { AdvertiserKind } from '@/lib/advertisers'
 import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { formatMoment } from '@/lib/dates'
 import { CardItem } from './CardItem'
-import { Access, Brand, Edit, opensCard } from './parts'
+import { Access, Brand, Edit, Manager, activeLinks, opensCard } from './parts'
 
 /** Бренды карточками: те же данные и действия, что в таблице. */
 export function AdvertiserGrid({
+  kind,
   rows,
+  today,
   canEdit,
+  managers,
   onOpen,
 }: {
+  kind: AdvertiserKind
   rows: AdvertiserRow[]
+  today: string
   canEdit: boolean
+  managers: ManagerChoices
   onOpen: (id: string) => void
 }) {
   return (
@@ -26,6 +34,11 @@ export function AdvertiserGrid({
           </div>
 
           <dl className="grid flex-1 grid-cols-2 content-start gap-x-4 gap-y-3.5 p-4">
+            {kind === 'agency' && (
+              <CardItem label="Ведёт бренды" wide>
+                {activeLinks(a, today) || '—'}
+              </CardItem>
+            )}
             <CardItem label="Юр. лицо">{a.legalName || '—'}</CardItem>
             <CardItem label="Контакт">
               {a.contact || '—'}
@@ -35,14 +48,17 @@ export function AdvertiserGrid({
             </CardItem>
             <CardItem label="Договоров">{a.contractsCount}</CardItem>
             <CardItem label="Добавлен">{formatMoment(a.createdAt)}</CardItem>
+            <CardItem label="Ответственный" wide>
+              <Manager advertiser={a} />
+            </CardItem>
             <CardItem label="Доступ в кабинет" wide>
-              <Access advertiser={a} canEdit={canEdit} />
+              <Access advertiser={a} canEdit={canEdit && a.own} />
             </CardItem>
           </dl>
 
-          {canEdit && (
+          {canEdit && a.own && (
             <div className="flex justify-end border-t border-line px-3 py-2">
-              <Edit advertiser={a} />
+              <Edit advertiser={a} managers={managers} />
             </div>
           )}
         </article>

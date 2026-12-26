@@ -143,6 +143,11 @@ export function OrdersTable({
                 </td>
                 <td className="hidden whitespace-nowrap py-3 pl-2.5 pr-4 text-right min-[1344px]:table-cell font-mono text-xs text-ink-muted">
                   {b.contractNumber ? `№ ${b.contractNumber}` : '—'}
+                  {b.agencyName && (
+                    <span className="block max-w-40 truncate font-sans">
+                      {b.agencyName}
+                    </span>
+                  )}
                 </td>
               </tr>
             )

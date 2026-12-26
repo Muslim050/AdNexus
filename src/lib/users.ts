@@ -1,6 +1,6 @@
 import 'server-only'
 import { eq } from 'drizzle-orm'
-import type { AdvertiserStatus } from './advertisers'
+import type { AdvertiserKind, AdvertiserStatus } from './advertisers'
 import { getDb } from '@/db'
 import { advertisers, users } from '@/db/schema'
 import { checkPassword, hashPassword } from './password'
@@ -12,12 +12,16 @@ type UserRow = typeof users.$inferSelect
 const canSignIn = (u: UserRow, brand: AdvertiserStatus | null) =>
   u.isActive && (u.role !== 'advertiser' || brand !== 'paused')
 
-const toSessionUser = (u: UserRow): SessionUser => ({
+const toSessionUser = (
+  u: UserRow,
+  kind: AdvertiserKind | null,
+): SessionUser => ({
   id: u.id,
   login: u.login,
   name: u.name,
   role: u.role,
   advertiserId: u.advertiserId,
+  isAgency: u.role === 'advertiser' && kind === 'agency',
 })
 
 // Хэш-приманка: на неизвестный логин тратим столько же времени, сколько на
@@ -30,7 +34,7 @@ export async function verifyUser(
   password: string,
 ): Promise<SessionUser | null> {
   const [row] = await getDb()
-    .select({ user: users, brand: advertisers.status })
+    .select({ user: users, brand: advertisers.status, kind: advertisers.kind })
     .from(users)
     .leftJoin(advertisers, eq(advertisers.id, users.advertiserId))
     .where(eq(users.login, login.trim().toLowerCase()))
@@ -40,15 +44,19 @@ export async function verifyUser(
     return null
   }
   if (!checkPassword(password, row.user.salt, row.user.hash)) return null
-  return canSignIn(row.user, row.brand) ? toSessionUser(row.user) : null
+  return canSignIn(row.user, row.brand)
+    ? toSessionUser(row.user, row.kind)
+    : null
 }
 
 export async function getUserById(id: string): Promise<SessionUser | null> {
   const [row] = await getDb()
-    .select({ user: users, brand: advertisers.status })
+    .select({ user: users, brand: advertisers.status, kind: advertisers.kind })
     .from(users)
     .leftJoin(advertisers, eq(advertisers.id, users.advertiserId))
     .where(eq(users.id, id))
     .limit(1)
-  return row && canSignIn(row.user, row.brand) ? toSessionUser(row.user) : null
+  return row && canSignIn(row.user, row.brand)
+    ? toSessionUser(row.user, row.kind)
+    : null
 }

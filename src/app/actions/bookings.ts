@@ -1,34 +1,73 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
-  advertisers,
+  BOOKING_CHANNEL_INDEX,
+  MATERIAL_FILE_INDEX,
+  bookingEvents,
   bookingFacts,
-  bookingPayments,
+  bookingMaterials,
   bookings,
   contracts,
+  paymentAllocations,
   placementFormats,
-  users,
+  type BookingEventKind,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
-import { isBookingStatus, type BookingStatus } from '@/lib/bookings'
+import {
+  blockText,
+  clientText,
+  isOver,
+  overRefusal,
+  overText,
+  type ChannelIssue,
+} from '@/lib/channels'
+import {
+  RULES_CHANGED,
+  channelIssues,
+  isRuleBroken,
+  keepsRules,
+  lockChannels,
+  type Placed,
+} from '@/lib/data/channels'
+import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
+import { formatPrices, lockFormat } from '@/lib/data/formats'
+import { lockBooking, materialOwner } from '@/lib/data/materials'
+import { notYourClient } from '@/lib/data/ownership'
+import { checkParties } from '@/lib/data/parties'
+import { lockContract, noUnseenMoney, paidSql } from '@/lib/data/payments'
+import {
+  BOOKING_GONE,
+  isBookingStatus,
+  type BookingStatus,
+} from '@/lib/bookings'
 import { formatDay, formatPeriod } from '@/lib/dates'
-import { plannedAt } from '@/lib/facts'
+import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
   dateField,
+  formatSum,
+  returnedNote,
   isUniqueViolation,
   numberField,
   text,
   type FormState,
 } from '@/lib/forms'
-import { suggestedAmount } from '@/lib/pricing'
-import { BOOKERS, EDITORS, isEditor, type SessionUser } from '@/lib/roles'
+import { formatRefusal } from '@/lib/formats'
+import { termErrors } from '@/lib/orderPlan'
+import { requestAmount } from '@/lib/pricing'
+import { can, type SessionUser } from '@/lib/roles'
+import { AGENCY_READS, changeDenied } from '@/lib/visibility'
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/** «Отправлен» — заявка: её правит и отменяет рекламодатель. */
+const NOT_A_REQUEST =
+  'Публикация входит в заказ — вернуть её в «Отправлен» нельзя'
 
 interface BookingValues {
   date: string
@@ -58,15 +97,30 @@ async function readBooking(
     advertiserId: string | null
     contractId: string | null
     managerId: string | null
+    campaignName: string
     date: string
     time: string
+    amount: string
     file: AttachedFile | null
+    /** Позиция заказа: у его публикации условия не меняются. */
+    orderItemId: string | null
   },
 ): Promise<
-  | { ok: true; values: BookingValues; formatName: string }
+  | {
+      ok: true
+      values: BookingValues
+      format: { name: string; channel: string | null }
+      rule: ReturnType<typeof bookingRule>
+      reason: string
+      /** Рекламодатель правит заявку: оставить ли сумму, что в брони. */
+      keepAmount: boolean
+      /** Сумма заявки словами — в ответ рекламодателю. */
+      amountNote: string
+    }
   | { ok: false; state: FormState }
 > {
   const isAdvertiser = user.role === 'advertiser'
+  const terms = current?.orderItemId ? current : null
   const date = dateField(fd, 'date')
   const values = {
     time: text(fd, 'time', 5),
@@ -79,10 +133,24 @@ async function readBooking(
     contractId: text(fd, 'contractId', 36),
     campaignName: text(fd, 'campaignName', 300),
     comment: text(fd, 'comment', 1000),
-    file: parseAttachedFile(fd.get('file'), 'bookings'),
+    // У брони файл меняют версиями в карточке, форма правки его не трогает.
+    file: current
+      ? current.file
+      : parseAttachedFile(fd.get('file'), 'bookings'),
+    // Публикация заказа: что бы ни прислала форма, условия прежние.
+    ...(terms && {
+      formatId: terms.formatId,
+      advertiserId: terms.advertiserId ?? '',
+      contractId: terms.contractId ?? '',
+      campaignName: terms.campaignName,
+    }),
   }
+  const reason = text(fd, 'reason', 500)
 
-  const errors: Record<string, string> = {}
+  const errors: Record<string, string> = terms
+    ? termErrors(terms, (key) => (fd.has(key) ? text(fd, key, 300) : null))
+    : {}
+  if (terms && text(fd, 'status', 20) === 'sent') errors.status = NOT_A_REQUEST
   if (!date) errors.date = 'Укажите дату'
   if (!TIME.test(values.time)) errors.time = 'Укажите время'
   if (!isAdvertiser && !values.managerId)
@@ -95,17 +163,55 @@ async function readBooking(
   }
   if (!values.contractId) errors.contractId = 'Выберите договор'
   if (!values.campaignName) errors.campaignName = 'Укажите рекламную кампанию'
-  const typedAmount = isAdvertiser ? 0 : numberField(fd, 'amount')
+  const typedAmount = terms
+    ? Number(terms.amount)
+    : isAdvertiser
+      ? 0
+      : numberField(fd, 'amount')
   if (typedAmount === false) errors.amount = 'Сумма — число, например 1 500 000'
   if (Object.keys(errors).length || !date || typedAmount === false) {
     return { ok: false, state: { errors } }
   }
 
-  const db = getDb()
-  const [[format], managerOk, [contract], [brand]] = await Promise.all([
-    db
+  // Дедлайн — по часам сервера: время на устройстве могут сдвинуть.
+  const rule = bookingRule({
+    slot: { date, time: values.time },
+    previous: current ? { date: current.date, time: current.time } : null,
+    formatChanged: !!current && current.formatId !== values.formatId,
+    staff: !isAdvertiser,
+    now: new Date(),
+  })
+  if (rule.blocked) {
+    const message =
+      rule.window === 'past'
+        ? 'Это время уже прошло — выберите другое'
+        : `Бронь закрывается за ${LEAD_MINUTES / 60} часа до выхода — выберите другое время или обратитесь к менеджеру`
+    return { ok: false, state: { errors: { date: message } } }
+  }
+  if (rule.needsReason && !reason) {
+    return {
+      ok: false,
+      state: {
+        errors: {
+          reason: rule.moved
+            ? 'Напишите, почему переносите бронь'
+            : rule.window === 'past'
+              ? 'Напишите, почему бронь задним числом'
+              : 'Напишите, почему бронь после дедлайна',
+        },
+      },
+    }
+  }
+
+  const [[format], prices, parties] = await Promise.all([
+    getDb()
       .select({
+        id: placementFormats.id,
         name: placementFormats.name,
+        channel: placementFormats.channel,
+        kind: placementFormats.kind,
+        slotsPerUnit: placementFormats.slotsPerUnit,
+        packageOnly: placementFormats.packageOnly,
         isActive: placementFormats.isActive,
         impressions: placementFormats.impressions,
         pricePerImpression: placementFormats.pricePerImpression,
@@ -113,63 +219,20 @@ async function readBooking(
       .from(placementFormats)
       .where(eq(placementFormats.id, values.formatId))
       .limit(1),
-    // Прежнего менеджера брони не требуем заново: его могли отключить.
-    values.managerId && values.managerId !== current?.managerId
-      ? db
-          .select({ id: users.id })
-          .from(users)
-          .where(
-            and(
-              eq(users.id, values.managerId),
-              eq(users.isActive, true),
-              inArray(users.role, EDITORS),
-            ),
-          )
-          .limit(1)
-          .then((r) => r.length > 0)
-      : Promise.resolve(true),
-    db
-      .select({
-        id: contracts.id,
-        discount: contracts.discount,
-        status: contracts.status,
-        startDate: contracts.startDate,
-        endDate: contracts.endDate,
-      })
-      .from(contracts)
-      .where(
-        and(
-          eq(contracts.id, values.contractId),
-          eq(contracts.advertiserId, values.advertiserId),
-        ),
-      )
-      .limit(1),
-    db
-      .select({
-        status: advertisers.status,
-        creativeRequired: advertisers.creativeRequired,
-      })
-      .from(advertisers)
-      .where(eq(advertisers.id, values.advertiserId))
-      .limit(1),
+    formatPrices(values.formatId),
+    checkParties(values, current, user, 'bookings.write'),
   ])
-  // Отключённый формат нельзя выбрать заново, но бронь на нём можно править.
-  if (!format || (!format.isActive && values.formatId !== current?.formatId)) {
-    return { ok: false, state: { errors: { formatId: 'Формат не найден' } } }
-  }
-  if (!managerOk) {
-    return { ok: false, state: { errors: { managerId: 'Менеджер не найден' } } }
-  }
-  if (!contract) {
+  const refusal = formatRefusal(format, current?.formatId)
+  if (!format || refusal) {
     return {
       ok: false,
-      state: {
-        errors: { contractId: 'Договор не найден у этого рекламодателя' },
-      },
+      state: { errors: { formatId: refusal ?? 'Формат не найден' } },
     }
   }
-  // Рекламодатель не бронирует прошлое и вне договора. Сотрудник может —
-  // задним числом бывает нужно; форма его об этом предупреждает. Правку
+  if (!parties.ok) return { ok: false, state: { errors: parties.errors } }
+  const { contract, creativeRequired } = parties
+  // Рекламодатель не бронирует вне договора; сотрудника форма предупреждает.
+  // Правку
   // старой заявки проверяем, только если сдвинули время или сменили договор.
   if (
     isAdvertiser &&
@@ -178,14 +241,6 @@ async function readBooking(
       current.time !== values.time ||
       current.contractId !== values.contractId)
   ) {
-    if (plannedAt(date, values.time) <= new Date()) {
-      return {
-        ok: false,
-        state: {
-          errors: { date: 'Это время уже прошло — выберите другое' },
-        },
-      }
-    }
     if (contract.status !== 'active') {
       return {
         ok: false,
@@ -210,79 +265,181 @@ async function readBooking(
       }
     }
   }
-  // Отключённый бренд новых броней не получает, старые править можно.
+  // Материалы принадлежат бренду: с бронью их увидел бы другой рекламодатель.
   if (
-    brand?.status === 'paused' &&
-    values.advertiserId !== current?.advertiserId
-  ) {
-    return {
-      ok: false,
-      state: { errors: { advertiserId: 'Рекламодатель отключён' } },
-    }
-  }
-  // «Рекламный ролик обязателен»: у новой брони файл нужен, а у старой его
-  // нельзя убрать. Брони, созданные до включения флага, правятся как раньше.
-  if (
-    brand?.creativeRequired &&
-    !values.file &&
-    (!current || current.file || current.advertiserId !== values.advertiserId)
+    current?.file &&
+    current.advertiserId &&
+    current.advertiserId !== values.advertiserId
   ) {
     return {
       ok: false,
       state: {
-        errors: { file: 'Для этого рекламодателя ролик обязателен' },
+        errors: {
+          advertiserId:
+            'У брони есть материалы прежнего рекламодателя — для другого бренда создайте новую бронь',
+        },
       },
     }
   }
-  // Сумму вводит admin; заявке рекламодателя считаем её сами: пакет − скидка.
-  const amount = isAdvertiser
-    ? suggestedAmount(format, contract.discount)
-    : typedAmount
+  // «Рекламный ролик обязателен»: файл нужен новой брони и брони, которую
+  // передают такому бренду. Созданные до включения флага правятся как раньше.
+  if (
+    creativeRequired &&
+    !values.file &&
+    (!current || current.advertiserId !== values.advertiserId)
+  ) {
+    return {
+      ok: false,
+      state: {
+        errors: current
+          ? {
+              // Загруженный сейчас материал остался бы за прежним брендом.
+              advertiserId: current.advertiserId
+                ? 'Для этого рекламодателя ролик обязателен — создайте для него новую бронь'
+                : 'Для этого рекламодателя ролик обязателен — сначала загрузите материал в карточке брони',
+            }
+          : { file: 'Для этого рекламодателя ролик обязателен' },
+      },
+    }
+  }
+  // Сумму вводит admin; заявке рекламодателя считаем её сами: цена на дату
+  // публикации − скидка. Нет цены — 0, сумму назначит площадка.
+  const request = requestAmount(
+    { ...format, prices },
+    contract.discount,
+    { ...values, date },
+    current,
+  )
+  const amount = isAdvertiser ? (request.amount ?? 0) : typedAmount
   return {
     ok: true,
     values: { ...values, date, amount: amount.toFixed(2) },
-    formatName: format.name,
+    format,
+    rule,
+    reason,
+    keepAmount: isAdvertiser && request.keep,
+    amountNote:
+      request.amount === null
+        ? 'сумму назначит менеджер'
+        : formatSum(request.amount),
   }
 }
 
-const slotTaken = (v: BookingValues, formatName: string): FormState => ({
+/**
+ * Правила канала: блокировку не обойти никому, лимит и интервал сотрудник
+ * превышает с причиной — своей, а не той, что у поздней брони.
+ */
+async function checkChannel(
+  placed: Omit<Placed, 'key' | 'allowed'>,
+  fd: FormData,
+  user: SessionUser,
+): Promise<
+  | { ok: true; placed: Placed; over: ChannelIssue | null; overReason: string }
+  | { ok: false; state: FormState }
+> {
+  const overReason = text(fd, 'overReason', 500)
+  const row = { ...placed, key: placed.id }
+  const issue = (await channelIssues([row])).get(row.key)
+  if (!issue) return { ok: true, placed: row, over: null, overReason }
+  const refused = (errors: Record<string, string>) => ({
+    ok: false as const,
+    state: { errors },
+  })
+  if (user.role === 'advertiser') {
+    const field = issue.block || issue.limit ? 'date' : 'time'
+    return refused({ [field]: clientText(issue) })
+  }
+  if (issue.block) {
+    return refused({ date: blockText(issue.channel, issue.block) })
+  }
+  if (isOver(issue) && !overReason) {
+    return refused({ overReason: overRefusal([issue]) })
+  }
+  return {
+    ok: true,
+    placed: { ...row, allowed: true },
+    over: issue,
+    overReason,
+  }
+}
+
+/** Слот занят: этим форматом или другим, но на том же месте канала. */
+const slotTaken = (
+  err: unknown,
+  v: BookingValues,
+  format: { name: string; channel: string | null },
+): FormState => ({
   errors: {
-    time: `Слот занят: ${formatName} на ${formatDay(v.date)} в ${v.time} уже забронирован`,
+    time: isUniqueViolation(err, BOOKING_CHANNEL_INDEX)
+      ? `Канал занят: «${format.channel}» на ${formatDay(v.date)} в ${v.time} уже отдан другой публикации`
+      : `Слот занят: ${format.name} на ${formatDay(v.date)} в ${v.time} уже забронирован`,
   },
 })
 
+const slotOf = ({ formatId, date, time }: BookingValues) => ({
+  formatId,
+  date,
+  time,
+})
+
+/** Канал брони — из формата в момент записи, а не из прочитанного раньше. */
+const channelOf = (formatId: string) =>
+  sql<string>`(select f.channel from ${placementFormats} f where f.id = ${formatId}::uuid)`
+
+const FILE_TAKEN: FormState = {
+  errors: {
+    file: 'Этот файл уже приложен к другой брони — загрузите его заново',
+  },
+}
+
 function refresh() {
+  revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
+  revalidatePath('/orders/finance')
+  revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/directory')
+  revalidatePath('/directory/channels')
   revalidatePath('/facts')
 }
 
-/** Бронь, которую пользователь вправе менять: admin — любую, рекламодатель — свою и пока «Отправлен». */
+/**
+ * Бронь, которую пользователь вправе менять: admin и директор — любую, менеджер — своих
+ * клиентов, рекламодатель — свою, по своему договору и пока «Отправлен».
+ */
 async function editableBooking(id: string, user: SessionUser) {
   const [row] = await getDb()
     .select({
       formatId: bookings.formatId,
+      channel: bookings.channel,
       contractId: bookings.contractId,
       managerId: bookings.managerId,
+      campaignName: bookings.campaignName,
+      orderItemId: bookings.orderItemId,
       date: bookings.date,
       time: bookings.time,
       amount: bookings.amount,
       file: bookings.file,
       status: bookings.status,
       advertiserId: bookings.advertiserId,
+      contractClientId: contracts.advertiserId,
+      clientManagerId,
+      hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
     })
     .from(bookings)
+    .leftJoin(contracts, eq(contracts.id, bookings.contractId))
     .where(eq(bookings.id, id))
     .limit(1)
-  if (!row) return { error: 'Бронь не найдена — возможно, её уже сняли' }
+  if (!row) return { error: BOOKING_GONE }
+  const denied = changeDenied(row, user, 'bookings.write')
+  if (denied) return { error: denied }
   if (user.role === 'advertiser') {
-    if (!user.advertiserId || row.advertiserId !== user.advertiserId) {
-      return { error: 'Нет доступа к этой брони' }
-    }
-    if (row.status !== 'sent') {
+    if (row.status !== 'sent' || row.orderItemId) {
       return {
-        error: 'Бронь уже принята в работу — изменить её может только менеджер',
+        error:
+          'Бронь уже принята в работу — изменить или отменить её может только менеджер',
       }
     }
   }
@@ -297,40 +454,159 @@ export async function createBooking(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+  const user = await requireRight('bookings.write')
+  if (user.isAgency) return { error: AGENCY_READS }
   const read = await readBooking(fd, user)
   if (!read.ok) return read.state
-  const { values, formatName } = read
+  const { values, format, rule, reason, amountNote } = read
 
   const requested = text(fd, 'status', 20)
   const status: BookingStatus =
-    isEditor(user.role) && isBookingStatus(requested) ? requested : 'sent'
+    can(user, 'bookings.status') && isBookingStatus(requested)
+      ? requested
+      : 'sent'
 
+  const booked: FormState = {
+    ok: true,
+    message:
+      user.role === 'advertiser'
+        ? `Заявка отправлена: ${formatDay(values.date)} ${values.time}, ${format.name}, ${amountNote}`
+        : `Слот забронирован: ${formatDay(values.date)} ${values.time}, ${format.name}`,
+  }
+  const owner = values.file && (await materialOwner(values.file))
+  if (owner) {
+    // Повтор той же отправки после обрыва связи: бронь уже есть.
+    const repeated =
+      owner.formatId === values.formatId &&
+      owner.date === values.date &&
+      owner.time === values.time &&
+      owner.advertiserId === values.advertiserId &&
+      owner.createdBy === user.name
+    if (!repeated) return FILE_TAKEN
+    refresh()
+    return booked
+  }
+
+  const db = getDb()
+  const id = crypto.randomUUID()
+  const checked = await checkChannel({ id, ...slotOf(values) }, fd, user)
+  if (!checked.ok) return checked.state
+  const { placed, over, overReason } = checked
   try {
-    await getDb()
-      .insert(bookings)
-      .values({ ...values, status, createdBy: user.name })
+    // Одной транзакцией: бронь без версии материала или причины не появится.
+    await writeAs(user, [
+      lockFormat(values.formatId, 'share'),
+      lockChannels([values.formatId]),
+      db.insert(bookings).values({
+        ...values,
+        id,
+        status,
+        channel: channelOf(values.formatId),
+        createdBy: user.name,
+      }),
+      ...(values.file
+        ? [
+            db.insert(bookingMaterials).values({
+              bookingId: id,
+              version: 1,
+              file: values.file,
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+      ...(rule.window !== 'open'
+        ? [
+            db.insert(bookingEvents).values({
+              bookingId: id,
+              kind: 'late',
+              toDate: values.date,
+              toTime: values.time,
+              late: true,
+              leadMinutes: LEAD_MINUTES,
+              reason,
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+      ...(over
+        ? [
+            db.insert(bookingEvents).values({
+              bookingId: id,
+              kind: 'over',
+              toDate: values.date,
+              toTime: values.time,
+              leadMinutes: LEAD_MINUTES,
+              reason: overReason,
+              note: overText(over),
+              createdBy: user.name,
+            }),
+          ]
+        : []),
+      keepsRules([placed]),
+    ])
   } catch (err) {
-    if (isUniqueViolation(err)) return slotTaken(values, formatName)
+    if (isRuleBroken(err)) return { error: RULES_CHANGED }
+    if (isUniqueViolation(err, MATERIAL_FILE_INDEX)) return FILE_TAKEN
+    if (isUniqueViolation(err)) return slotTaken(err, values, format)
     throw err
   }
 
   refresh()
-  return {
-    ok: true,
-    message:
-      user.role === 'advertiser'
-        ? `Заявка отправлена: ${formatDay(values.date)} ${values.time}, ${formatName}`
-        : `Слот забронирован: ${formatDay(values.date)} ${values.time}, ${formatName}`,
-  }
+  return booked
 }
 
-/** Правка брони; заменённый или убранный файл удаляем из Blob. */
+/**
+ * Оплаченное держит условия брони: договор прежний, сумма не ниже оплаченной.
+ * Переплату, которая уже есть, правка других полей не задевает.
+ */
+const keepsPaid = (values: BookingValues, keepAmount: boolean) =>
+  and(
+    sql`(${bookings.contractId} is not distinct from ${values.contractId}::uuid or ${paidSql} = 0)`,
+    keepAmount
+      ? undefined
+      : sql`${values.amount}::numeric >= least(${bookings.amount}, ${paidSql})`,
+  )
+
+/** Ошибки у полей, которые не дала изменить оплата; null — дело не в ней. */
+async function paidRefusal(
+  id: string,
+  values: BookingValues,
+  keepAmount: boolean,
+  user: SessionUser,
+) {
+  const [row] = await getDb()
+    .select({
+      contractId: bookings.contractId,
+      amount: bookings.amount,
+      paid: paidSql,
+    })
+    .from(bookings)
+    // Бронь уже у агентства — про его оплату бренду не говорим.
+    .where(and(eq(bookings.id, id), writableBookings(user, 'bookings.write')))
+  const paid = Number(row?.paid ?? 0)
+  if (!row || paid === 0) return null
+  const errors: Record<string, string> = {}
+  if (row.contractId !== values.contractId) {
+    errors.contractId = `По брони уже оплачено ${formatSum(paid)} — договор не меняется, пока её не вернули в аванс`
+  }
+  if (
+    !keepAmount &&
+    Number(values.amount) < Math.min(Number(row.amount), paid)
+  ) {
+    errors.amount =
+      paid > Number(row.amount)
+        ? `Бронь переплачена: сумма не может быть меньше нынешней, ${formatSum(row.amount)}`
+        : `Уже оплачено ${formatSum(paid)} — сумма не может быть меньше`
+  }
+  return Object.keys(errors).length ? errors : null
+}
+
+/** Правка брони. Сдвиг даты или времени попадает в историю переносов. */
 export async function updateBooking(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+  const user = await requireRight('bookings.write')
   const id = text(fd, 'id', 36)
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
@@ -338,152 +614,294 @@ export async function updateBooking(
 
   const read = await readBooking(fd, user, existing)
   if (!read.ok) return read.state
-  const { values, formatName } = read
+  const { values, format, rule, reason, keepAmount, amountNote } = read
 
   const requested = text(fd, 'status', 20)
   const status =
-    isEditor(user.role) && isBookingStatus(requested)
+    can(user, 'bookings.status') && isBookingStatus(requested)
       ? requested
       : existing.status
 
-  // Сумму, которую вписала площадка, рекламодатель не затирает: пересчитываем
-  // её, только если сменились формат или договор — то, из чего она складывается.
-  const samePrice =
-    values.formatId === existing.formatId &&
-    values.contractId === existing.contractId
+  const checked = await checkChannel(
+    { id, ...slotOf(values), from: existing },
+    fd,
+    user,
+  )
+  if (!checked.ok) return checked.state
+  const { placed, over, overReason } = checked
 
+  // Файл правкой не пишем: пока форма открыта, могли загрузить новую версию.
+  const kept = {
+    ...values,
+    file: undefined,
+    status,
+    channel: channelOf(values.formatId),
+    // Из условий публикации сложилась цена позиции заказа: их не пишем вовсе.
+    ...(existing.orderItemId && {
+      formatId: undefined,
+      advertiserId: undefined,
+      contractId: undefined,
+      campaignName: undefined,
+      amount: undefined,
+    }),
+  }
+  const db = getDb()
   try {
-    await getDb()
-      .update(bookings)
-      // Менеджера, назначенного площадкой, рекламодатель не сбрасывает.
-      .set(
-        user.role === 'advertiser'
-          ? {
-              ...values,
-              managerId: undefined,
-              amount: samePrice ? existing.amount : values.amount,
-              status,
-            }
-          : { ...values, status },
-      )
-      .where(eq(bookings.id, id))
+    // Занятый слот отменяет всё вместе: прежняя бронь остаётся на месте.
+    const [, , , updated] = await writeAs(user, [
+      lockFormat(values.formatId, 'share'),
+      lockChannels([values.formatId]),
+      // Оплату, которую вносят прямо сейчас, условия ниже увидят.
+      lockBooking(id),
+      db
+        .update(bookings)
+        // Менеджера, статус и сумму, которые задала площадка, рекламодатель
+        // не сбрасывает.
+        .set(
+          user.role === 'advertiser'
+            ? {
+                ...kept,
+                managerId: undefined,
+                status: undefined,
+                amount: keepAmount ? undefined : values.amount,
+              }
+            : kept,
+        )
+        .where(
+          and(
+            eq(bookings.id, id),
+            writableBookings(user, 'bookings.write'),
+            // Условия проверили по этой позиции заказа — или по одиночной
+            // брони.
+            sql`${bookings.orderItemId} is not distinct from ${existing.orderItemId}::uuid`,
+            // Пока форма открыта, бронь могли передать другому бренду или
+            // приложить к ней его материал.
+            sql`${bookings.advertiserId} is not distinct from ${existing.advertiserId}::uuid`,
+            existing.advertiserId &&
+              existing.advertiserId !== values.advertiserId
+              ? isNull(bookings.file)
+              : undefined,
+            existing.orderItemId ? undefined : keepsPaid(values, keepAmount),
+            // Принятую бронь рекламодатель не правит, даже если её приняли,
+            // пока он сохранял.
+            // Сумму оставляем или пересчитываем по прежним формату, договору,
+            // дате и сумме — их могли сменить соседняя вкладка и менеджер.
+            user.role === 'advertiser'
+              ? and(
+                  eq(bookings.status, 'sent'),
+                  eq(bookings.formatId, existing.formatId),
+                  eq(bookings.date, existing.date),
+                  eq(bookings.amount, existing.amount),
+                  sql`${bookings.contractId} is not distinct from ${existing.contractId}::uuid`,
+                )
+              : undefined,
+          ),
+        )
+        .returning({ id: bookings.id }),
+      // Из самой брони: если её не изменили выше, записей в истории нет.
+      ...[
+        ...(rule.moved
+          ? [
+              {
+                kind: 'moved' as const,
+                from: existing,
+                late: rule.window !== 'open',
+                reason,
+                note: '',
+              },
+            ]
+          : []),
+        ...(over
+          ? [
+              {
+                kind: 'over' as const,
+                from: null,
+                late: false,
+                reason: overReason,
+                note: overText(over),
+              },
+            ]
+          : []),
+      ].map((e) =>
+        db.insert(bookingEvents).select(
+          db
+            .select({
+              id: sql<string>`gen_random_uuid()`.as('id'),
+              bookingId: bookings.id,
+              kind: sql<BookingEventKind>`${e.kind}::text`.as('kind'),
+              fromDate: sql<string>`${e.from?.date ?? null}::date`.as(
+                'from_date',
+              ),
+              fromTime: sql<string>`${e.from?.time ?? null}::text`.as(
+                'from_time',
+              ),
+              toDate: bookings.date,
+              toTime: bookings.time,
+              late: sql<boolean>`${e.late}::boolean`.as('late'),
+              leadMinutes: sql<number>`${LEAD_MINUTES}::int`.as('lead_minutes'),
+              reason: sql<string>`${e.reason}::text`.as('reason'),
+              note: sql<string>`${e.note}::text`.as('note'),
+              createdBy: sql<string>`${user.name}::text`.as('created_by'),
+              createdAt: sql<Date>`now()`.as('created_at'),
+            })
+            .from(bookings)
+            .where(
+              and(
+                eq(bookings.id, id),
+                eq(bookings.date, values.date),
+                eq(bookings.time, values.time),
+              ),
+            ),
+        ),
+      ),
+      keepsRules([placed]),
+    ])
+    if (!updated.length) {
+      refresh()
+      const paid = existing.orderItemId
+        ? null
+        : await paidRefusal(id, values, keepAmount, user)
+      if (paid) {
+        return user.role === 'advertiser'
+          ? { error: 'По заявке уже есть оплата — изменить её может менеджер' }
+          : { errors: paid }
+      }
+      return {
+        error:
+          'Бронь успели принять, изменить или снять. Закройте форму и проверьте карточку',
+      }
+    }
   } catch (err) {
-    if (isUniqueViolation(err)) return slotTaken(values, formatName)
+    if (isRuleBroken(err)) return { error: RULES_CHANGED }
+    if (isUniqueViolation(err)) return slotTaken(err, values, format)
     throw err
   }
 
-  if (existing.file && existing.file.pathname !== values.file?.pathname) {
-    await dropFile(existing.file)
-  }
   refresh()
   return {
     ok: true,
-    message: `Бронь сохранена: ${formatDay(values.date)} ${values.time}, ${formatName}`,
+    message:
+      `Бронь сохранена: ${formatDay(values.date)} ${values.time}, ${format.name}` +
+      (user.role === 'advertiser' ? `, ${amountNote}` : ''),
   }
 }
 
-/** Смена статуса брони. Только admin. */
+/** Смена статуса брони: admin — любой, менеджер — своих клиентов. */
 export async function setBookingStatus(
   id: string,
   status: string,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRight('bookings.status')
   if (!isBookingStatus(status)) return { error: 'Неизвестный статус' }
-  const updated = await getDb()
-    .update(bookings)
-    .set({ status })
-    .where(eq(bookings.id, id))
-    .returning({ id: bookings.id })
-  if (!updated.length) return { error: 'Бронь не найдена' }
+  const foreign = await notYourClient('bookings.status', 'booking', id, user)
+  if (foreign) return foreign
+  const db = getDb()
+  const [updated] = await writeAs(user, [
+    db
+      .update(bookings)
+      .set({ status })
+      .where(
+        and(
+          eq(bookings.id, id),
+          status === 'sent' ? isNull(bookings.orderItemId) : undefined,
+        ),
+      )
+      .returning({ id: bookings.id }),
+  ])
+  if (!updated.length) {
+    const [kept] = await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(eq(bookings.id, id))
+    return { error: kept ? NOT_A_REQUEST : BOOKING_GONE }
+  }
   refresh()
   return { ok: true }
 }
 
-/** Снять бронь: admin — любую, рекламодатель — свою, пока «Отправлен». */
-export async function deleteBooking(id: string): Promise<FormState> {
-  const user = await requireRole(BOOKERS)
+/**
+ * Снять бронь: admin — любую, менеджер — своих клиентов, рекламодатель — свою, пока «Отправлен» и без
+ * оплаты. Деньги возвращаются в аванс договора: `seen` — зачёты, которые видел
+ * сотрудник. Стали другими — не снимаем и просим подтвердить заново.
+ */
+export async function deleteBooking(
+  id: string,
+  seen: string[] = [],
+): Promise<FormState> {
+  const user = await requireRight('bookings.write')
   const found = await editableBooking(id, user)
   if ('error' in found) return { error: found.error }
-  // Бронь с поступлениями или фактом не снимаем: вместе с ней пропала бы
-  // история выплат и стыковка.
-  // Условие — в самом запросе, чтобы выплата не проскочила между проверкой
-  // и удалением.
-  const removed = await getDb()
-    .delete(bookings)
-    .where(
-      and(
-        eq(bookings.id, id),
-        sql`not exists (select 1 from ${bookingPayments} p where p.booking_id = ${bookings.id})`,
-        sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
-      ),
-    )
-    .returning({ id: bookings.id, file: bookings.file })
-  if (!removed.length) {
+  if (found.row.orderItemId) {
     return {
       error:
-        'По брони есть поступления или факт публикации — сначала удалите их',
+        'Публикация входит в заказ — снимите позицию целиком в карточке заказа',
     }
   }
-  await dropFile(removed[0].file)
+  // Версии материала уйдут вместе с бронью — запоминаем их файлы заранее.
+  const versions = await getDb()
+    .select({ file: bookingMaterials.file })
+    .from(bookingMaterials)
+    .where(eq(bookingMaterials.bookingId, id))
+  // Бронь с фактом не снимаем: вместе с ней пропала бы стыковка.
+  // Сначала запираем строку: выплата или факт, которые пишут прямо сейчас,
+  // лягут раньше и попадут в условия удаления — или позже и уже не найдут
+  // брони.
+  const db = getDb()
+  const [, , [returned], removed] = await writeAs(user, [
+    lockContract(
+      sql`(select b.contract_id from ${bookings} b where b.id = ${id}::uuid)`,
+    ),
+    lockBooking(id),
+    db
+      .select({
+        amount: sql<string>`coalesce(sum(${paymentAllocations.amount}), 0)`,
+      })
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.bookingId, id)),
+    db
+      .delete(bookings)
+      .where(
+        and(
+          eq(bookings.id, id),
+          // Публикацию заказа снимают только вместе с позицией.
+          isNull(bookings.orderItemId),
+          writableBookings(user, 'bookings.write'),
+          user.role === 'advertiser' ? eq(bookings.status, 'sent') : undefined,
+          noUnseenMoney(
+            sql`a.booking_id = ${bookings.id}`,
+            user.role === 'advertiser' ? [] : seen,
+          ),
+          sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id})`,
+        ),
+      )
+      .returning({ id: bookings.id, file: bookings.file }),
+  ])
+  if (!removed.length) {
+    refresh()
+    // Почему не сняли — по данным на сейчас: пока ждали, бронь могли снять
+    // или принять в работу.
+    const left = await editableBooking(id, user)
+    if ('error' in left) return { error: left.error }
+    return {
+      error:
+        user.role === 'advertiser'
+          ? 'По заявке уже есть оплата или факт публикации — обратитесь к менеджеру'
+          : left.row.hasFact
+            ? 'По брони есть факт публикации — сначала удалите его'
+            : 'Оплата брони изменилась, пока окно было открыто. Проверьте, сколько вернётся в аванс, и подтвердите ещё раз',
+    }
+  }
+  const files = new Map(
+    [removed[0].file, ...versions.map((v) => v.file)]
+      .filter((f) => f !== null)
+      .map((f) => [f.pathname, f]),
+  )
+  await Promise.all([...files.values()].map(dropFile))
   refresh()
   return {
     ok: true,
-    message: user.role === 'advertiser' ? 'Заявка отменена' : 'Бронь снята',
+    message:
+      (user.role === 'advertiser' ? 'Заявка отменена' : 'Бронь снята') +
+      returnedNote(returned.amount),
   }
-}
-
-/** Поступление по брони — в историю выплат. Только admin. */
-export async function addBookingPayment(
-  _prev: FormState,
-  fd: FormData,
-): Promise<FormState> {
-  const user = await requireRole(EDITORS)
-  const bookingId = text(fd, 'bookingId', 36)
-  const amount = numberField(fd, 'amount')
-  const date = dateField(fd, 'date')
-  const time = text(fd, 'time', 5)
-  const comment = text(fd, 'comment', 500)
-
-  const errors: Record<string, string> = {}
-  if (amount === false || amount <= 0) errors.amount = 'Сумма больше нуля'
-  if (!date) errors.date = 'Укажите дату'
-  if (!TIME.test(time)) errors.time = 'Укажите время'
-  if (Object.keys(errors).length || amount === false || !date) {
-    return { errors }
-  }
-
-  const [booking] = await getDb()
-    .select({ id: bookings.id })
-    .from(bookings)
-    .where(eq(bookings.id, bookingId))
-    .limit(1)
-  if (!booking) return { error: 'Бронь не найдена' }
-
-  await getDb()
-    .insert(bookingPayments)
-    .values({
-      bookingId,
-      amount: amount.toFixed(2),
-      // Дата и время — по Ташкенту.
-      paidAt: new Date(`${date}T${time}:00+05:00`),
-      comment,
-      createdBy: user.name,
-    })
-  refresh()
-  return {
-    ok: true,
-    message: `Поступление ${amount.toLocaleString('ru-RU')} сум внесено`,
-  }
-}
-
-/** Удалить ошибочное поступление. Только admin. */
-export async function deleteBookingPayment(id: string): Promise<FormState> {
-  await requireRole(EDITORS)
-  const removed = await getDb()
-    .delete(bookingPayments)
-    .where(eq(bookingPayments.id, id))
-    .returning({ id: bookingPayments.id })
-  if (!removed.length) return { error: 'Поступление уже удалено' }
-  refresh()
-  return { ok: true, message: 'Поступление удалено' }
 }

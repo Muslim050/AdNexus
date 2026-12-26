@@ -1,11 +1,11 @@
 import { Suspense } from 'react'
+import { unstable_rethrow } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { Bell } from '@/components/layout/Bell'
 import { SessionProvider } from '@/components/session/SessionProvider'
 import { Loader } from '@/components/ui/Loader'
 import { requireUser } from '@/lib/auth'
-import { attentionItems } from '@/lib/data/attention'
-import { isEditor } from '@/lib/roles'
+import { attentionItems, hasAttention } from '@/lib/data/attention'
 
 /**
  * Кабинет. Сессия читается из запроса, поэтому каркас с пользователем
@@ -26,8 +26,8 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
     <SessionProvider user={user}>
       <AppShell
         bell={
-          isEditor(user.role) && (
-            // Счётчики не держат шапку: она приходит сразу, они — следом.
+          hasAttention(user) && (
+            // Дела не держат шапку: она приходит сразу, они — следом.
             <Suspense fallback={<span className="w-10" />}>
               <AttentionBell />
             </Suspense>
@@ -41,5 +41,13 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
 }
 
 async function AttentionBell() {
-  return <Bell items={await attentionItems()} />
+  let items = null
+  try {
+    items = await attentionItems()
+  } catch (err) {
+    // Переход на вход и прочие сигналы Next.js — не сбой.
+    unstable_rethrow(err)
+    console.error('Не удалось собрать список дел', err)
+  }
+  return <Bell items={items} />
 }

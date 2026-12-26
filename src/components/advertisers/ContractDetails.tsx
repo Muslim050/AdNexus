@@ -30,7 +30,13 @@ export function ContractDetails({
   if (row && last !== row) setLast(row)
   const shown = row ?? last
   if (!shown) return null
-  const { contract: c, advertiserName, advertiserLogo, advertiserColor } = shown
+  const {
+    contract: c,
+    advertiserKind,
+    advertiserName,
+    advertiserLogo,
+    advertiserColor,
+  } = shown
   const orders = new URLSearchParams({
     status: 'all',
     month: 'all',
@@ -80,7 +86,10 @@ export function ContractDetails({
         </Badge>
 
         <Block title="Договор">
-          <Item label="Рекламодатель" value={advertiserName} />
+          <Item
+            label={advertiserKind === 'agency' ? 'Агентство' : 'Рекламодатель'}
+            value={advertiserName}
+          />
           <Item label="Юр. лицо" value={c.legalName || '—'} />
           <Item label="Рекламная кампания" value={c.campaignName || '—'} wide />
         </Block>

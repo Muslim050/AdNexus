@@ -19,7 +19,13 @@ export function ContractGrid({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-2 xl:grid-cols-3">
       {rows.map(
-        ({ contract: c, advertiserName, advertiserLogo, advertiserColor }) => (
+        ({
+          contract: c,
+          advertiserKind,
+          advertiserName,
+          advertiserLogo,
+          advertiserColor,
+        }) => (
           <article
             key={c.id}
             onClick={(e) => opensCard(e) && onOpen(c.id)}
@@ -39,6 +45,7 @@ export function ContractGrid({
                   </ContractNumber>
                 </p>
                 <p className="truncate text-sm text-ink-soft">
+                  {advertiserKind === 'agency' && 'Агентство '}
                   {advertiserName}
                 </p>
               </div>

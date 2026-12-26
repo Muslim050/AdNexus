@@ -5,6 +5,7 @@ import { AlertTriangle } from 'lucide-react'
 import { Modal } from './Modal'
 import { Button } from './Button'
 
+/** @type {import('react').Context<null | ((opts: { title?: string, description?: string, body?: string, confirmText?: string, tone?: 'danger' | 'primary' }) => Promise<boolean>)>} */
 const ConfirmCtx = createContext(null)
 
 export function ConfirmProvider({ children }) {

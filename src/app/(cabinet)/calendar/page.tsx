@@ -3,9 +3,15 @@ import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { userAgent } from 'next/server'
 import { CalendarView } from '@/components/calendar/CalendarView'
-import { FEED_MAX_PAGES, type ListPeriod } from '@/components/calendar/types'
+import {
+  CALENDAR_VIEWS,
+  FEED_MAX_PAGES,
+  type CalendarView as View,
+  type ListPeriod,
+} from '@/components/calendar/types'
 import { PageHeader } from '@/components/PageHeader'
 import { Loader } from '@/components/ui/Loader'
+import { placeable } from '@/lib/agencies'
 import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import {
@@ -14,16 +20,23 @@ import {
   managerOptions,
   listedBookings,
 } from '@/lib/data/bookings'
+import { blocksBetween } from '@/lib/data/channels'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
-import { addDays, isIsoDate, startOfWeek, todayTashkent } from '@/lib/week'
-import { isEditor } from '@/lib/roles'
+import {
+  addDays,
+  isIsoDate,
+  monthWeeks,
+  startOfWeek,
+  todayTashkent,
+} from '@/lib/week'
+import { can, isBooker } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Календарь публикаций' }
 
 /**
  * Режим и дата задаются адресом: /calendar?view=week&d=2026-11-19 — неделя,
- * view=day — день; без view — неделя, а на телефоне день. Период списка справа — отдельно:
+ * view=day — день, view=month — месяц; без view — неделя, а на телефоне день. Период списка справа — отдельно:
  * list=day|week и from=2026-11-19; без list — все публикации лентой, up и
  * down — сколько её порций загружено до сегодня и после.
  */
@@ -45,8 +58,9 @@ export default function Page({ searchParams }: PageProps<'/calendar'>) {
 function calendarView(
   raw: string | string[] | undefined,
   headerList: Headers,
-): 'day' | 'week' {
-  if (raw === 'day' || raw === 'week') return raw
+): View {
+  const asked = CALENDAR_VIEWS.find((v) => v === raw)
+  if (asked) return asked
   const { device } = userAgent({ headers: headerList })
   return device.type === 'mobile' ? 'day' : 'week'
 }
@@ -63,10 +77,14 @@ async function Calendar({
   const today = todayTashkent()
   const anchor = isIsoDate(d) ? d : today
   const weekStart = startOfWeek(anchor)
-  const canManage = isEditor(user.role)
-  const canBook = canManage || user.role === 'advertiser'
-  const [from, to] =
-    view === 'day' ? [anchor, anchor] : [weekStart, addDays(weekStart, 6)]
+  const canManage = can(user, 'bookings.status')
+  const canBook = isBooker(user)
+  const [from, to] = {
+    day: () => [anchor, anchor],
+    week: () => [weekStart, addDays(weekStart, 6)],
+    // Сетка целиком: с хвостами соседних месяцев.
+    month: () => [monthWeeks(anchor)[0][0], monthWeeks(anchor).at(-1)![6]],
+  }[view]()
 
   const listFrom = isIsoDate(rawFrom) ? rawFrom : today
   const listMode = list === 'day' || list === 'week' ? list : 'all'
@@ -77,9 +95,10 @@ async function Calendar({
     down: feedPages(down),
   }
 
-  const [slots, listed, formats, managers, advertisers, contracts] =
+  const [slots, blocks, listed, formats, managers, advertisers, contracts] =
     await Promise.all([
       bookingsBetween(from, to),
+      blocksBetween(from, to),
       period.mode === 'all'
         ? feedBookings(today, period.up, period.down)
         : listedBookings(
@@ -99,13 +118,14 @@ async function Calendar({
       weekStart={weekStart}
       today={today}
       slots={slots.map((s) => ({ ...s, createdAt: undefined }))}
+      blocks={blocks}
       period={period}
       listed={listed.rows}
       moreBefore={listed.moreBefore}
       moreAfter={listed.moreAfter}
       formats={formats}
       managers={managers}
-      advertisers={advertisers}
+      advertisers={placeable(advertisers, contracts)}
       contracts={contracts}
       role={user.role}
       currentUserId={user.id}

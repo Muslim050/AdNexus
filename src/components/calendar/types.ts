@@ -1,6 +1,9 @@
+import type { BookingEventKind } from '@/db/schema'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
+import type { PaymentEntry } from '@/lib/data/payments'
 import type { BookingFact } from '@/lib/facts'
 import type { AttachedFile } from '@/lib/files'
+import type { MaterialVersion } from '@/lib/materials'
 
 export interface CalendarSlot {
   id: string
@@ -10,9 +13,17 @@ export interface CalendarSlot {
   /** Сумма публикации и оплачено — decimal-строки. */
   amount: string
   paid: string
+  /** Аванс договора: сколько из него можно зачесть. */
+  advance: string
   payments: BookingPayment[]
+  /** Версии материала, новые сверху. */
+  materials: MaterialVersion[]
+  /** Переносы и поздние брони, новые сверху. */
+  events: BookingEvent[]
   /** Чужой слот для рекламодателя: видно только, что он занят. */
   masked: boolean
+  /** Публикация бренда через агентство: суммы и договор ему не показываем. */
+  moneyHidden: boolean
   campaignName: string
   comment: string
   file: AttachedFile | null
@@ -30,23 +41,56 @@ export interface CalendarSlot {
   /** Показы по плану — из формата. */
   planImpressions: number
   fact: BookingFact | null
+  /** Агентство, по договору которого размещён бренд. */
+  agencyName: string | null
   contractNumber: string | null
   contractDiscount: string | null
   contractStart: string | null
   contractEnd: string | null
   contractFile: AttachedFile | null
+  /** Заказ и его позиция («START»); у одиночной брони — null. */
+  orderId: string | null
+  orderNumber: number | null
+  orderItemId: string | null
+  orderItemName: string | null
+  /** Позиция — пакет: у публикации без своей цены доля нулевая. */
+  inPackage: boolean
 }
 
+/** Зачёт поступления на эту публикацию. */
 export interface BookingPayment {
   id: string
+  paymentId: string
+  /** Сколько из поступления ушло на публикацию. */
   amount: string
+  /** Всё поступление: остальное — на другие строки. */
+  total: string
+  /** Куда ушло всё поступление, вместе с этой публикацией. */
+  parts: PaymentEntry['parts']
   /** ISO-время оплаты. */
   paidAt: string
   comment: string
   createdBy: string
 }
 
-export type CalendarView = 'week' | 'day'
+export interface BookingEvent {
+  id: string
+  kind: BookingEventKind
+  fromDate: string | null
+  fromTime: string | null
+  toDate: string
+  toTime: string
+  /** Новое время было уже за дедлайном. */
+  late: boolean
+  reason: string
+  /** Какое правило канала превышено. */
+  note: string
+  createdBy: string
+  createdAt: string
+}
+
+export const CALENDAR_VIEWS = ['month', 'week', 'day'] as const
+export type CalendarView = (typeof CALENDAR_VIEWS)[number]
 
 /**
  * Чья публикация — подпись слота после времени: «Artel · Зимняя кампания».
@@ -58,6 +102,10 @@ export const slotText = (s: CalendarSlot, ownBrand = false) =>
     : [!ownBrand && s.advertiserName, s.campaignName]
         .filter(Boolean)
         .join(' · ') || s.formatName
+
+/** Своей цены у публикации нет: анонс оплачен вместе с пакетом. */
+export const isBundled = (s: Pick<CalendarSlot, 'inPackage' | 'amount'>) =>
+  s.inPackage && Number(s.amount) === 0
 
 /** Всё о слоте одной строкой — подсказка при наведении. */
 export const slotTitle = (s: CalendarSlot) =>

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "booking_materials_file_unique" ON "booking_materials" USING btree (("file"->>'pathname'));

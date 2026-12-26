@@ -6,7 +6,7 @@ import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
 import { Table, Td, Th, Tr } from '@/components/ui/Table'
 import { requireSection } from '@/lib/auth'
-import { PERMISSIONS, ROLES, ROLE_INFO } from '@/lib/roles'
+import { RIGHTS, ROLES, ROLE_INFO, grantOf, type Right } from '@/lib/roles'
 import { STAFF_TABS } from '../tabs'
 
 export const metadata: Metadata = { title: 'Роли и права' }
@@ -55,12 +55,12 @@ async function Roles() {
           </tr>
         </thead>
         <tbody>
-          {PERMISSIONS.map((p) => (
-            <Tr key={p.label}>
-              <Td className="font-semibold text-ink">{p.label}</Td>
+          {(Object.keys(RIGHTS) as Right[]).map((right) => (
+            <Tr key={right}>
+              <Td className="font-semibold text-ink">{RIGHTS[right].label}</Td>
               {ROLES.map((role) => (
                 <Td key={role} className="text-center">
-                  {p.roles.includes(role) ? (
+                  {grantOf(role, right) === 'all' ? (
                     <>
                       <Check
                         size={17}
@@ -69,7 +69,7 @@ async function Roles() {
                       />
                       <span className="sr-only">Да</span>
                     </>
-                  ) : p.own?.includes(role) ? (
+                  ) : grantOf(role, right) === 'own' ? (
                     <span className="text-[13px] text-ink-soft">Свои</span>
                   ) : (
                     <>

@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { advertisers, contracts, type ContractStatus } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
+import { notYourClient } from '@/lib/data/ownership'
 import { dropFile } from '@/lib/blob'
 import { parseAttachedFile } from '@/lib/files'
 import {
@@ -14,7 +16,6 @@ import {
   text,
   type FormState,
 } from '@/lib/forms'
-import { EDITORS } from '@/lib/roles'
 
 const STATUSES: ContractStatus[] = ['active', 'completed', 'terminated']
 
@@ -71,8 +72,13 @@ const NUMBER_TAKEN = { errors: { number: 'Договор с таким номе�
 function refresh() {
   revalidatePath('/advertisers/contracts')
   revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/plans/[id]', 'page')
+  revalidatePath('/orders/finance')
+  revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/facts')
 }
 
@@ -80,10 +86,17 @@ export async function createContract(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRight('contracts.write')
   const read = readContract(fd)
   if (!read.ok) return { errors: read.errors }
   const { values } = read
+  const foreign = await notYourClient(
+    'contracts.write',
+    'client',
+    values.advertiserId,
+    user,
+  )
+  if (foreign) return { errors: { advertiserId: foreign.error } }
 
   const db = getDb()
   const [advertiser] = await db
@@ -97,9 +110,11 @@ export async function createContract(
 
   try {
     // Юр. лицо — из карточки бренда, в форме договора не спрашиваем.
-    await db
-      .insert(contracts)
-      .values({ ...values, legalName: advertiser.legalName })
+    await writeAs(user, [
+      db
+        .insert(contracts)
+        .values({ ...values, legalName: advertiser.legalName }),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return NUMBER_TAKEN
     throw err
@@ -120,8 +135,10 @@ export async function updateContract(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(EDITORS)
+  const user = await requireRight('contracts.write')
   const id = text(fd, 'id', 36)
+  const foreign = await notYourClient('contracts.write', 'contract', id, user)
+  if (foreign) return foreign
   const read = readContract(fd)
   if (!read.ok) return { errors: read.errors }
   const { advertiserId, ...values } = read.values
@@ -138,7 +155,9 @@ export async function updateContract(
   }
 
   try {
-    await db.update(contracts).set(values).where(eq(contracts.id, id))
+    await writeAs(user, [
+      db.update(contracts).set(values).where(eq(contracts.id, id)),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return NUMBER_TAKEN
     throw err

@@ -1,4 +1,12 @@
 import type { BadgeTone } from '@/components/ui/Badge'
+import { isLead, type Role } from './roles'
+
+/**
+ * Вид клиента: бренд рекламируется, агентство заключает договор и ведёт чужие
+ * бренды. Задаётся при создании и не меняется: к нему привязаны договоры.
+ */
+export const ADVERTISER_KINDS = ['brand', 'agency'] as const
+export type AdvertiserKind = (typeof ADVERTISER_KINDS)[number]
 
 /** Статус бренда: отключённый не бронирует и не входит в кабинет. */
 export const ADVERTISER_STATUSES = ['active', 'paused'] as const
@@ -14,6 +22,19 @@ export const ADVERTISER_STATUS: Record<
 
 export const isAdvertiserStatus = (v: unknown): v is AdvertiserStatus =>
   ADVERTISER_STATUSES.includes(v as AdvertiserStatus)
+
+/** Значение списка «Не назначен»: пустое для списка — «ничего не выбрано». */
+export const NO_MANAGER = 'none'
+
+/** Ответственный за клиента словами — для списка, карточки и поиска. */
+export const managerText = (client: {
+  manager: { name: string; isActive: boolean; role: Role } | null
+}) =>
+  !client.manager
+    ? 'Не назначен'
+    : client.manager.isActive && isLead(client.manager.role)
+      ? client.manager.name
+      : `${client.manager.name} — больше не ведёт клиентов`
 
 /** Цвета бренда: подложка инициалов, пока нет логотипа. */
 export const BRAND_COLORS = [

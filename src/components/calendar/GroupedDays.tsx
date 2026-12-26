@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { isSingleSlot } from '@/lib/formats'
 import { textOn } from '@/lib/palette'
 import { useNow } from '@/lib/useNow'
 import { dayOfWeek, longDay } from '@/lib/week'
@@ -123,17 +124,19 @@ export function GroupedDays({
                           </span>
                         </button>
                         {/* «+» встаёт на место счётчика; без мыши бронь — кнопкой под днём. */}
-                        {canCreate && format.isActive && (
-                          <button
-                            type="button"
-                            onClick={() => onBook(day, format.id)}
-                            title={`Забронировать: ${format.name}`}
-                            aria-label={`Забронировать: ${format.name}, ${longDay(day)}`}
-                            className="absolute inset-y-0 right-0 flex w-6 items-center justify-center bg-surface text-indigo-600 opacity-0 transition-opacity hover:bg-indigo-50 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:hidden focus-ring"
-                          >
-                            <Plus size={14} />
-                          </button>
-                        )}
+                        {canCreate &&
+                          format.isActive &&
+                          isSingleSlot(format) && (
+                            <button
+                              type="button"
+                              onClick={() => onBook(day, format.id)}
+                              title={`Забронировать: ${format.name}`}
+                              aria-label={`Забронировать: ${format.name}, ${longDay(day)}`}
+                              className="absolute inset-y-0 right-0 flex w-6 items-center justify-center bg-surface text-indigo-600 opacity-0 transition-opacity hover:bg-indigo-50 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:hidden focus-ring"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          )}
                       </div>
                       {open && (
                         <div className="space-y-[3px]">

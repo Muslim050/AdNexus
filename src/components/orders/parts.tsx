@@ -1,7 +1,9 @@
-import type { CalendarSlot } from '@/components/calendar/types'
+import { useSessionUser } from '@/components/session/SessionProvider'
+import { isBundled, type CalendarSlot } from '@/components/calendar/types'
 import { BOOKING_STATUS, type BookingStatus } from '@/lib/bookings'
 import { cn } from '@/lib/cn'
 import { formatSum } from '@/lib/forms'
+import { hiddenMoney } from '@/lib/visibility'
 
 export function OrderStatus({ status }: { status: BookingStatus }) {
   return (
@@ -25,6 +27,14 @@ export function PaymentButton({
   onPay: (id: string) => void
   className?: string
 }) {
+  const user = useSessionUser()
+  if (b.moneyHidden) {
+    return (
+      <span className={cn('block text-ink-muted', className)}>
+        {hiddenMoney(user?.role)}
+      </span>
+    )
+  }
   const amount = Number(b.amount)
   const paid = Number(b.paid)
   const pct = amount ? Math.min(100, Math.round((paid / amount) * 100)) : 0
@@ -77,7 +87,9 @@ export function PaymentButton({
       ) : paid ? (
         formatSum(paid)
       ) : (
-        <span className="text-ink-muted">—</span>
+        <span className="text-ink-muted">
+          {isBundled(b) ? 'в составе пакета' : '—'}
+        </span>
       )}
     </button>
   )

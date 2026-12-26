@@ -15,6 +15,8 @@ import type { AdvertiserRow } from '@/lib/data/advertisers'
 import { formatMoment, formatPeriod } from '@/lib/dates'
 import type { AttachedFile } from '@/lib/files'
 import { formatPercent } from '@/lib/forms'
+import { AgencyLinks, type BrandOption } from './AgencyLinks'
+import { Manager } from './parts'
 
 export interface BrandContract {
   id: string
@@ -28,15 +30,19 @@ export interface BrandContract {
   file: AttachedFile | null
 }
 
-/** Карточка бренда: данные, реквизиты, договоры и доступы. */
+/** Карточка бренда или агентства: данные, связи, договоры и доступы. */
 export function AdvertiserDetails({
   advertiser,
   contracts,
+  brands,
+  today,
   onClose,
   onEdit,
 }: {
   advertiser: AdvertiserRow | null
   contracts: BrandContract[]
+  brands: BrandOption[]
+  today: string
   onClose: () => void
   /** Без права правки кнопки нет. */
   onEdit?: (id: string) => void
@@ -65,7 +71,7 @@ export function AdvertiserDetails({
           <p className="mr-auto text-xs text-ink-muted tnum">
             Добавлен: {formatMoment(a.createdAt)}
           </p>
-          {onEdit && (
+          {onEdit && a.own && (
             <Button size="sm" onClick={() => onEdit(a.id)}>
               <Pencil size={15} />
               Изменить
@@ -82,12 +88,21 @@ export function AdvertiserDetails({
           {a.creativeRequired && <Badge tone="warning">Ролик обязателен</Badge>}
         </div>
 
-        <Block title="Рекламодатель">
+        <Block title={a.kind === 'agency' ? 'Агентство' : 'Рекламодатель'}>
           <Item label="Юр. лицо" value={a.legalName || '—'} />
           <Item label="Контакт" value={a.contact || '—'} />
           <Item label="Почта" value={a.email || '—'} />
-          <Item label="Договоров" value={String(list.length)} />
+          <Item label="Договоров" value={String(a.contractsCount)} />
+          <Item label="Ответственный" value={<Manager advertiser={a} />} wide />
         </Block>
+
+        <AgencyLinks
+          key={a.id}
+          client={a}
+          brands={brands}
+          today={today}
+          canEdit={!!onEdit && a.own}
+        />
 
         <Block title="Реквизиты" plain>
           <p className="whitespace-pre-line text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">
@@ -97,7 +112,11 @@ export function AdvertiserDetails({
 
         <Block title="Договоры" plain>
           {list.length === 0 ? (
-            <p className="text-sm text-ink-muted">Договоров пока нет</p>
+            <p className="text-sm text-ink-muted">
+              {a.own
+                ? 'Договоров пока нет'
+                : 'Не ваш клиент: договоры видит его ответственный менеджер'}
+            </p>
           ) : (
             <ul className="divide-y divide-line">
               {list.map((c) => (

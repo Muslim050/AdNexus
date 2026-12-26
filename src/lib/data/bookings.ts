@@ -11,18 +11,30 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { getDb } from '@/db'
 import {
   advertisers,
+  bookingEvents,
   bookingFacts,
-  bookingPayments,
+  bookingMaterials,
   bookings,
   contracts,
+  orderItems,
+  orders,
   placementFormats,
   users,
+  paymentAllocations,
+  payments,
 } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
-import { EDITORS, ROLES, STAFF } from '@/lib/roles'
+import { requireRight } from '@/lib/auth'
+import { advancesOf, partsOf } from './payments'
+import { LEADS, isStaffRole } from '@/lib/roles'
+import { forViewer, visibleEvents } from '@/lib/visibility'
+import { clientManagerId, visibleBookings } from './clientScope'
+
+/** Сторона договора: сам бренд или его агентство. */
+const client = alias(advertisers, 'client')
 
 /** Поля брони для календаря, списка и карточки — один набор везде. */
 export const bookingFields = {
@@ -56,12 +68,28 @@ export const bookingFields = {
     screenshot: bookingFacts.screenshot,
     comment: bookingFacts.comment,
     createdBy: bookingFacts.createdBy,
+    materialApproved: bookingFacts.materialApproved,
   },
+  /** Чей договор — по нему решаем, что показать. В браузер не уходит. */
+  contractClientId: contracts.advertiserId,
+  /** Кто отвечает за этого клиента — туда же. */
+  clientManagerId,
+  /** Чей договор, если он агентства; у своего договора бренда — null. */
+  agencyName: sql<
+    string | null
+  >`case when ${client.kind} = 'agency' then ${client.name} end`,
   contractNumber: contracts.number,
   contractDiscount: contracts.discount,
   contractStart: contracts.startDate,
   contractEnd: contracts.endDate,
   contractFile: contracts.file,
+  /** Заказ и его позиция; у одиночной брони пусто. */
+  orderId: orders.id,
+  orderNumber: orders.number,
+  orderItemId: bookings.orderItemId,
+  orderItemName: orderItems.name,
+  /** Позиция — пакет: скидка договора не действует, доля бывает нулевой. */
+  inPackage: sql<boolean>`${orderItems.packageId} is not null`,
 }
 
 /** Брони с присоединёнными форматом, менеджером, брендом и договором. */
@@ -73,89 +101,138 @@ export function bookingsQuery(where: SQL | undefined) {
     .leftJoin(users, eq(users.id, bookings.managerId))
     .leftJoin(advertisers, eq(advertisers.id, bookings.advertiserId))
     .leftJoin(contracts, eq(contracts.id, bookings.contractId))
+    .leftJoin(client, eq(client.id, contracts.advertiserId))
     .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
+    .leftJoin(orderItems, eq(orderItems.id, bookings.orderItemId))
+    .leftJoin(orders, eq(orders.id, orderItems.orderId))
     .where(where)
 }
 
 type BookingRow = Awaited<ReturnType<typeof bookingsQuery>>[number]
 
-/** История выплат — одним запросом на все брони; оплачено — их сумма. */
-export async function withPayments<T extends BookingRow>(rows: T[]) {
-  const ids = rows.map((r) => r.id)
-  const payments = ids.length
-    ? await getDb()
-        .select({
-          id: bookingPayments.id,
-          bookingId: bookingPayments.bookingId,
-          amount: bookingPayments.amount,
-          paidAt: bookingPayments.paidAt,
-          comment: bookingPayments.comment,
-          createdBy: bookingPayments.createdBy,
-        })
-        .from(bookingPayments)
-        .where(inArray(bookingPayments.bookingId, ids))
-        .orderBy(asc(bookingPayments.paidAt), asc(bookingPayments.seq))
-    : []
+/** Выплаты, версии материала и переносы — по запросу на все брони сразу. */
+async function loadDetails(ids: string[]) {
+  if (!ids.length) return { payments: [], parts: [], materials: [], events: [] }
+  const db = getDb()
+  const [paid, materials, events] = await Promise.all([
+    db
+      .select({
+        id: paymentAllocations.id,
+        paymentId: payments.id,
+        bookingId: paymentAllocations.bookingId,
+        amount: paymentAllocations.amount,
+        total: payments.amount,
+        paidAt: payments.paidAt,
+        comment: payments.comment,
+        createdBy: payments.createdBy,
+      })
+      .from(paymentAllocations)
+      .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+      .where(inArray(paymentAllocations.bookingId, ids))
+      .orderBy(
+        asc(payments.paidAt),
+        asc(payments.seq),
+        asc(paymentAllocations.id),
+      ),
+    db
+      .select()
+      .from(bookingMaterials)
+      .where(inArray(bookingMaterials.bookingId, ids))
+      .orderBy(desc(bookingMaterials.version)),
+    db
+      .select()
+      .from(bookingEvents)
+      .where(inArray(bookingEvents.bookingId, ids))
+      .orderBy(desc(bookingEvents.createdAt)),
+  ])
+  const parts = await partsOf([...new Set(paid.map((p) => p.paymentId))])
+  return { payments: paid, parts, materials, events }
+}
+
+/**
+ * Брони со всем, что показывает карточка: выплаты (оплачено — их сумма),
+ * версии материала и переносы. Причины и поздние брони — внутренняя кухня
+ * площадки: рекламодателю отдаём только сами переносы. Чужое и суммы агентства
+ * скрываем здесь же: другого пути брони в кабинет нет.
+ */
+export async function withDetails<T extends BookingRow>(rows: T[]) {
+  const user = await requireRight('bookings.read')
+  const internal = isStaffRole(user.role)
+  const [{ payments, parts, materials, events }, advances] = await Promise.all([
+    loadDetails(rows.map((r) => r.id)),
+    advancesOf([
+      ...new Set(rows.flatMap((r) => (r.contractId ? [r.contractId] : []))),
+    ]),
+  ])
   return rows.map((r) => {
     const own = payments
       .filter((p) => p.bookingId === r.id)
       .map((p) => ({
         id: p.id,
+        paymentId: p.paymentId,
         amount: p.amount,
+        total: p.total,
+        parts: parts.filter((part) => part.paymentId === p.paymentId),
         paidAt: p.paidAt.toISOString(),
         comment: p.comment,
         createdBy: p.createdBy,
       }))
     const paid = own.reduce((sum, p) => sum + Number(p.amount), 0)
-    return { ...r, payments: own, paid: paid.toFixed(2), masked: false }
+    const row = {
+      ...r,
+      payments: own,
+      paid: paid.toFixed(2),
+      /** Незачтённые деньги договора. */
+      advance: advances.get(r.contractId ?? '') ?? '0',
+      materials: materials
+        .filter((m) => m.bookingId === r.id)
+        .map((m) => ({
+          id: m.id,
+          version: m.version,
+          file: m.file,
+          status: m.status,
+          reviewComment: m.reviewComment,
+          reviewedBy: m.reviewedBy,
+          reviewedAt: m.reviewedAt?.toISOString() ?? null,
+          createdBy: m.createdBy,
+          createdAt: m.createdAt.toISOString(),
+        })),
+      events: visibleEvents(
+        events
+          .filter((e) => e.bookingId === r.id)
+          .map((e) => ({
+            id: e.id,
+            kind: e.kind,
+            fromDate: e.fromDate,
+            fromTime: e.fromTime,
+            toDate: e.toDate,
+            toTime: e.toTime,
+            late: e.late,
+            reason: e.reason,
+            note: e.note,
+            createdBy: e.createdBy,
+            createdAt: e.createdAt.toISOString(),
+          })),
+        internal,
+      ),
+      masked: false,
+      moneyHidden: false,
+    }
+    return forViewer(row, user)
   })
 }
 
 /**
- * Брони за период — для недели или дня календаря. Рекламодатель видит свои
- * брони полностью, а чужие — только как занятый слот формата: без бренда,
- * кампании, менеджера и файлов. Маскируем здесь, на сервере.
+ * Брони за период — для недели или дня календаря. Рекламодателю чужие приходят
+ * только как занятый слот формата: без бренда, кампании, менеджера и файлов.
  */
 export async function bookingsBetween(from: string, to: string) {
-  const user = await requireRole(ROLES)
-  const rows = await withPayments(
+  return withDetails(
     await bookingsQuery(between(bookings.date, from, to)).orderBy(
       asc(bookings.date),
       asc(bookings.time),
       asc(placementFormats.position),
     ),
-  )
-
-  if (user.role !== 'advertiser') return rows
-  return rows.map((r) =>
-    r.advertiserId && r.advertiserId === user.advertiserId
-      ? r
-      : {
-          ...r,
-          masked: true,
-          amount: '0',
-          paid: '0',
-          payments: [],
-          status: 'active' as const,
-          campaignName: '',
-          comment: '',
-          file: null,
-          createdBy: '',
-          managerId: null,
-          managerName: null,
-          advertiserId: null,
-          contractId: null,
-          advertiserName: null,
-          advertiserLogo: null,
-          advertiserColor: null,
-          planImpressions: 0,
-          fact: null,
-          contractNumber: null,
-          contractDiscount: null,
-          contractStart: null,
-          contractEnd: null,
-          contractFile: null,
-        },
   )
 }
 
@@ -163,14 +240,9 @@ export type CalendarBooking = Awaited<
   ReturnType<typeof bookingsBetween>
 >[number]
 
-/** Список справа от календаря: рекламодателю — только его публикации. */
-async function listScope() {
-  const user = await requireRole(ROLES)
-  if (user.role !== 'advertiser') return undefined
-  return user.advertiserId
-    ? eq(bookings.advertiserId, user.advertiserId)
-    : sql`false`
-}
+/** Список справа от календаря: клиенту — только его публикации. */
+const listScope = async () =>
+  visibleBookings(await requireRight('bookings.read'))
 
 /** Публикации с `from` по `to` — день или неделя списка, целиком. */
 export async function listedBookings(from: string, to: string) {
@@ -182,7 +254,7 @@ export async function listedBookings(from: string, to: string) {
     asc(placementFormats.position),
     asc(bookings.id),
   )
-  return { rows: await withPayments(rows), moreBefore: false, moreAfter: false }
+  return { rows: await withDetails(rows), moreBefore: false, moreAfter: false }
 }
 
 const FEED_PAST = 30
@@ -214,7 +286,7 @@ export async function feedBookings(today: string, up: number, down: number) {
       .limit(ahead + 1),
   ])
   return {
-    rows: await withPayments([
+    rows: await withDetails([
       ...before.slice(0, past).reverse(),
       ...after.slice(0, ahead),
     ]),
@@ -225,11 +297,11 @@ export async function feedBookings(today: string, up: number, down: number) {
 
 /** Менеджеры для брони — сотрудники площадки с активной учётной записью. */
 export async function managerOptions() {
-  await requireRole(STAFF)
+  await requireRight('bookings.status')
   // Вести бронь может только тот, кто вправе её менять: не наблюдатель.
   return getDb()
     .select({ id: users.id, name: users.name, role: users.role })
     .from(users)
-    .where(and(eq(users.isActive, true), inArray(users.role, EDITORS)))
+    .where(and(eq(users.isActive, true), inArray(users.role, LEADS)))
     .orderBy(asc(users.name))
 }

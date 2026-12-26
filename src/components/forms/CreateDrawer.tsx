@@ -33,6 +33,8 @@ interface FormDrawerProps {
   submitLabel: string
   /** Окно по центру вместо боковой панели — для коротких форм. */
   dialog?: boolean
+  /** Ширина боковой панели: xl — для форм со списком строк. */
+  panel?: 'md' | 'xl'
   children: (state: FormState) => ReactNode
 }
 
@@ -47,6 +49,7 @@ export function FormDrawer({
   action,
   submitLabel,
   dialog,
+  panel = 'md',
   children,
 }: FormDrawerProps) {
   return (
@@ -56,7 +59,7 @@ export function FormDrawer({
       title={title}
       description={description}
       icon={icon}
-      size={dialog ? 'sm' : 'md'}
+      size={dialog ? 'sm' : panel}
       wide={dialog}
     >
       <DrawerForm
@@ -79,6 +82,7 @@ type CreateDrawerProps = Omit<FormDrawerProps, 'open' | 'onClose' | 'round'> & {
   disabledHint?: string
   size?: ButtonSize
   variant?: ButtonVariant
+  className?: string
 }
 
 /** Кнопка «Создать» и боковая панель с формой. */
@@ -88,6 +92,7 @@ export function CreateDrawer({
   disabledHint,
   size,
   variant,
+  className,
   ...drawer
 }: CreateDrawerProps) {
   const [open, setOpen] = useState(false)
@@ -104,6 +109,7 @@ export function CreateDrawer({
         title={disabled ? disabledHint : undefined}
         size={size}
         variant={variant}
+        className={className}
       >
         <Plus size={size === 'sm' ? 15 : 17} />
         {label}

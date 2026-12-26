@@ -18,12 +18,15 @@ export function ListSearch({
   placeholder,
   found,
   total,
+  searching = false,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
   found: number
   total: number
+  /** Ответ ещё идёт: о том, что нашлось, говорить рано. */
+  searching?: boolean
 }) {
   return (
     <>
@@ -54,9 +57,9 @@ export function ListSearch({
       </div>
       {/* Сколько нашлось — для экранного диктора, без лишнего текста на экране. */}
       <p role="status" className="sr-only">
-        {value ? `Найдено: ${found} из ${total}` : ''}
+        {value && !searching ? `Найдено: ${found} из ${total}` : ''}
       </p>
-      {value && found === 0 && (
+      {value && !searching && found === 0 && (
         <div className="flex flex-col items-center gap-3 border border-line bg-hatch px-6 py-14 text-center">
           <p className="text-sm text-ink-muted">
             По запросу «{value.trim()}» ничего не нашлось.

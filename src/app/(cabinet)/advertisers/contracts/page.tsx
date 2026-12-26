@@ -12,7 +12,7 @@ import { requireSection } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
 import { listContracts } from '@/lib/data/contracts'
 import { ADVERTISER_TABS } from '../tabs'
-import { isEditor } from '@/lib/roles'
+import { can } from '@/lib/roles'
 
 export const metadata: Metadata = { title: 'Договоры' }
 
@@ -21,7 +21,7 @@ export default function Page() {
     <>
       <PageHeader
         title="Рекламодатели и бренды"
-        subtitle="Договоры брендов: номер, срок, сроки оплаты и статус."
+        subtitle="Договоры брендов и агентств: номер, срок, сроки оплаты и статус."
       >
         <Suspense>
           <CreateAction />
@@ -41,13 +41,14 @@ export default function Page() {
 
 async function load() {
   const user = await requireSection('/advertisers')
-  const canCreate = isEditor(user.role)
-  const [rows, advertisers] = await Promise.all([
+  const canCreate = can(user, 'contracts.write')
+  const [rows, all] = await Promise.all([
     listContracts(),
     canCreate ? advertiserOptions() : Promise.resolve([]),
   ])
+  const advertisers = all.filter((a) => a.own)
   const create = canCreate && (
-    // С отключённым брендом новый договор не заводим.
+    // С отключённым клиентом новый договор не заводим.
     <NewContract
       advertisers={advertisers.filter((a) => a.status === 'active')}
     />
@@ -82,8 +83,8 @@ async function Contracts() {
           title="Договоров пока нет"
           description={
             canCreate && advertisers.length === 0
-              ? 'Сначала добавьте рекламодателя на соседней вкладке.'
-              : 'Договор заключается с рекламодателем — из него создаются кампании.'
+              ? 'Сначала нужен свой клиент: добавьте его на соседней вкладке или попросите администратора назначить вас ответственным.'
+              : 'Договор заключается с рекламодателем или агентством — из него создаются кампании.'
           }
           action={create}
         />

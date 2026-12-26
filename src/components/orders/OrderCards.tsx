@@ -60,6 +60,11 @@ export function OrderCards({
                   <span className="block text-sm text-ink-muted [overflow-wrap:anywhere]">
                     {b.campaignName || '—'}
                   </span>
+                  {b.agencyName && (
+                    <span className="block text-xs text-ink-muted [overflow-wrap:anywhere]">
+                      через агентство {b.agencyName}
+                    </span>
+                  )}
                 </span>
               </span>
               <span className="flex items-center gap-2 text-sm text-ink-soft">

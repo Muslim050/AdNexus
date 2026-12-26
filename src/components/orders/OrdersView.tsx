@@ -28,12 +28,16 @@ import { Input } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { SelectField } from '@/components/ui/SelectField'
 import { cn } from '@/lib/cn'
+import { isSingleSlot } from '@/lib/formats'
 import { formatSum } from '@/lib/forms'
-import { isEditor, type Role } from '@/lib/roles'
+import type { OrderCatalog } from '@/lib/orders'
+import { can, isBooker, type Role } from '@/lib/roles'
+import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
 import type { OrdersFilter } from '@/lib/data/orders'
 import { Kpi } from './Kpi'
+import { NewOrder } from './NewOrder'
 import { OrderCards } from './OrderCards'
 import { OrdersTable } from './OrdersTable'
 import { Pager } from './Pager'
@@ -92,6 +96,8 @@ interface Props {
   managers: ManagerChoice[]
   advertisers: AdvertiserChoice[]
   contracts: ContractChoice[]
+  /** Прайс для нового заказа; null — заказы оформлять нельзя. */
+  catalog: OrderCatalog | null
   role: Role
   currentUserId: string
 }
@@ -114,6 +120,7 @@ export function OrdersView({
   managers,
   advertisers,
   contracts,
+  catalog,
   role,
   currentUserId,
 }: Props) {
@@ -141,7 +148,8 @@ export function OrdersView({
   })
   const skipSearch = useRef(false)
 
-  const canBook = role === 'advertiser' || isEditor(role)
+  const user = useSessionUser()
+  const canBook = !!user && isBooker(user)
   const formRole = role === 'advertiser' ? 'advertiser' : 'staff'
   const opened = rows.find((r) => r.id === openId) ?? null
   const paying = rows.find((r) => r.id === payingId) ?? null
@@ -212,25 +220,37 @@ export function OrdersView({
         onPick={pickPeriod}
         action={
           canBook && (
-            <Button
-              onClick={() =>
-                setCreate((c) => ({
-                  open: true,
-                  round: c.round + 1,
-                  ...nextHalfHour(),
-                }))
-              }
-              disabled={
-                !formats.some((f) => f.isActive) || contracts.length === 0
-              }
-              title={
-                contracts.length === 0 ? 'Для брони нужен договор' : undefined
-              }
-              className="h-[42px]"
-            >
-              <Plus size={17} />
-              {role === 'advertiser' ? 'Новая заявка' : 'Новая бронь'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {catalog && (
+                <NewOrder
+                  catalog={catalog}
+                  managers={managers}
+                  advertisers={advertisers}
+                  contracts={contracts}
+                  currentUserId={currentUserId}
+                />
+              )}
+              <Button
+                onClick={() =>
+                  setCreate((c) => ({
+                    open: true,
+                    round: c.round + 1,
+                    ...nextHalfHour(),
+                  }))
+                }
+                disabled={
+                  !formats.some((f) => f.isActive && isSingleSlot(f)) ||
+                  contracts.length === 0
+                }
+                title={
+                  contracts.length === 0 ? 'Для брони нужен договор' : undefined
+                }
+                className="h-[42px]"
+              >
+                <Plus size={17} />
+                {role === 'advertiser' ? 'Новая заявка' : 'Новая бронь'}
+              </Button>
+            </div>
           )
         }
       />
@@ -258,7 +278,7 @@ export function OrdersView({
                 : `Оплачено за ${MONTHS_FOR[monthIdx]}`
           }
           value={formatSum(stats.paid)}
-          note={`из ${formatSum(stats.total)} по сумме броней`}
+          note={`из ${formatSum(stats.total)} по сумме броней${role === 'manager' ? ' ваших клиентов' : ''}`}
         />
         <Kpi
           icon={Hourglass}
@@ -270,7 +290,11 @@ export function OrdersView({
                 : `Остаток за ${MONTHS_FOR[monthIdx]}`
           }
           value={formatSum(stats.remaining)}
-          note="осталось получить от рекламодателей"
+          note={
+            role === 'manager'
+              ? 'осталось получить от ваших клиентов'
+              : 'осталось получить от рекламодателей'
+          }
           alert={stats.remaining > 0}
         />
       </div>
@@ -475,7 +499,12 @@ export function OrdersView({
             : undefined
         }
       >
-        {paying && <PaymentsBlock slot={paying} canEdit={isEditor(role)} />}
+        {paying && !paying.moneyHidden && (
+          <PaymentsBlock
+            slot={paying}
+            canEdit={can({ role }, 'payments.write')}
+          />
+        )}
       </Modal>
     </div>
   )

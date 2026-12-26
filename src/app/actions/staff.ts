@@ -4,10 +4,11 @@ import { revalidatePath } from 'next/cache'
 import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { users } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { requireRight } from '@/lib/auth'
+import { writeAs } from '@/lib/data/audit'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { hashPassword } from '@/lib/password'
-import { OWNERS, ROLE_INFO, STAFF, isStaffRole } from '@/lib/roles'
+import { ROLE_INFO, STAFF, isStaffRole } from '@/lib/roles'
 import { LOGIN_TAKEN, readUser } from '@/lib/userForm'
 
 /** Новый сотрудник. Роль — только из сотрудников, рекламодателя так не завести. */
@@ -15,7 +16,7 @@ export async function createStaff(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  await requireRole(OWNERS)
+  const me = await requireRight('staff.write')
   const role = text(fd, 'role', 20)
   const read = readUser(fd, true)
   const errors = {
@@ -25,9 +26,11 @@ export async function createStaff(
   if (!read.ok || !isStaffRole(role)) return { errors }
 
   try {
-    await getDb()
-      .insert(users)
-      .values({ ...read.values, role, ...hashPassword(read.password) })
+    await writeAs(me, [
+      getDb()
+        .insert(users)
+        .values({ ...read.values, role, ...hashPassword(read.password) }),
+    ])
   } catch (err) {
     if (isUniqueViolation(err)) return LOGIN_TAKEN
     throw err
@@ -48,7 +51,7 @@ export async function updateStaff(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  const me = await requireRole(OWNERS)
+  const me = await requireRight('staff.write')
   const id = text(fd, 'id', 36)
   const self = id === me.id
   if (self) {
@@ -64,15 +67,17 @@ export async function updateStaff(
   if (!read.ok || !isStaffRole(role)) return { errors }
 
   try {
-    const updated = await getDb()
-      .update(users)
-      .set({
-        ...read.values,
-        role,
-        ...(read.password ? hashPassword(read.password) : {}),
-      })
-      .where(and(eq(users.id, id), inArray(users.role, STAFF)))
-      .returning({ id: users.id })
+    const [updated] = await writeAs(me, [
+      getDb()
+        .update(users)
+        .set({
+          ...read.values,
+          role,
+          ...(read.password ? hashPassword(read.password) : {}),
+        })
+        .where(and(eq(users.id, id), inArray(users.role, STAFF)))
+        .returning({ id: users.id }),
+    ])
     if (!updated.length) return { error: 'Сотрудник не найден' }
   } catch (err) {
     if (isUniqueViolation(err)) return LOGIN_TAKEN
@@ -80,5 +85,8 @@ export async function updateStaff(
   }
 
   revalidatePath('/staff')
+  // Там он — ответственный за клиентов.
+  revalidatePath('/advertisers')
+  revalidatePath('/advertisers/agencies')
   return { ok: true, message: `Сотрудник ${read.values.login} сохранён` }
 }

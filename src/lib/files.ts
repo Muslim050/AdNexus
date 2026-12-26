@@ -15,15 +15,49 @@ export interface AttachedFile {
 
 /** Папки хранилища — по сущностям. Загрузка в другие запрещена. */
 // formats — превью форматов, logos — логотипы брендов: их видит любой вошедший.
-// facts — скриншоты публикаций для стыковки.
+// facts — скриншоты публикаций для стыковки. costs — документы затрат: только
+// тем, кто видит затраты. documents — подписанные сканы счетов, актов и
+// спецификаций.
 export const FILE_FOLDERS = [
   'contracts',
   'bookings',
   'formats',
   'logos',
   'facts',
+  'costs',
+  'documents',
 ] as const
 export type FileFolder = (typeof FILE_FOLDERS)[number]
+
+/**
+ * Путь, который хранилище прочитает буквально: папка и имя из букв, цифр,
+ * «.», «_», «-» — такие имена даёт загрузка. «%2e%2e» или «?» SDK поймёт
+ * по-своему, и проверка папки и владельца пройдёт мимо.
+ */
+export const isStoredPath = (
+  pathname: string,
+  folders: readonly string[] = FILE_FOLDERS,
+) => {
+  const [folder, name, ...rest] = pathname.split('/')
+  return (
+    pathname.length <= 500 &&
+    rest.length === 0 &&
+    folders.includes(folder) &&
+    /^[\p{L}\p{N}._-]+$/u.test(name ?? '') &&
+    !/^\.+$/.test(name) &&
+    !pathname.includes('..')
+  )
+}
+
+/**
+ * Безопасное имя для пути: буквы, цифры, точка, дефис. Кириллица остаётся,
+ * точки подряд («И.И..pdf») схлопываем — «..» в пути запрещены.
+ */
+export const safeName = (name: string) =>
+  name
+    .replace(/[^\p{L}\p{N}._-]+/gu, '_')
+    .replace(/\.{2,}/g, '.')
+    .slice(-120) || 'file'
 
 /** До 200 МБ: сканы и ролики. */
 export const MAX_FILE_BYTES = 200 * 1024 * 1024
@@ -73,15 +107,14 @@ export function parseAttachedFile(
     if (
       typeof f.name !== 'string' ||
       typeof f.pathname !== 'string' ||
-      !f.pathname.startsWith(`${folder}/`) ||
-      f.pathname.includes('..') ||
+      !isStoredPath(f.pathname, [folder]) ||
       typeof f.size !== 'number'
     ) {
       return null
     }
     return {
       name: f.name.slice(0, 255),
-      pathname: f.pathname.slice(0, 500),
+      pathname: f.pathname,
       size: f.size,
       contentType: typeof f.contentType === 'string' ? f.contentType : '',
       addedAt:

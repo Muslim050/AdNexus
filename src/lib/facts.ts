@@ -19,6 +19,8 @@ export interface BookingFact {
   screenshot: AttachedFile | null
   comment: string
   createdBy: string
+  /** Был ли материал согласован к выходу; null — факт внесён до этого правила. */
+  materialApproved: boolean | null
 }
 
 /** Итог стыковки плана и факта. */
@@ -75,6 +77,7 @@ export function shiftMinutes(
 /**
  * Сверка плана с фактом: итог и причины словами. Время — с допуском
  * LATE_MINUTES, показы — не меньше плана; без плановых показов не сверяем.
+ * Выход без согласованного материала — тоже расхождение.
  */
 export function checkFact(
   plan: { date: string; time: string },
@@ -96,6 +99,9 @@ export function checkFact(
     notes.push(
       `Не хватает ${num(fact.planImpressions - fact.impressions)} показов`,
     )
+  }
+  if (fact.materialApproved === false) {
+    notes.push('Вышло без согласованного материала')
   }
   if (notes.length) return { verdict: 'mismatch', notes }
   // Вышло вовремя, но показы ещё не посчитаны.

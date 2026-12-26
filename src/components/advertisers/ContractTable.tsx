@@ -20,7 +20,7 @@ export function ContractTable({
         <tr>
           <Th className="w-px">№</Th>
           <Th>Договор</Th>
-          <Th>Рекламодатель</Th>
+          <Th>Клиент</Th>
           <Th>Рекламная кампания</Th>
           <Th>Срок</Th>
           <Th>Оплата до</Th>
@@ -30,7 +30,7 @@ export function ContractTable({
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ contract: c, advertiserName }, i) => (
+        {rows.map(({ contract: c, advertiserKind, advertiserName }, i) => (
           <Tr
             key={c.id}
             onClick={(e) => opensCard(e) && onOpen(c.id)}
@@ -42,7 +42,12 @@ export function ContractTable({
                 {c.number}
               </ContractNumber>
             </Td>
-            <Td className="text-ink">{advertiserName}</Td>
+            <Td className="text-ink">
+              {advertiserName}
+              {advertiserKind === 'agency' && (
+                <span className="block text-xs text-ink-muted">Агентство</span>
+              )}
+            </Td>
             <Td>{c.campaignName || '—'}</Td>
             <Td className="tnum">{formatPeriod(c.startDate, c.endDate)}</Td>
             <Td className="tnum">{formatDay(c.paymentDate)}</Td>

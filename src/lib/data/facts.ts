@@ -1,15 +1,17 @@
 import 'server-only'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
-import { bookings } from '@/db/schema'
-import { requireRole } from '@/lib/auth'
+import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { bookings, contracts } from '@/db/schema'
+import { requireRight } from '@/lib/auth'
 import { VERDICTS, checkFact, type Verdict } from '@/lib/facts'
-import { STAFF } from '@/lib/roles'
-import { bookingsQuery, withPayments } from './bookings'
+import { forViewer } from '@/lib/visibility'
+import { bookingsQuery, withDetails } from './bookings'
+import { pricedBookings } from './clientScope'
 
 export interface FactsQuery {
   /** 'YYYY-MM' или undefined — за всё время. */
   month?: string
   verdict?: Verdict
+  /** Бренд или агентство: у агентства — всё, что идёт по его договорам. */
   advertiserId?: string
   contractId?: string
   page: number
@@ -32,10 +34,21 @@ async function loadFacts({
   advertiserId,
   contractId,
 }: Omit<FactsQuery, 'page'>) {
-  await requireRole(STAFF)
+  const user = await requireRight('facts.read')
+  // Чужой договор не виден — и фильтром его не подобрать.
+  const priced = pricedBookings(user)
   const scope: SQL[] = [sql`${planned} <= now()`]
-  if (advertiserId) scope.push(eq(bookings.advertiserId, advertiserId))
-  if (contractId) scope.push(eq(bookings.contractId, contractId))
+  if (advertiserId) {
+    scope.push(
+      or(
+        eq(bookings.advertiserId, advertiserId),
+        and(eq(contracts.advertiserId, advertiserId), priced),
+      )!,
+    )
+  }
+  if (contractId) {
+    scope.push(and(eq(bookings.contractId, contractId), priced)!)
+  }
 
   const all = await bookingsQuery(and(...scope))
     .orderBy(desc(bookings.date), desc(bookings.time), desc(bookings.id))
@@ -83,7 +96,7 @@ export async function listFacts({ page, ...query }: FactsQuery) {
   const { inPeriod, found, olderWaiting } = await loadFacts(query)
   const start = (page - 1) * FACTS_PAGE_SIZE
   return {
-    rows: await withPayments(found.slice(start, start + FACTS_PAGE_SIZE)),
+    rows: await withDetails(found.slice(start, start + FACTS_PAGE_SIZE)),
     total: found.length,
     all: inPeriod.length,
     ...totalsOf(inPeriod),
@@ -93,8 +106,12 @@ export async function listFacts({ page, ...query }: FactsQuery) {
 
 /** Всё под фильтры и итоги по ним — для отчёта; по порядку выхода. */
 export async function factsForReport(query: Omit<FactsQuery, 'page'>) {
+  const user = await requireRight('facts.read')
   const { found } = await loadFacts(query)
-  return { rows: found.toReversed(), totals: totalsOf(found) }
+  return {
+    rows: found.toReversed().map((row) => forViewer(row, user)),
+    totals: totalsOf(found),
+  }
 }
 
 export type FactRow = Awaited<ReturnType<typeof listFacts>>['rows'][number]

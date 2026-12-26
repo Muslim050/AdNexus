@@ -8,12 +8,14 @@ import { FileDrop } from '@/components/ui/FileDrop'
 import { SelectField } from '@/components/ui/SelectField'
 import type { ContractStatus } from '@/db/schema'
 import { CONTRACT_STATUS } from '@/lib/contracts'
+import type { AdvertiserKind } from '@/lib/advertisers'
 import type { AttachedFile } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
 import { CreateDrawer, FormDrawer } from './CreateDrawer'
 
 interface AdvertiserOption {
   id: string
+  kind: AdvertiserKind
   name: string
   legalName: string
 }
@@ -21,6 +23,7 @@ interface AdvertiserOption {
 export interface ContractInitial {
   id: string
   advertiserId: string
+  advertiserKind: AdvertiserKind
   advertiserName: string
   number: string
   campaignName: string
@@ -100,8 +103,10 @@ function ContractFields({
       {initial ? (
         // К договору привязаны брони — бренд у него не меняется.
         <Field
-          label="Рекламодатель"
-          hint="Бренд договора не меняется: к нему привязаны брони."
+          label={
+            initial.advertiserKind === 'agency' ? 'Агентство' : 'Рекламодатель'
+          }
+          hint="Сторона договора не меняется: к нему привязаны брони."
           error={errors?.advertiserId}
         >
           <input
@@ -115,14 +120,21 @@ function ContractFields({
           </p>
         </Field>
       ) : (
-        <Field label="Рекламодатель" required error={errors?.advertiserId}>
+        <Field
+          label="Рекламодатель или агентство"
+          required
+          error={errors?.advertiserId}
+        >
           <SelectField
             name="advertiserId"
-            placeholder="Выберите бренд"
+            placeholder="Выберите клиента"
             options={advertisers.map((a) => ({
               value: a.id,
               label: a.name,
-              hint: a.legalName || undefined,
+              hint:
+                [a.kind === 'agency' && 'Агентство', a.legalName]
+                  .filter(Boolean)
+                  .join(' · ') || undefined,
             }))}
           />
         </Field>
