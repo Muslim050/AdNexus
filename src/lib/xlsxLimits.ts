@@ -16,6 +16,9 @@ const END = 0x06054b50
 const ENTRY = 0x02014b50
 const LOCAL = 0x04034b50
 const ZIP64 = 0x07064b50
+const ZIP64_END = 0x06064b50
+/** «Настоящее число — в дополнении ZIP64». */
+const ELSEWHERE = 0xffffffff
 
 /** Оглавление ищем там же и так же, как распаковщик: с конца файла. */
 function endOfZip(data: Buffer) {
@@ -24,6 +27,44 @@ function endOfZip(data: Buffer) {
     if (data.readUInt32LE(at) === END) return at
   }
   return -1
+}
+
+/**
+ * Где оглавление и сколько в нём файлов. ZIP64 пишут и в маленьких архивах —
+ * читаем его так же, как распаковщик.
+ */
+function contents(data: Buffer, end: number) {
+  if (end >= 20 && data.readUInt32LE(end - 20) === ZIP64) {
+    const at = big(data, end - 12)
+    if (data.readUInt32LE(at) === ZIP64_END) {
+      return { count: data.readUInt32LE(at + 32), at: big(data, at + 48) }
+    }
+  }
+  return { count: data.readUInt16LE(end + 8), at: data.readUInt32LE(end + 16) }
+}
+
+const big = (data: Buffer, at: number) => Number(data.readBigUInt64LE(at))
+
+/** Размеры и место файла из записи оглавления. */
+function sizes(data: Buffer, entry: number) {
+  const own = [24, 20, 42].map((shift) => data.readUInt32LE(entry + shift))
+  let at = entry + 46 + data.readUInt16LE(entry + 28)
+  const end = at + data.readUInt16LE(entry + 30)
+  while (own.includes(ELSEWHERE) && at + 4 < end) {
+    if (data.readUInt16LE(at) === 1) {
+      // В дополнении — только те числа, которым не хватило места, по порядку.
+      let next = at + 4
+      for (const [i, value] of own.entries()) {
+        if (value !== ELSEWHERE) continue
+        own[i] = big(data, next)
+        next += 8
+      }
+      break
+    }
+    at += 4 + data.readUInt16LE(at + 2)
+  }
+  const [promised, packed, local] = own
+  return { promised, packed, local }
 }
 
 const column = (letters: string) =>
@@ -54,12 +95,10 @@ const plainName = (name: string) => name.slice(name.indexOf(':') + 1)
 
 /** «B12», «12» или «B» в разумных пределах; «1e9» и «&#49;» — нет. */
 function nearAddress(value: string) {
-  return value.split(':').every((cell) => {
-    const found = /^([A-Z]{0,3})(\d{0,7})$/.exec(cell)
-    return (
-      !!found && Number(found[2]) <= MAX_ROW && column(found[1]) <= MAX_COLUMN
-    )
-  })
+  const found = /^([A-Z]{0,3})(\d{0,7})$/.exec(value)
+  return (
+    !!found && Number(found[2]) <= MAX_ROW && column(found[1]) <= MAX_COLUMN
+  )
 }
 
 /** Лист, который займёт больше разумного или записан непонятно. */
@@ -85,10 +124,10 @@ function hugeSheet(xml: string) {
     // Счёт столбцов она начинает заново, только когда строка закрыта.
     if (tag === 'row' && (closing || empty)) cells = 0
     if (tables > 1 || rows > MAX_ROW || cells > MAX_COLUMN) return true
+    // Место в таблице задаёт только «r» у строк и ячеек.
+    if (tag !== 'row' && tag !== 'c') continue
     for (const [, key, quoted] of attributes.matchAll(ATTRIBUTES)) {
-      // «xmlns:r» — объявление, оно есть в каждом файле.
-      if (key.startsWith('xmlns:')) continue
-      if (!['r', 'ref'].includes(plainName(key))) continue
+      if (key.startsWith('xmlns:') || plainName(key) !== 'r') continue
       if (!nearAddress(quoted.slice(1, -1))) return true
     }
   }
@@ -100,16 +139,12 @@ export function checkXlsx(data: Buffer): 'ok' | 'huge' | 'broken' {
   try {
     const end = endOfZip(data)
     if (end < 0) return 'broken'
-    // Архив больше 4 ГБ в сотнях килобайт не бывает.
-    if (end >= 20 && data.readUInt32LE(end - 20) === ZIP64) return 'huge'
-    let at = data.readUInt32LE(end + 16)
+    let { count, at } = contents(data, end)
     let left = MAX_UNPACKED
-    for (let i = data.readUInt16LE(end + 8); i > 0; i--) {
+    for (; count > 0; count--) {
       if (data.readUInt32LE(at) !== ENTRY) return 'broken'
       const method = data.readUInt16LE(at + 10)
-      const packed = data.readUInt32LE(at + 20)
-      const promised = data.readUInt32LE(at + 24)
-      const local = data.readUInt32LE(at + 42)
+      const { promised, packed, local } = sizes(data, at)
       if (data.readUInt32LE(local) !== LOCAL) return 'broken'
       const start =
         local +

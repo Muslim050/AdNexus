@@ -125,7 +125,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
       result.preview.checksum === preview.checksum
     setChoices(
       same
-        ? keepChoices(result.preview.rows, choices)
+        ? keepChoices(result.preview.rows, choices, preview.rows)
         : firstChoices(result.preview.rows),
     )
     if (result.ok && focus) setFocusOn('rows')
@@ -181,6 +181,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
     if (value) map[key] = Number(value)
     else delete map[key]
     setPreview({ ...preview, map, rows: [] })
+    setChoices(new Map())
     void look(map)
   }
 

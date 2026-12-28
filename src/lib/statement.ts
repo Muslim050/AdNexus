@@ -95,8 +95,11 @@ export function headerIndex(sheet: Cell[][]): number {
   let data = false
   sheet.slice(0, HEADER_WITHIN).forEach((row, i) => {
     // Заголовок — одни слова: в строке данных стоят даты и числа.
-    if (row.some((c) => typeof c === 'number' || readMoment(c))) {
-      data = true
+    const dated = row.some((c) => readMoment(c))
+    const counted = row.some((c) => typeof c === 'number')
+    if (dated || counted) {
+      // Остаток над таблицей — ещё не операция: у неё есть и дата, и сумма.
+      data ||= dated && row.some((c) => !!readAmount(c))
       return
     }
     const words = row.filter((c) => typeof c === 'string' && c.trim()).length
@@ -552,17 +555,32 @@ export const firstChoices = (rows: StatementRow[]) =>
 
 /**
  * Тот же файл прочитали заново: выбранное остаётся у строк, которые ещё можно
- * внести. Стала похожей на дубль — отметку человек поставит сам.
+ * внести. Предупреждение о дубле человек уже видел и отметил — отметка тоже;
+ * стало новым — поставит сам.
  */
-export function keepChoices(rows: StatementRow[], old: Map<number, Choice>) {
+export function keepChoices(
+  rows: StatementRow[],
+  old: Map<number, Choice>,
+  oldRows: StatementRow[],
+) {
   const choices = firstChoices(rows)
+  const before = new Map(oldRows.map((r) => [r.line, r]))
   for (const row of rows) {
     const was = old.get(row.line)
     if (!was || !choices.has(row.line)) continue
     const contractId = was.contractId || (row.contractId ?? '')
+    const seen = before.get(row.line)
+    // Прибавилось такое же поступление — это уже другое предупреждение.
+    const sameWarning =
+      seen?.repeated === row.repeated &&
+      seen.note === row.note &&
+      seen.sameIn.length === row.sameIn.length
     choices.set(row.line, {
       contractId,
-      checked: was.checked && !!contractId && !looksRepeated(row, contractId),
+      checked:
+        was.checked &&
+        !!contractId &&
+        (sameWarning || !looksRepeated(row, contractId)),
     })
   }
   return choices

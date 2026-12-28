@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
+import { readSheet } from 'read-excel-file/universal-single-thread'
 import writeExcelFile from 'write-excel-file/node'
 import { checkXlsx } from './xlsxLimits'
 
@@ -50,7 +51,6 @@ it('ячейка на краю листа — нет, как бы её ни за
     '<c r="A1048576"/>',
     "<c s='1' r = 'XFD1'/>",
     '<c x=">" r="GS1"/>',
-    '<dimension ref="A1:C1048576"/>',
     '<x:c r="A&#49;048576"/>',
     '<row r="1e9"/>',
     '<row r="0xFFFFF"/>',
@@ -103,6 +103,57 @@ it('текст, похожий на адрес, в общих строках н�
     checkXlsx(zip('<sst><si><t>договор r="1e9"</t></si></sst>')),
     'ok',
   )
+})
+
+it('фильтр и размер листа до последней строки не мешают', () => {
+  const far =
+    '<dimension ref="A1:XFD1048576"/><sheetData/><autoFilter ref="A1:F1048576"/>'
+  assert.equal(checkXlsx(zip(far)), 'ok')
+})
+
+/** Тот же архив, как его пишут с ZIP64: числа — в дополнении и своём конце. */
+function zip64(file: Buffer, promised?: number) {
+  const end = file.length - 22
+  const start = file.readUInt32LE(end + 16)
+  const count = file.readUInt16LE(end + 8)
+  const parts = [file.subarray(0, start)]
+  for (let at = start, i = 0; i < count; i++) {
+    const length = 46 + file.readUInt16LE(at + 28)
+    assert.equal(file.readUInt32LE(at + 30), 0)
+    const entry = Buffer.from(file.subarray(at, at + length))
+    const extra = Buffer.alloc(28)
+    extra.writeUInt16LE(1, 0)
+    extra.writeUInt16LE(24, 2)
+    extra.writeBigUInt64LE(BigInt(promised ?? entry.readUInt32LE(24)), 4)
+    extra.writeBigUInt64LE(BigInt(entry.readUInt32LE(20)), 12)
+    extra.writeBigUInt64LE(BigInt(entry.readUInt32LE(42)), 20)
+    for (const shift of [20, 24, 42]) entry.writeUInt32LE(0xffffffff, shift)
+    entry.writeUInt16LE(28, 30)
+    parts.push(entry, extra)
+    at += length
+  }
+  const big = Buffer.alloc(56)
+  big.writeUInt32LE(0x06064b50, 0)
+  big.writeUInt32LE(count, 32)
+  big.writeBigUInt64LE(BigInt(start), 48)
+  const pointer = Buffer.alloc(20)
+  pointer.writeUInt32LE(0x07064b50, 0)
+  pointer.writeBigUInt64LE(BigInt(Buffer.concat(parts).length), 8)
+  const last = Buffer.from(file.subarray(end))
+  last.writeUInt16LE(0xffff, 8)
+  last.writeUInt32LE(0xffffffff, 16)
+  return Buffer.concat([...parts, big, pointer, last])
+}
+
+it('ZIP64 читает так же, как библиотека', async () => {
+  const plain = await writeExcelFile([[{ value: 'приход' }]]).toBuffer()
+  const file = zip64(Buffer.from(plain))
+  assert.deepEqual(await readSheet(file), [['приход']])
+  assert.equal(checkXlsx(file), 'ok')
+  assert.equal(checkXlsx(zip64(zip('мало'), 2 ** 40)), 'huge')
+  assert.equal(checkXlsx(zip64(sheet('<row r="5001"/>'))), 'huge')
+  const bomb = Buffer.alloc(21 * 1024 * 1024, 'a')
+  assert.equal(checkXlsx(zip64(zip(bomb), 10)), 'huge')
 })
 
 it('числа в теме оформления — не адреса', () => {

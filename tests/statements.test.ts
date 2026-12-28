@@ -307,6 +307,11 @@ describe('внесение выписки', () => {
     await refuse(sending(file, newAccount(), one, key))
     await refuse(sending(file, account, [...one, [3, a.contract.id]], key))
     await refuse(sending(file, account, [[3, a.contract.id]], key))
+    const b = await brand()
+    await refuse(sending(file, account, [[2, b.contract.id]], key))
+    const columns = sending(file, account, one, key)
+    columns.set('columns', JSON.stringify({ date: 0, credit: 4, purpose: 5 }))
+    await refuse(columns)
   })
 
   it('вносит только тот файл, который показали', async () => {

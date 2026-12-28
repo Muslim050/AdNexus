@@ -110,6 +110,17 @@ describe('заголовки', () => {
     )
   })
 
+  it('незнакомый заголовок узнаёт и под остатком на начало', () => {
+    const head = ['Проводка', 'Оборот Дт', 'Оборот Кт', 'Текст']
+    for (const above of [
+      ['Остаток на начало', 1500000],
+      ['Период', '01.12.2026', '27.12.2026'],
+    ]) {
+      const sheet = [['АКБ Банк', 'Выписка по счёту'], above, head]
+      assert.equal(headerIndex(sheet), 2)
+    }
+  })
+
   it('прошлый выбор годится, только пока столбцы на месте', () => {
     const header = ['Дата', 'Сумма', 'Текст']
     const map = { date: 0, credit: 1, purpose: 2 }
@@ -365,14 +376,16 @@ describe('строки выписки', () => {
       { ref: '3', purpose: 'Аванс', credit: 7 },
       { ref: '4' },
     ]
-    const old = firstChoices(read(lines))
+    const shown = read(lines)
+    const old = firstChoices(shown)
     old.set(2, { checked: false, contractId: 'a' })
     old.set(3, { checked: true, contractId: 'b' })
     old.set(4, { checked: true, contractId: 'b' })
     const payments = [{ contractId: 'b', key: sumKey('2026-12-05', '7.00') }]
     const key = operationKey('4', '2026-12-05', '1000.00')
     const operations = [{ key, payer: 'ООО Альфа' }]
-    const kept = keepChoices(read(lines, { payments, operations }), old)
+    const now = read(lines, { payments, operations })
+    const kept = keepChoices(now, old, shown)
     assert.deepEqual(
       [...kept],
       [
@@ -382,6 +395,15 @@ describe('строки выписки', () => {
         [4, { checked: false, contractId: 'b' }],
       ],
     )
+    // Предупреждение уже видели и отметили — отметка остаётся, пока такое же
+    // поступление не прибавилось.
+    old.set(4, { checked: true, contractId: 'b' })
+    assert.equal(keepChoices(now, old, now).get(4)?.checked, true)
+    const more = read(lines, {
+      operations,
+      payments: [...payments, ...payments],
+    })
+    assert.equal(keepChoices(more, old, now).get(4)?.checked, false)
   })
 
   it('одинаковые платежи с разными номерами законны, без номеров — вопрос', () => {
