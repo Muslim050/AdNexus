@@ -26,6 +26,7 @@ import { formatSum, isUniqueViolation, text, type FormState } from '@/lib/forms'
 import { sumMoney } from '@/lib/orderPlan'
 import { isUuid } from '@/lib/packages'
 import {
+  COLUMN_KEYS,
   applySaved,
   canImport,
   columnErrors,
@@ -48,7 +49,9 @@ export interface StatementPreview {
   map: ColumnMap
   rows: StatementRow[]
   contracts: StatementContract[]
-  /** Этот же файл уже загружали: когда и кто. */
+  /** Что именно показали: вносим только этот файл. */
+  checksum: string
+  /** Этот же файл уже загружали: когда, кто и под каким счётом. */
   before: string
 }
 
@@ -62,6 +65,12 @@ const STALE: StatementState = {
   stale: true,
   error:
     'Пока вы смотрели выписку, часть этих платежей уже внесли. Ничего не записано: проверьте строки ещё раз',
+}
+
+const CHANGED: StatementState = {
+  stale: true,
+  error:
+    'Файл изменился, пока вы смотрели строки. Ничего не записано: проверьте их ещё раз',
 }
 
 const json = (fd: FormData, key: string): unknown => {
@@ -114,22 +123,22 @@ export async function previewStatement(fd: FormData): Promise<StatementState> {
   // Столбцов в форме ещё нет — берём прошлый выбор или догадку.
   const map = fd.has('columns')
     ? readColumns(json(fd, 'columns'), columns.length)
-    : applySaved(file.sheet[file.header], await lastColumns(account))
+    : applySaved(file.sheet[file.header] ?? [], await lastColumns(account))
   if (!map) return { error: 'Столбцы не читаются — выберите файл заново' }
 
   const [same] = await getDb()
     .select({
       createdAt: statementImports.createdAt,
       createdBy: statementImports.createdBy,
+      account: statementImports.account,
     })
     .from(statementImports)
-    .where(
-      and(
-        eq(statementImports.checksum, file.checksum),
-        eq(statementImports.account, account),
-      ),
+    .where(eq(statementImports.checksum, file.checksum))
+    // Под этим счётом — важнее, чем последняя.
+    .orderBy(
+      desc(eq(statementImports.account, account)),
+      desc(statementImports.createdAt),
     )
-    .orderBy(desc(statementImports.createdAt))
     .limit(1)
   const errors = columnErrors(map)
   const ready = !Object.keys(errors).length
@@ -138,7 +147,14 @@ export async function previewStatement(fd: FormData): Promise<StatementState> {
     preview: {
       columns,
       map,
-      before: same ? `${formatMoment(same.createdAt)}, ${same.createdBy}` : '',
+      checksum: file.checksum,
+      before: !same
+        ? ''
+        : `Этот файл уже загружали: ${formatMoment(same.createdAt)}, ${same.createdBy}. ${
+            same.account === account
+              ? 'Внесённые строки второй раз не добавятся.'
+              : `Тогда указали другой счёт — ${same.account}. Проверьте номер: по нему отличаем внесённое.`
+          }`,
       ...(ready
         ? await rowsOf(file, account, map)
         : { rows: [], contracts: [] }),
@@ -146,10 +162,24 @@ export async function previewStatement(fd: FormData): Promise<StatementState> {
   }
 }
 
-/** Загрузка, которую уже записала эта форма: двойной клик, потерянный ответ. */
-async function repeated(requestKey: string): Promise<StatementState | null> {
+/**
+ * Загрузка, которую уже записала эта форма: двойной клик, потерянный ответ.
+ * Успех — только если прислали то же самое: другой файл или новые отметки в ту
+ * запись не вошли, и молчать об этом нельзя.
+ */
+async function repeated(
+  requestKey: string,
+  sent: { account: string; checksum: string; map: ColumnMap; picks: Picks },
+): Promise<StatementState | null> {
   const rows = await getDb()
-    .select({ amount: statementRows.amount })
+    .select({
+      amount: statementRows.amount,
+      line: statementRows.line,
+      contractId: statementRows.contractId,
+      account: statementImports.account,
+      checksum: statementImports.checksum,
+      columns: statementImports.columns,
+    })
     .from(statementImports)
     .innerJoin(statementRows, eq(statementRows.importId, statementImports.id))
     .where(
@@ -158,18 +188,31 @@ async function repeated(requestKey: string): Promise<StatementState | null> {
         eq(statementRows.result, 'imported'),
       ),
     )
-  return rows.length
+  if (!rows.length) return null
+  const [{ account, checksum, columns }] = rows
+  const same =
+    account === sent.account &&
+    checksum === sent.checksum &&
+    COLUMN_KEYS.every((key) => columns[key]?.index === sent.map[key]) &&
+    rows.length === sent.picks.size &&
+    rows.every((r) => sent.picks.get(r.line)?.contractId === r.contractId)
+  return same
     ? { ok: true, message: `${summary(rows)} уже внесены прошлой отправкой` }
-    : null
+    : {
+        stale: true,
+        error: `${summary(rows)} записаны прошлой отправкой. Эта от неё отличается и не внесена: проверьте строки ещё раз`,
+      }
 }
 
 const summary = (rows: { amount: string | null }[]) =>
   `Поступления: ${rows.length} на ${formatSum(sumMoney(rows.map((r) => Number(r.amount))))}`
 
+type Picks = Map<number, { contractId: string; force: boolean }>
+
 /** Отмеченные строки: номер → договор и «это не дубль». */
-function readPicks(value: unknown) {
+function readPicks(value: unknown): Picks | null {
   if (!Array.isArray(value)) return null
-  const picks = new Map<number, { contractId: string; force: boolean }>()
+  const picks: Picks = new Map()
   for (const pick of value) {
     if (!Array.isArray(pick)) return null
     const [line, contractId, force] = pick
@@ -190,12 +233,6 @@ export async function importStatement(fd: FormData): Promise<StatementState> {
   if (!isUuid(requestKey)) {
     return { error: 'Форма устарела — обновите страницу' }
   }
-  const before = await repeated(requestKey)
-  if (before) {
-    refreshMoney()
-    return before
-  }
-
   const { account, file, state } = await readForm(fd)
   if (!file) return state
   const map = readColumns(
@@ -209,6 +246,13 @@ export async function importStatement(fd: FormData): Promise<StatementState> {
   const errors = columnErrors(map)
   if (Object.keys(errors).length) return { errors }
   if (!picks.size) return { error: 'Отметьте хотя бы одну строку' }
+  const sent = { account, checksum: file.checksum, map, picks }
+  const before = await repeated(requestKey, sent)
+  if (before) {
+    refreshMoney()
+    return before
+  }
+  if (text(fd, 'checksum', 64) !== file.checksum) return CHANGED
 
   const { rows, contracts } = await rowsOf(file, account, map)
   const known = new Set(contracts.map((c) => c.id))
@@ -217,7 +261,6 @@ export async function importStatement(fd: FormData): Promise<StatementState> {
   for (const row of rows) {
     const pick = picks.get(row.line)
     if (!pick) continue
-    picks.delete(row.line)
     // Готовой строка была на экране: раз теперь нет, её успели внести.
     if (!canImport(row.status) || !row.day || !row.amount) return STALE
     if (!known.has(pick.contractId)) {
@@ -232,7 +275,7 @@ export async function importStatement(fd: FormData): Promise<StatementState> {
       paymentId: crypto.randomUUID(),
     })
   }
-  if (picks.size) {
+  if (chosen.length !== picks.size) {
     return { error: 'Форма не читается — выберите файл заново' }
   }
 
@@ -248,7 +291,7 @@ export async function importStatement(fd: FormData): Promise<StatementState> {
         fileName: file.name,
         checksum: file.checksum,
         account,
-        columns: saveColumns(file.sheet[file.header], map),
+        columns: saveColumns(file.sheet[file.header] ?? [], map),
         requestKey,
         createdBy: user.name,
       }),
@@ -296,7 +339,7 @@ export async function importStatement(fd: FormData): Promise<StatementState> {
       throw err
     }
     refreshMoney()
-    return (await repeated(requestKey)) ?? STALE
+    return (await repeated(requestKey, sent)) ?? STALE
   }
   refreshMoney()
   return { ok: true, message: `${summary(chosen)} внесены в аванс договоров` }

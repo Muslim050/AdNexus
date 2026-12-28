@@ -729,9 +729,9 @@ export const statementRows = pgTable(
   },
   (t) => [
     uniqueIndex('statement_rows_line_unique').on(t.importId, t.line),
-    // Номер платёжки у разных плательщиков совпадает: день и сумма — в ключе.
+    // Платёжки нумерует каждый плательщик сам: номера мало, нужен весь ключ.
     uniqueIndex(STATEMENT_OPERATION_INDEX)
-      .on(t.account, t.ref, t.day, t.amount)
+      .on(t.account, t.ref, t.day, t.amount, t.payer)
       .where(sql`${t.paymentId} is not null and ${t.ref} <> ''`),
     index('statement_rows_payment_idx').on(t.paymentId),
     index('statement_rows_day_idx').on(t.account, t.day),

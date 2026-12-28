@@ -239,6 +239,13 @@
       "when": 1798447717730,
       "tag": "0033_bank_statements",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798449186773,
+      "tag": "0034_statement_payer",
+      "breakpoints": true
     }
   ]
 }

@@ -14,7 +14,7 @@ export interface StatementFile {
   name: string
   checksum: string
   sheet: Cell[][]
-  /** Строка заголовков, с нуля. */
+  /** Строка заголовков, с нуля; −1 — её нет, все строки — операции. */
   header: number
   rows: ReturnType<typeof dataRows>
 }
@@ -55,7 +55,16 @@ export async function readStatementFile(
     sheet = await readSheet(bytes)
   } catch (err) {
     const code = (err as { code?: string }).code ?? ''
-    // Файл прислал человек: что бы в нём ни было, это не сбой сервера.
+    // Файл прислал человек: что бы в нём ни было, это не сбой сервера. След
+    // оставляем без текста ошибки: в нём бывает содержимое ячеек.
+    if (!REFUSED[code]) {
+      const { name, stack } = err as Error
+      console.error(
+        'Выписка не читается',
+        name,
+        stack?.split('\n    at ').slice(1, 4),
+      )
+    }
     return {
       error:
         REFUSED[code] ??

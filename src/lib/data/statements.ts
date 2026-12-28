@@ -71,7 +71,8 @@ export async function knownPayments(
   const known: KnownPayments = { operations: [], prints: [], payments: [] }
   for (const { ref, day, amount, payer } of rows) {
     if (!day || !amount) continue
-    if (ref) known.operations.push(operationKey(ref, day, amount))
+    if (ref)
+      known.operations.push({ key: operationKey(ref, day, amount), payer })
     known.prints.push(printKey(payer, day, amount))
   }
   for (const p of paid) {
@@ -121,7 +122,8 @@ export const nothingRepeated = (account: string, rows: CheckedRow[]) =>
         select 1 from statement_rows s
         where s.account = ${account} and s.payment_id is not null
           and s.day = r.day and s.amount = r.amount
-          and case when r.ref <> '' then s.ref = r.ref
+          and case when r.ref <> ''
+            then s.ref = r.ref and (not r.force or lower(s.payer) = lower(r.payer))
             else not r.force and lower(s.payer) = lower(r.payer) end
       ) or not r.force and exists (
         select 1 from payments p
@@ -148,7 +150,8 @@ export async function listStatements() {
       createdAt: statementImports.createdAt,
       total: sql<number>`count(*)::int`,
       imported: n(sql`${statementRows.result} = 'imported'`),
-      amount: sql<string>`coalesce(sum(${statementRows.amount}) filter (where ${statementRows.result} = 'imported'), 0)`,
+      /** Без удалённых потом: столько денег от загрузки и осталось. */
+      amount: sql<string>`coalesce(sum(${statementRows.amount}) filter (where ${statementRows.result} = 'imported' and ${statementRows.paymentId} is not null), 0)`,
       /** Внесли, а потом поступление удалили. */
       removed: n(
         sql`${statementRows.result} = 'imported' and ${statementRows.paymentId} is null`,

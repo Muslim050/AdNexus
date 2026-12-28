@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import writeExcelFile from 'write-excel-file/node'
 import { getDb } from '@/db'
 import { auditLog, payments, statementRows } from '@/db/schema'
@@ -124,7 +125,12 @@ const sending = (
     },
     file,
   )
-const send = (fd: FormData) => as(finance, () => importStatement(fd))
+/** Отправка со страницы: файл тот же, что был на экране. */
+async function send(fd: FormData, who = finance) {
+  const bytes = Buffer.from(await (fd.get('file') as File).arrayBuffer())
+  fd.set('checksum', createHash('sha256').update(bytes).digest('hex'))
+  return as(who, () => importStatement(fd))
+}
 
 const paidOn = (contractId: string) =>
   getDb().select().from(payments).where(eq(payments.contractId, contractId))
@@ -281,6 +287,110 @@ describe('внесение выписки', () => {
     assert.equal((await paidOn(a.contract.id)).length, 1)
   })
 
+  it('с тем же ключом другой файл или другие отметки — не успех', async () => {
+    const a = await brand()
+    const [account, key] = [newAccount(), crypto.randomUUID()]
+    const lines = [
+      { ref: '1', credit: 5, purpose: a.contract.number },
+      { ref: '2', credit: 6, purpose: a.contract.number },
+    ]
+    const file = await statement(lines)
+    const one: Pick[] = [[2, a.contract.id]]
+    succeeded(await send(sending(file, account, one, key)))
+    const refuse = async (fd: FormData) => {
+      const state = await changesNothing(() => send(fd))
+      stale(state)
+      assert.match(state.error ?? '', /прошлой отправкой.*не внесена/)
+    }
+    const other = await statement([{ ...lines[0], ref: '9' }])
+    await refuse(sending(other, account, one, key))
+    await refuse(sending(file, newAccount(), one, key))
+    await refuse(sending(file, account, [...one, [3, a.contract.id]], key))
+    await refuse(sending(file, account, [[3, a.contract.id]], key))
+  })
+
+  it('вносит только тот файл, который показали', async () => {
+    const a = await brand()
+    const line = { ref: '1', credit: 5, purpose: a.contract.number }
+    const account = newAccount()
+    const { checksum } = await look(await statement([line]), account)
+    const changed = await statement([{ ...line, credit: 500 }])
+    const fd = sending(changed, account, [[2, a.contract.id]])
+    fd.set('checksum', checksum)
+    stale(await changesNothing(() => as(finance, () => importStatement(fd))))
+  })
+
+  it('номер, день и сумма совпали, а плательщик другой — решает человек', async () => {
+    const [a, b] = [await brand(), await brand()]
+    const account = newAccount()
+    const line = { ref: '1', credit: 5 }
+    const file = await statement([
+      { ...line, payer: 'ООО А', purpose: a.contract.number },
+      { ...line, payer: 'ООО Б', purpose: b.contract.number },
+    ])
+    succeeded(await send(sending(file, account, [[2, a.contract.id]])))
+    const second = (force: boolean) =>
+      send(sending(file, account, [[3, b.contract.id, force]]))
+    assert.deepEqual(statuses((await look(file, account)).rows), [
+      'done',
+      'similar',
+    ])
+    stale(await changesNothing(() => second(false)))
+    succeeded(await second(true))
+    stale(await changesNothing(() => second(true)))
+    assert.equal((await paidOn(b.contract.id)).length, 1)
+  })
+
+  it('файл без заголовков: первая операция на месте', async () => {
+    const a = await brand()
+    const account = newAccount()
+    const row = [yesterday, '1', 'ООО А', null, 5, a.contract.number].map(
+      (value) => (value ? { value } : null),
+    )
+    const bytes = await writeExcelFile([row, row]).toBuffer()
+    const file = new File([new Uint8Array(bytes)], 'a.xlsx')
+    succeeded(await send(sending(file, account, [[1, a.contract.id]])))
+    const { rows } = await look(file, account)
+    assert.deepEqual(
+      rows.map((r) => [r.line, r.status]),
+      [
+        [1, 'done'],
+        [2, 'done'],
+      ],
+    )
+  })
+
+  it('о том же файле под другим счётом предупреждает', async () => {
+    const a = await brand()
+    const file = await statement([{ credit: 5, purpose: a.contract.number }])
+    const account = newAccount()
+    succeeded(await send(sending(file, account, [[2, a.contract.id]])))
+    const { before } = await look(file, `UZ${account}`)
+    assert.ok(before.includes(`другой счёт — ${account}`), before)
+  })
+
+  it('сбой после записи поступлений откатывает и их', async () => {
+    const a = await brand()
+    const account = newAccount()
+    const file = await statement([{ credit: 5, purpose: a.contract.number }])
+    const db = getDb()
+    await db.execute(sql`create function fail_rows() returns trigger language plpgsql
+      as $$ begin raise exception 'сбой'; end $$`)
+    await db.execute(
+      sql.raw(`create trigger fail_rows before insert on statement_rows
+        for each row when (new.account = '${account}') execute function fail_rows()`),
+    )
+    try {
+      await changesNothing(() =>
+        assert.rejects(send(sending(file, account, [[2, a.contract.id]]))),
+      )
+      assert.equal((await paidOn(a.contract.id)).length, 0)
+    } finally {
+      await db.execute(sql`drop trigger fail_rows on statement_rows`)
+      await db.execute(sql`drop function fail_rows()`)
+    }
+  })
+
   it('без номера операции повтор вносит только человек', async () => {
     const a = await brand()
     const account = newAccount()
@@ -346,6 +456,7 @@ describe('внесение выписки', () => {
     succeeded(await as(finance, () => deletePayment(paid.id)))
     const [last] = await as(finance, listStatements)
     assert.deepEqual([last.imported, last.removed], [1, 1])
+    assert.equal(Number(last.amount), 0)
     assert.deepEqual(statuses((await look(file, account)).rows), ['ready'])
     succeeded(await send(sending(file, account, [[2, a.contract.id]])))
   })
@@ -455,8 +566,6 @@ it('выписку видят и вносят только финансы и а�
   }
   const admin = await person('admin')
   succeeded(
-    await as(admin, () =>
-      importStatement(sending(file, newAccount(), [[2, a.contract.id]])),
-    ),
+    await send(sending(file, newAccount(), [[2, a.contract.id]]), admin),
   )
 })

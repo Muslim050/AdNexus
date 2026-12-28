@@ -27,27 +27,13 @@ import {
   SAME_PAYMENT,
   STATEMENT_COLUMNS,
   STATEMENT_STATUS,
-  canImport,
+  firstChoices,
+  keepChoices,
   looksRepeated,
+  type Choice,
   type ColumnMap,
   type StatementRow,
 } from '@/lib/statement'
-
-interface Choice {
-  checked: boolean
-  contractId: string
-}
-
-/** Что отмечено сразу: только строки, в которых нечего решать. */
-const firstChoices = (rows: StatementRow[]) =>
-  new Map<number, Choice>(
-    rows
-      .filter((r) => canImport(r.status))
-      .map((r) => [
-        r.line,
-        { checked: r.status === 'ready', contractId: r.contractId ?? '' },
-      ]),
-  )
 
 const LOOK_FAILED = 'Сервер не ответил, файл не прочитан. Попробуйте ещё раз'
 const SAVE_FAILED =
@@ -87,6 +73,8 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
     setPreview(null)
     setChoices(new Map())
     setDone('')
+    // Прошлая отправка могла записаться без ответа: эта — уже другая.
+    setRequestKey(newRequestKey())
   }
 
   // Из самих полей, а не из формы: пока идёт запись, они выключены.
@@ -108,6 +96,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
   ) => {
     const file = fileRef.current?.files?.[0]
     if (file && file.size > MAX_STATEMENT_BYTES) {
+      setBusy(null)
       setState({
         errors: {
           file: 'Файл больше 900 КБ. Выгрузите выписку за меньший период',
@@ -129,7 +118,16 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
     setState(result.ok ? after : result)
     if (!result.preview) return
     setPreview(result.preview)
-    setChoices(firstChoices(result.preview.rows))
+    // Столбцы и файл те же — выбранные договоры остаются.
+    const same =
+      !!preview &&
+      map === preview.map &&
+      result.preview.checksum === preview.checksum
+    setChoices(
+      same
+        ? keepChoices(result.preview.rows, choices)
+        : firstChoices(result.preview.rows),
+    )
     if (result.ok && focus) setFocusOn('rows')
   }
 
@@ -141,6 +139,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
     if (!preview || busy) return
     const fd = fields()
     fd.set('requestKey', requestKey)
+    fd.set('checksum', preview.checksum)
     fd.set('columns', JSON.stringify(preview.map))
     fd.set(
       'rows',
@@ -163,12 +162,12 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
     if (result.ok) {
       reset()
       formRef.current?.reset()
-      setRequestKey(newRequestKey())
       setDone(result.message ?? 'Внесено')
       setFocusOn('done')
       return
     }
     if (result.stale) {
+      setRequestKey(newRequestKey())
       await look(preview.map, { after: { error: result.error } })
       return
     }
@@ -254,7 +253,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
             autoComplete="off"
             maxLength={60}
             placeholder="20 цифр"
-            onChange={() => (preview || state.errors || done) && reset()}
+            onChange={reset}
           />
           <datalist id="statement-accounts">
             {accounts.map((a) => (
@@ -320,10 +319,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
             Строк в файле: {rows.length}
           </h2>
           {preview.before && (
-            <FormError tone="warning">
-              Этот файл уже загружали: {preview.before}. Внесённые строки второй
-              раз не добавятся.
-            </FormError>
+            <FormError tone="warning">{preview.before}</FormError>
           )}
           <Table className="min-w-[920px]">
             <thead>

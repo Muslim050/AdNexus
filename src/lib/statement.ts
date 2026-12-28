@@ -85,17 +85,26 @@ export function guessColumns(header: Cell[]): ColumnMap {
 /** Выше таблицы банк пишет шапку: счёт, период, остаток. */
 const HEADER_WITHIN = 40
 
-/** Строка заголовков: где узнали больше полей, а без них — самая полная. */
+/**
+ * Строка заголовков: где узнали больше полей, а без них — самая полная. Нет её
+ * (скопировали одни операции) — −1: первую строку за заголовок не принимаем.
+ */
 export function headerIndex(sheet: Cell[][]): number {
-  let best = 0
+  let best = -1
   let bestScore = -1
+  let data = false
   sheet.slice(0, HEADER_WITHIN).forEach((row, i) => {
     // Заголовок — одни слова: в строке данных стоят даты и числа.
-    if (row.some((c) => typeof c === 'number' || readMoment(c))) return
+    if (row.some((c) => typeof c === 'number' || readMoment(c))) {
+      data = true
+      return
+    }
     const words = row.filter((c) => typeof c === 'string' && c.trim()).length
     if (words < 2) return
     // Одно совпадение случайно: «плательщик» бывает и в шапке банка.
     const fields = Object.keys(guessColumns(row)).length
+    // Незнакомые слова под операциями — подпись внизу, а не заголовок.
+    if (fields < 2 && data) return
     const score = (fields > 1 ? fields * 100 : 0) + words
     if (score > bestScore) {
       best = i
@@ -142,7 +151,10 @@ export function columnLetter(index: number): string {
 
 /** Столбцы файла для выбора. */
 export function columnOptions(sheet: Cell[][], header: number) {
-  const width = Math.max(0, ...sheet.slice(header).map((r) => r.length))
+  const width = Math.max(
+    0,
+    ...sheet.slice(Math.max(0, header)).map((r) => r.length),
+  )
   return Array.from({ length: width }, (_, index) => {
     const name = title(sheet[header]?.[index]).slice(0, 80)
     return {
@@ -284,25 +296,29 @@ const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
 /**
  * Договоры, номер которых есть в назначении целым словом: «Д-1» не находится ни
- * в «Д-12», ни в «Д-1/2». Номер из одних цифр — только после «№» или
- * «договор»: иначе им станет любое число.
+ * в «Д-12», ни в «Д-1/2». Номер из одних цифр — только после слова «договор»:
+ * «№ 15» бывает и у счёта, и у платёжки.
  */
-export function findContracts<T extends { number: string }>(
-  purpose: string,
-  contracts: T[],
-): T[] {
-  const where = normal(purpose)
-  return contracts.filter(({ number }) => {
-    const wanted = normal(number)
-    if (!wanted) return false
+export function contractFinder<T extends { number: string }>(contracts: T[]) {
+  // Шаблон — один на договор: на пару «строка и договор» выходит слишком долго.
+  const known = contracts.flatMap((contract) => {
+    const wanted = normal(contract.number)
+    if (!wanted) return []
     const before = /^\d+$/.test(wanted)
-      ? `(?:№|(?<![\\p{L}\\p{N}])(?:N|${normal('договор')}\\p{L}*|${normal('дог')}\\.?|SHARTNOMA\\p{L}*))\\s*№?\\s*`
+      ? `(?<![\\p{L}\\p{N}])(?:${normal('договор')}\\p{L}*|${normal('дог')}\\.?|SHARTNOMA\\p{L}*)\\s*(?:№|N)?\\s*`
       : '(?<![\\p{L}\\p{N}])(?<![\\p{L}\\p{N}][-/.])'
-    return new RegExp(
+    const pattern = new RegExp(
       `${before}${escaped(wanted)}(?![\\p{L}\\p{N}])(?![-/.][\\p{L}\\p{N}])`,
       'u',
-    ).test(where)
+    )
+    return [{ contract, wanted, pattern }]
   })
+  return (purpose: string): T[] => {
+    const where = normal(purpose)
+    return known
+      .filter((k) => where.includes(k.wanted) && k.pattern.test(where))
+      .map((k) => k.contract)
+  }
 }
 
 /* ---------------------------------- строки --------------------------------- */
@@ -333,8 +349,8 @@ export interface StatementContract {
 
 /** Что уже есть в базе по этому счёту и на эти дни. */
 export interface KnownPayments {
-  /** Внесённые операции: `operationKey`. */
-  operations: string[]
+  /** Внесённые операции: `operationKey` → кто платил. */
+  operations: { key: string; payer: string }[]
   /** Внесённые из выписок строки: `printKey`. */
   prints: string[]
   /** Все поступления: договор и `sumKey`. */
@@ -354,7 +370,7 @@ export interface StatementRow {
   status: StatementStatus
   note: string
   contractId: string | null
-  /** Номера операции нет, а такая же строка уже была. */
+  /** Такая же строка уже была, но это может быть и другой платёж. */
   repeated: boolean
   /** Договоры, по которым на этот день уже есть такая же сумма. */
   sameIn: string[]
@@ -363,9 +379,10 @@ export interface StatementRow {
 export const sumKey = (day: string, amount: string) => `${day}|${amount}`
 export const operationKey = (ref: string, day: string, amount: string) =>
   `${ref}|${sumKey(day, amount)}`
+const samePayer = (payer: string) => payer.toLowerCase()
 /** Отпечаток строки без номера операции. */
 export const printKey = (payer: string, day: string, amount: string) =>
-  `${payer.toLowerCase()}|${sumKey(day, amount)}`
+  `${samePayer(payer)}|${sumKey(day, amount)}`
 
 /** Строки под заголовком, пустые — мимо. Номер — как в Excel. */
 export function dataRows(sheet: Cell[][], header: number) {
@@ -422,9 +439,16 @@ export function readStatement(
     today,
   }: { contracts: StatementContract[]; known: KnownPayments; today: string },
 ): StatementRow[] {
-  const operations = new Set(known.operations)
+  const operations = new Map<string, Set<string>>()
+  for (const { key, payer } of known.operations) {
+    operations.set(
+      key,
+      (operations.get(key) ?? new Set()).add(samePayer(payer)),
+    )
+  }
+  const find = contractFinder(contracts)
   const prints = new Set(known.prints)
-  const inFile = new Map<string, number>()
+  const inFile = new Map<string, { line: number; payers: Set<string> }>()
 
   return rows.map((source) => {
     const row = parseRow(source, map, today)
@@ -437,39 +461,53 @@ export function readStatement(
     if (row.status !== 'ready' || !row.day || !row.amount) return base
 
     const { ref, day, amount, payer } = row
+    const who = samePayer(payer)
+    const operation = operationKey(ref, day, amount)
     const key = ref
-      ? `ref:${operationKey(ref, day, amount)}`
+      ? `ref:${operation}`
       : `print:${printKey(payer, day, amount)}`
     const twin = inFile.get(key)
-    if (twin === undefined) inFile.set(key, row.line)
+    const twinPaid = !!twin?.payers.has(who)
+    if (twin) twin.payers.add(who)
+    else inFile.set(key, { line: row.line, payers: new Set([who]) })
+    const before = ref ? operations.get(operation) : undefined
 
-    if (ref && operations.has(operationKey(ref, day, amount))) {
+    if (before?.has(who)) {
       return { ...base, status: 'done', note: 'Операция внесена раньше' }
     }
-    if (ref && twin !== undefined) {
-      return { ...base, status: 'done', note: `Повтор строки ${twin}` }
+    if (ref && twinPaid) {
+      return { ...base, status: 'done', note: `Повтор строки ${twin?.line}` }
     }
 
-    const found = findContracts(row.purpose, contracts)
+    const found = find(row.purpose)
     const contractId = found.length === 1 ? found[0].id : null
     const sameIn = known.payments
       .filter((p) => p.key === sumKey(day, amount))
       .map((p) => p.contractId)
     const matched = { ...base, contractId, sameIn }
 
-    if (
-      !ref &&
-      (twin !== undefined || prints.has(printKey(payer, day, amount)))
-    )
+    // Номер, день и сумма те же, а плательщик другой: платёжки нумерует каждый
+    // сам, но и плательщика в прошлый раз могли не указать. Решает человек.
+    if (ref && (twin || before)) {
       return {
         ...matched,
         status: 'similar',
         repeated: true,
-        note:
-          twin !== undefined
-            ? `Такая же, как строка ${twin}, а номера операции нет`
-            : 'Такая же строка уже внесена, а номера операции нет',
+        note: twin
+          ? `Номер, день и сумма как в строке ${twin.line}, а плательщик другой`
+          : 'Операция с этим номером, днём и суммой внесена, но плательщик другой',
       }
+    }
+    if (!ref && (twin || prints.has(printKey(payer, day, amount)))) {
+      return {
+        ...matched,
+        status: 'similar',
+        repeated: true,
+        note: twin
+          ? `Такая же, как строка ${twin.line}, а номера операции нет`
+          : 'Такая же строка уже внесена, а номера операции нет',
+      }
+    }
     if (contractId && sameIn.includes(contractId)) {
       return { ...matched, status: 'similar', note: SAME_PAYMENT }
     }
@@ -494,6 +532,41 @@ export const looksRepeated = (
   row: Pick<StatementRow, 'repeated' | 'sameIn'>,
   contractId: string | null,
 ) => row.repeated || (!!contractId && row.sameIn.includes(contractId))
+
+/** Выбор человека по строке: внести ли и в какой договор. */
+export interface Choice {
+  checked: boolean
+  contractId: string
+}
+
+/** Что отмечено сразу: только строки, в которых нечего решать. */
+export const firstChoices = (rows: StatementRow[]) =>
+  new Map<number, Choice>(
+    rows
+      .filter((r) => canImport(r.status))
+      .map((r) => [
+        r.line,
+        { checked: r.status === 'ready', contractId: r.contractId ?? '' },
+      ]),
+  )
+
+/**
+ * Тот же файл прочитали заново: выбранное остаётся у строк, которые ещё можно
+ * внести. Стала похожей на дубль — отметку человек поставит сам.
+ */
+export function keepChoices(rows: StatementRow[], old: Map<number, Choice>) {
+  const choices = firstChoices(rows)
+  for (const row of rows) {
+    const was = old.get(row.line)
+    if (!was || !choices.has(row.line)) continue
+    const contractId = was.contractId || (row.contractId ?? '')
+    choices.set(row.line, {
+      contractId,
+      checked: was.checked && !!contractId && !looksRepeated(row, contractId),
+    })
+  }
+  return choices
+}
 
 /** Счёт получателя без пробелов; не похоже на счёт — пусто. */
 export function readAccount(value: string): string {

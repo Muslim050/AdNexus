@@ -5,10 +5,12 @@ import {
   columnErrors,
   columnLetter,
   columnOptions,
+  contractFinder,
   dataRows,
-  findContracts,
+  firstChoices,
   guessColumns,
   headerIndex,
+  keepChoices,
   looksRepeated,
   operationKey,
   printKey,
@@ -73,7 +75,7 @@ describe('заголовки', () => {
       dataRows(sheet, 3).map((r) => r.line),
       [5],
     )
-    assert.equal(headerIndex([]), 0)
+    assert.equal(headerIndex([]), -1)
     // Незнакомые заголовки: слово из строки данных их не перевесит.
     assert.equal(
       headerIndex([
@@ -82,6 +84,29 @@ describe('заголовки', () => {
         [null, 'ООО Плательщик', 'Оплата'],
       ]),
       0,
+    )
+  })
+
+  it('без заголовков первая операция остаётся операцией', () => {
+    const sheet: Cell[][] = [
+      ['01.12.2026', 'ООО Альфа', 100, 'Оплата'],
+      ['02.12.2026', 'ООО Бета', 200, 'Аванс'],
+      ['Главный бухгалтер', 'Иванова', null, null],
+    ]
+    const header = headerIndex(sheet)
+    assert.equal(header, -1)
+    assert.deepEqual(
+      dataRows(sheet, header).map((r) => r.line),
+      [1, 2, 3],
+    )
+    assert.deepEqual(
+      columnOptions(sheet, header).map((c) => c.label),
+      ['Столбец A', 'Столбец B', 'Столбец C', 'Столбец D'],
+    )
+    // Остаток над таблицей — с датой и числом, но заголовок всё равно узнаём.
+    assert.equal(
+      headerIndex([['Остаток', '01.12.2026', 5], ['Дата', 'Приход'], sheet[0]]),
+      1,
     )
   })
 
@@ -204,7 +229,7 @@ describe('ячейки', () => {
 
 describe('договор в назначении', () => {
   const found = (purpose: string, list = contracts) =>
-    findContracts(purpose, list).map((c) => c.id)
+    contractFinder(list)(purpose).map((c) => c.id)
 
   it('целым словом', () => {
     assert.deepEqual(found('Оплата по дог. Д-1 от 01.12'), ['a'])
@@ -220,12 +245,15 @@ describe('договор в назначении', () => {
     assert.deepEqual(found('оплата kom-5', list), ['k'])
   })
 
-  it('номер из одних цифр — только после «№» или «договор»', () => {
+  it('номер из одних цифр — только после слова «договор»', () => {
     const list = [{ id: 'n', number: '15', client: '' }]
     assert.deepEqual(found('За 15 публикаций', list), [])
     assert.deepEqual(found('По договору 15', list), ['n'])
     assert.deepEqual(found('Дог. № 15 от 01.12', list), ['n'])
     assert.deepEqual(found('Договор №152', list), [])
+    for (const other of ['По счёту №15', 'п/п N 15 за услуги', 'ИНН № 15']) {
+      assert.deepEqual(found(other, list), [], other)
+    }
   })
 
   it('знаки в номере — не шаблон', () => {
@@ -304,13 +332,55 @@ describe('строки выписки', () => {
   })
 
   it('внесённую операцию второй раз не даёт', () => {
-    const operations = [operationKey('77', '2026-12-05', '1000.00')]
+    const key = operationKey('77', '2026-12-05', '1000.00')
+    const operations = [{ key, payer: 'ООО АЛЬФА' }]
     assert.equal(status({ ref: '77' }, { operations }), 'done')
     // Тот же номер платёжки у другого платежа — другая операция.
     assert.equal(status({ ref: '77', credit: 2000 }, { operations }), 'ready')
     assert.deepEqual(
       read([{ ref: '77' }, { ref: '77' }]).map((r) => r.status),
       ['ready', 'done'],
+    )
+  })
+
+  it('те же номер, день и сумма от другого плательщика — вопрос человеку', () => {
+    const [, other, again] = read([
+      { ref: '1' },
+      { ref: '1', payer: 'ООО Бета' },
+      { ref: '1', payer: 'ооо бета' },
+    ])
+    assert.equal(other.status, 'similar')
+    assert.ok(looksRepeated(other, 'a'))
+    assert.equal(again.status, 'done')
+    // В прошлый раз столбец плательщика не выбрали: это может быть тот же.
+    const key = operationKey('1', '2026-12-05', '1000.00')
+    const operations = [{ key, payer: '' }]
+    assert.equal(status({ ref: '1' }, { operations }), 'similar')
+  })
+
+  it('перечитали тот же файл — выбор человека остаётся', () => {
+    const lines: Line[] = [
+      { ref: '1' },
+      { ref: '2', purpose: 'Аванс' },
+      { ref: '3', purpose: 'Аванс', credit: 7 },
+      { ref: '4' },
+    ]
+    const old = firstChoices(read(lines))
+    old.set(2, { checked: false, contractId: 'a' })
+    old.set(3, { checked: true, contractId: 'b' })
+    old.set(4, { checked: true, contractId: 'b' })
+    const payments = [{ contractId: 'b', key: sumKey('2026-12-05', '7.00') }]
+    const key = operationKey('4', '2026-12-05', '1000.00')
+    const operations = [{ key, payer: 'ООО Альфа' }]
+    const kept = keepChoices(read(lines, { payments, operations }), old)
+    assert.deepEqual(
+      [...kept],
+      [
+        [2, { checked: false, contractId: 'a' }],
+        [3, { checked: true, contractId: 'b' }],
+        // Стала похожей на дубль: договор остался, отметка снята.
+        [4, { checked: false, contractId: 'b' }],
+      ],
     )
   })
 
