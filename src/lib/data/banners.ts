@@ -1,0 +1,192 @@
+import 'server-only'
+import { asc, isNotNull, isNull, sql } from 'drizzle-orm'
+import { getDb } from '@/db'
+import {
+  bannerCapacity,
+  bannerPoolFormats,
+  bannerPools,
+  orderServices,
+} from '@/db/schema'
+import { requireRight } from '@/lib/auth'
+import { toPeriods, type BannerIssue } from '@/lib/banners'
+
+/** Показы баннера, которые ставят на место. */
+export interface PlannedBanner {
+  /** По нему отказ возвращается к своей строке формы. */
+  key: string
+  /** Id услуги: записанное под ним дважды не считаем. */
+  id: string
+  formatId: string
+  poolId: string
+  startDate: string
+  endDate: string
+  /** Сколько обычных показов займёт. */
+  load: number
+  /** Доля видимых, по которой это посчитано. */
+  viewability: number
+}
+
+/**
+ * Каким баннерам не хватает места. Баннеры одного заказа считаются вместе; то,
+ * что записано под их id, — нет, поэтому запрос одинаково отвечает до записи и
+ * сразу после неё. Показы делим поровну по дням, решает самый занятый день —
+ * как `freeOn` в lib/banners.
+ */
+const issuesOf = (planned: PlannedBanner[]) => sql`
+  with planned as materialized (
+    select * from json_to_recordset(${JSON.stringify(
+      planned.map((p) => ({
+        key: p.key,
+        id: p.id,
+        format_id: p.formatId,
+        pool_id: p.poolId,
+        start_date: p.startDate,
+        due_date: p.endDate,
+        pool_load: p.load,
+        viewability: p.viewability,
+      })),
+    )}::json) as p(
+      key text, id uuid, format_id uuid, pool_id uuid,
+      start_date date, due_date date, pool_load bigint, viewability integer
+    )
+  ), sold as (
+    select s.id, s.pool_id, s.start_date, s.due_date, s.pool_load
+    from order_services s
+    where s.pool_id in (select pool_id from planned)
+      and s.id not in (select id from planned)
+    union all
+    select id, pool_id, start_date, due_date, pool_load from planned
+  )
+  select * from (
+    select p.key, p.pool_load,
+      not exists (
+        select 1 from banner_pools b
+        join banner_pool_formats f on f.pool_id = b.id and f.format_id = p.format_id
+        where b.id = p.pool_id and b.is_active and b.viewability = p.viewability
+      ) as gone,
+      u.missing,
+      greatest(0, floor(u.least * (p.due_date - p.start_date + 1) + 0.001)) as free
+    from planned p
+    cross join lateral (
+      select
+        coalesce(json_agg(d.day::date::text order by d.day) filter (where c.per_day is null), '[]') as missing,
+        min(c.per_day - s.per_day) as least
+      from generate_series(p.start_date, p.due_date, interval '1 day') d(day)
+      cross join lateral (
+        select sum(c.impressions::numeric / (c.end_date - c.start_date + 1)) as per_day
+        from banner_capacity c
+        where c.pool_id = p.pool_id and c.voided_at is null
+          and d.day::date between c.start_date and c.end_date
+      ) c
+      cross join lateral (
+        select coalesce(sum(s.pool_load::numeric / (s.due_date - s.start_date + 1)), 0) as per_day
+        from sold s
+        where s.pool_id = p.pool_id and s.id <> p.id
+          and d.day::date between s.start_date and s.due_date
+      ) s
+    ) u
+  ) x
+  where x.gone or json_array_length(x.missing) > 0 or x.pool_load > x.free`
+
+/** Почему эти баннеры не записать — по ключам. */
+export async function bannerIssues(
+  planned: PlannedBanner[],
+): Promise<Map<string, BannerIssue>> {
+  if (!planned.length) return new Map()
+  const { rows } = await getDb().execute<{
+    key: string
+    gone: boolean
+    missing: string[]
+    free: string | null
+  }>(issuesOf(planned))
+  return new Map(
+    rows.map((r) => [
+      r.key,
+      {
+        gone: r.gone,
+        missing: toPeriods(r.missing),
+        free: Number(r.free ?? 0),
+      },
+    ]),
+  )
+}
+
+/**
+ * Очередь на места до конца транзакции: иначе два заказа сразу увидели бы один
+ * и тот же остаток. Ставить после `lockChannels`, раньше договора и броней.
+ * Места — по id: встречные заказы не запрут друг друга.
+ */
+export const lockPools = (poolIds: string[]) =>
+  getDb().execute(sql`
+    select pg_advisory_xact_lock(hashtextextended('banner:' || p.id, 0)) from (
+      select distinct x.id from json_array_elements_text(${JSON.stringify(poolIds)}::json) x(id)
+      order by x.id
+    ) p`)
+
+/**
+ * Последний запрос батча: остаток могли занять, пока мы проверяли. Батч не
+ * умеет ветвиться, поэтому нехватка отменяет его делением на ноль — ловит
+ * `isRuleBroken`.
+ */
+export const keepsCapacity = (planned: PlannedBanner[]) =>
+  getDb().execute(sql`
+    select 1 / (case when exists (select 1 from (${issuesOf(planned)}) i) then 0 else 1 end) as ok`)
+
+/**
+ * Места с продуктами, действующей ёмкостью и проданным: по ним форма считает
+ * остаток. Чьи это показы, не говорим.
+ */
+export async function listPools() {
+  await requireRight('banners.read')
+  const db = getDb()
+  const [pools, formats, capacity, booked] = await Promise.all([
+    db
+      .select({
+        id: bannerPools.id,
+        place: bannerPools.place,
+        device: bannerPools.device,
+        viewability: bannerPools.viewability,
+        isActive: bannerPools.isActive,
+      })
+      .from(bannerPools)
+      .orderBy(
+        asc(bannerPools.position),
+        asc(bannerPools.place),
+        sql`${bannerPools.device} = 'desktop'`,
+      ),
+    db.select().from(bannerPoolFormats),
+    db
+      .select({
+        id: bannerCapacity.id,
+        poolId: bannerCapacity.poolId,
+        startDate: bannerCapacity.startDate,
+        endDate: bannerCapacity.endDate,
+        impressions: bannerCapacity.impressions,
+        measuredOn: bannerCapacity.measuredOn,
+        source: bannerCapacity.source,
+        createdBy: bannerCapacity.createdBy,
+      })
+      .from(bannerCapacity)
+      .where(isNull(bannerCapacity.voidedAt))
+      .orderBy(asc(bannerCapacity.startDate)),
+    db
+      .select({
+        poolId: sql<string>`${orderServices.poolId}`,
+        startDate: sql<string>`${orderServices.startDate}::text`,
+        endDate: orderServices.dueDate,
+        load: sql<number>`${orderServices.poolLoad}`.mapWith(Number),
+      })
+      .from(orderServices)
+      .where(isNotNull(orderServices.poolId)),
+  ])
+  const of = <T extends { poolId: string }>(rows: T[], id: string) =>
+    rows.filter((r) => r.poolId === id)
+  return pools.map((p) => ({
+    ...p,
+    formatIds: of(formats, p.id).map((f) => f.formatId),
+    capacity: of(capacity, p.id),
+    booked: of(booked, p.id),
+  }))
+}
+
+export type PoolRow = Awaited<ReturnType<typeof listPools>>[number]

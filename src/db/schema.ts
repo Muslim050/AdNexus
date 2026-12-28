@@ -19,6 +19,7 @@ import {
 import type { AuditAction, AuditEntity, AuditValues } from '../lib/audit'
 import type { ReportData } from '../lib/clientReport'
 import type { AdvertiserKind, AdvertiserStatus } from '../lib/advertisers'
+import type { BannerDevice, BannerMeasure } from '../lib/banners'
 import type { BookingStatus } from '../lib/bookings'
 import type { DocData, DocKind } from '../lib/documents'
 import type { FactOutcome } from '../lib/facts'
@@ -277,6 +278,11 @@ export const placementFormats = pgTable(
     slotsPerUnit: integer('slots_per_unit').notNull().default(1),
     /** Меньше стольких единиц отдельно не продаём. */
     minQuantity: integer('min_quantity').notNull().default(1),
+    /**
+     * Баннер: единица — 1000 показов, обычных (cpm) или видимых (vcpm). Продаётся
+     * на место и период из `banner_pools`. Пусто — не баннер.
+     */
+    banner: text('banner').$type<BannerMeasure>(),
     /** Отдельно не продаётся: анонс, работа журналиста и фотографа. */
     packageOnly: boolean('package_only').notNull().default(false),
     /** Цвет слота в календаре — hex из палитры справочника. */
@@ -314,6 +320,103 @@ export const placementFormats = pgTable(
       'placement_formats_quantity_check',
       sql`${t.slotsPerUnit} >= 1 and ${t.minQuantity} >= 1`,
     ),
+    check(
+      'placement_formats_banner_check',
+      sql`${t.banner} is null or (${t.banner} in ('cpm', 'vcpm') and ${t.kind} = 'service')`,
+    ),
+  ],
+)
+
+/* -------------------------------- баннеры -------------------------------- */
+
+export const BANNER_POOL_INDEX = 'banner_pools_place_unique'
+
+/**
+ * Место на сайте и устройство: «Главная, верх» для Mobile и для Desktop — два
+ * пула. Все продукты места тратят одну ёмкость.
+ */
+export const bannerPools = pgTable(
+  'banner_pools',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    place: text('place').notNull(),
+    device: text('device').$type<BannerDevice>().notNull(),
+    /**
+     * Сколько из 100 показов видимые. Ёмкость — в обычных показах, поэтому
+     * видимый показ (vCPM) занимает больше одного. 100 — счёт один к одному.
+     */
+    viewability: integer('viewability').notNull().default(100),
+    position: integer('position').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    updatedBy: text('updated_by').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex(BANNER_POOL_INDEX).on(t.place, t.device),
+    check(
+      'banner_pools_device_check',
+      sql`${t.device} in ('mobile', 'desktop')`,
+    ),
+    check(
+      'banner_pools_viewability_check',
+      sql`${t.viewability} between 1 and 100`,
+    ),
+  ],
+)
+
+/** Какие продукты прайса продают на этом месте. */
+export const bannerPoolFormats = pgTable(
+  'banner_pool_formats',
+  {
+    poolId: uuid('pool_id')
+      .notNull()
+      .references(() => bannerPools.id, { onDelete: 'cascade' }),
+    formatId: uuid('format_id')
+      .notNull()
+      .references(() => placementFormats.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.poolId, t.formatId] }),
+    index('banner_pool_formats_format_idx').on(t.formatId),
+  ],
+)
+
+export const BANNER_CAPACITY_INDEX = 'banner_capacity_period_unique'
+
+/**
+ * Ёмкость места за период, внесённая вручную. Не правится: новая запись на тот
+ * же период заменяет прежнюю, а та остаётся с отметкой, кто и когда заменил.
+ * Действующие периоды одного места не пересекаются.
+ */
+export const bannerCapacity = pgTable(
+  'banner_capacity',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    poolId: uuid('pool_id')
+      .notNull()
+      .references(() => bannerPools.id),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    /** Последний день периода. */
+    endDate: date('end_date', { mode: 'string' }).notNull(),
+    /** Показов за весь период, не за день. */
+    impressions: bigint('impressions', { mode: 'number' }).notNull(),
+    /** На какой день этот прогноз. */
+    measuredOn: date('measured_on', { mode: 'string' }).notNull(),
+    source: text('source').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    /** Заменена или убрана; пусто — действует. */
+    voidedBy: text('voided_by').notNull().default(''),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+  },
+  (t) => [
+    // Двойной клик вторую такую же не создаст.
+    uniqueIndex(BANNER_CAPACITY_INDEX)
+      .on(t.poolId, t.startDate, t.endDate)
+      .where(sql`${t.voidedAt} is null`),
+    check('banner_capacity_period_check', sql`${t.endDate} >= ${t.startDate}`),
+    check('banner_capacity_impressions_check', sql`${t.impressions} >= 0`),
   ],
 )
 
@@ -529,7 +632,13 @@ export const orderServices = pgTable(
     /** В единицах услуги: 300 у «300 000 показов» при цене за 1000. */
     quantity: integer('quantity').notNull(),
     note: text('note').notNull().default(''),
+    /** К какому дню сделать; у баннера — последний день показа. */
     dueDate: date('due_date', { mode: 'string' }).notNull(),
+    /** Баннер: первый день показа, место и сколько его ёмкости занято. */
+    startDate: date('start_date', { mode: 'string' }),
+    poolId: uuid('pool_id').references(() => bannerPools.id),
+    /** В обычных показах, снимок: новую долю видимых к проданному не применяем. */
+    poolLoad: bigint('pool_load', { mode: 'number' }),
     doneAt: timestamp('done_at', { withTimezone: true }),
     doneBy: text('done_by').notNull().default(''),
     position: integer('position').notNull().default(0),
@@ -537,6 +646,47 @@ export const orderServices = pgTable(
   (t) => [
     index('order_services_item_idx').on(t.orderItemId, t.position),
     check('order_services_quantity_check', sql`${t.quantity} >= 1`),
+    index('order_services_pool_idx').on(t.poolId, t.startDate),
+    check(
+      'order_services_banner_check',
+      sql`num_nonnulls(${t.poolId}, ${t.startDate}, ${t.poolLoad}) in (0, 3)`,
+    ),
+    check(
+      'order_services_period_check',
+      sql`${t.dueDate} >= ${t.startDate} and ${t.poolLoad} > 0`,
+    ),
+  ],
+)
+
+export const BANNER_FACT_REQUEST_INDEX = 'banner_facts_request_unique'
+
+/**
+ * Показы баннера по факту: всего с начала периода на день замера. Новое число —
+ * новая версия, действует последняя. Пока они есть, позицию не снять: внешний
+ * ключ без каскада.
+ */
+export const bannerFacts = pgTable(
+  'banner_facts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    serviceId: uuid('service_id')
+      .notNull()
+      .references(() => orderServices.id),
+    /** 1, 2, 3… внутри услуги. */
+    version: integer('version').notNull(),
+    /** В единицах продукта: у vCPM — видимые показы. */
+    impressions: bigint('impressions', { mode: 'number' }).notNull(),
+    measuredOn: date('measured_on', { mode: 'string' }).notNull(),
+    source: text('source').notNull(),
+    /** Ключ открытой формы: повтор отправки вторую версию не создаёт. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex(BANNER_FACT_REQUEST_INDEX).on(t.requestKey),
+    uniqueIndex('banner_facts_version_unique').on(t.serviceId, t.version),
+    check('banner_facts_impressions_check', sql`${t.impressions} >= 0`),
   ],
 )
 

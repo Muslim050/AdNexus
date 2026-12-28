@@ -254,6 +254,15 @@ export const RIGHTS = {
     label: 'Менять правила каналов и закрывать даты',
     all: [...COMMERCE, 'manager'],
   },
+  'banners.read': {
+    label: 'Смотреть занятость баннеров',
+    all: STAFF,
+  },
+  // Менеджеру нельзя: он поднял бы ёмкость под свою продажу.
+  'banners.write': {
+    label: 'Заводить места баннеров и вносить их ёмкость',
+    all: COMMERCE,
+  },
   'journal.read': {
     label: 'Смотреть журнал изменений',
     all: COMMERCE,
