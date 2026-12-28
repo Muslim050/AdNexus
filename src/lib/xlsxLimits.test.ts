@@ -25,11 +25,14 @@ function zip(content: string | Buffer, promised?: number) {
   return Buffer.concat([local, name, body, entry, name, end])
 }
 
+const sheet = (rows: string) =>
+  zip(`<worksheet><sheetData>${rows}</sheetData></worksheet>`)
+
 it('обычная выписка проходит', async () => {
   const row = Array.from({ length: 8 }, (_, i) => ({ value: `ячейка ${i}` }))
   const file = await writeExcelFile(Array(1040).fill(row)).toBuffer()
   assert.equal(checkXlsx(Buffer.from(file)), 'ok')
-  assert.equal(checkXlsx(zip('<row r="5000"><c r="GR5000"/></row>')), 'ok')
+  assert.equal(checkXlsx(sheet('<row r="5000"><c r="GR5000"/></row>')), 'ok')
 })
 
 it('маленький архив с огромным содержимым — нет', () => {
@@ -49,9 +52,32 @@ it('ячейка на краю листа — нет, как бы её ни за
     '<c x=">" r="GS1"/>',
     '<dimension ref="A1:C1048576"/>',
     '<x:c r="A&#49;048576"/>',
+    '<row r="1e9"/>',
+    '<row r="0xFFFFF"/>',
+    '<c r="A1e6"/>',
+    '<c x:r="A1048576"/>',
+    '<c r="A1" x:r="A1048576"/>',
+    '<c axmlns:r="A1048576"/>',
+    `<c x=' r="A1' r="A1048576"/>`,
   ]) {
-    assert.equal(checkXlsx(zip(xml)), 'huge', xml)
+    assert.equal(checkXlsx(sheet(xml)), 'huge', xml)
   }
+})
+
+it('строки и ячейки без адреса считает по тегам', () => {
+  const cells = (n: number) => `<row>${'<c/>'.repeat(n)}</row>`
+  assert.equal(checkXlsx(sheet('<row/>'.repeat(5000))), 'ok')
+  assert.equal(checkXlsx(sheet('<row/>'.repeat(5001))), 'huge')
+  assert.equal(checkXlsx(sheet('<x:row></x:row>'.repeat(5001))), 'huge')
+  assert.equal(checkXlsx(sheet(cells(200) + cells(200))), 'ok')
+  assert.equal(checkXlsx(sheet(cells(201))), 'huge')
+})
+
+it('текст, похожий на адрес, в общих строках не мешает', () => {
+  assert.equal(
+    checkXlsx(zip('<sst><si><t>договор r="1e9"</t></si></sst>')),
+    'ok',
+  )
 })
 
 it('не архив и обрезанный архив', () => {

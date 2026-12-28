@@ -29,18 +29,36 @@ function endOfZip(data: Buffer) {
 const column = (letters: string) =>
   [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0)
 
-/** Адреса строк, ячеек и диапазонов: `r="B12"`, `r="12"`, `ref="A1:F20"`. */
-const ADDRESS = /(?<![\w:.-])(?:r|ref)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+/*
+  Библиотека отбрасывает префиксы («x:row» для неё «row»), а строкам и ячейкам
+  без адреса даёт следующий по порядку. Поэтому считаем и адреса, и сами теги.
+  Объявление «xmlns:r» есть в каждом файле, его и она адресом не считает.
+*/
+const ADDRESS =
+  /(?<![\w.-])(?<!(?<![\w:.-])xmlns:)(?:r|ref)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+const TAG = /<(?:[^\s<>/:]*:)?(row|c)(?=[\s/>])/g
 
-function farCell(xml: string) {
+/** Лист, который займёт больше разумного; непонятный адрес — тоже отказ. */
+function hugeSheet(xml: string) {
+  // Строки раскладываются только внутри sheetData; в прочих частях — тексты.
+  if (!xml.includes('sheetData')) return false
+  let rows = 0
+  let cells = 0
+  for (const [, tag] of xml.matchAll(TAG)) {
+    if (tag === 'row') {
+      rows++
+      cells = 0
+    } else cells++
+    if (rows > MAX_ROW || cells > MAX_COLUMN) return true
+  }
   for (const [, double, single] of xml.matchAll(ADDRESS)) {
     for (const cell of (double ?? single).split(':')) {
-      // «&#49;» — тоже цифра: прочитать нельзя, значит и пропускать нельзя.
-      if (cell.includes('&')) return true
-      const found = /^\$?([A-Z]*)\$?(\d*)$/i.exec(cell.trim())
-      if (!found) continue
-      if (Number(found[2]) > MAX_ROW) return true
-      if (column(found[1].toUpperCase()) > MAX_COLUMN) return true
+      // Только «B12», «12» и «B»: «1e9» и «&#49;» библиотека тоже прочтёт.
+      const found = /^([A-Z]{0,3})(\d{0,7})$/.exec(cell)
+      if (!found) return true
+      if (Number(found[2]) > MAX_ROW || column(found[1]) > MAX_COLUMN) {
+        return true
+      }
     }
   }
   return false
@@ -77,7 +95,7 @@ export function checkXlsx(data: Buffer): 'ok' | 'huge' | 'broken' {
         ? inflateRawSync(body, { maxOutputLength: left + 1 })
         : body
       left -= Math.max(xml.length, promised)
-      if (left < 0 || farCell(xml.toString('latin1'))) return 'huge'
+      if (left < 0 || hugeSheet(xml.toString('latin1'))) return 'huge'
       at +=
         46 +
         data.readUInt16LE(at + 28) +
