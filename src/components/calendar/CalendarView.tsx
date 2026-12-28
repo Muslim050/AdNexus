@@ -47,6 +47,7 @@ import { SlotDetails } from './SlotDetails'
 import { TimeGrid } from './TimeGrid'
 import {
   CALENDAR_VIEWS,
+  bannersHref,
   type CalendarSlot,
   type CalendarView as View,
   type ListPeriod,
@@ -262,7 +263,7 @@ export function CalendarView({
           </h2>
 
           {/* На телефоне — второй строкой во всю ширину: режим, группы, бронь. */}
-          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto sm:flex-wrap">
+          <div className="flex w-full items-center gap-2 flex-wrap sm:ml-auto sm:w-auto">
             <span className="eyebrow hidden text-ink-muted 2xl:block">
               {visible.length} {plural(visible.length)}
             </span>
@@ -313,6 +314,14 @@ export function CalendarView({
                 </Link>
               ))}
             </div>
+            {can(user, 'banners.read') && (
+              <Link
+                href={bannersHref(anchor)}
+                className="flex h-9 items-center border border-ink/20 px-2.5 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring sm:px-3.5"
+              >
+                Баннеры
+              </Link>
+            )}
             {panelHidden && (
               <Button
                 size="sm"

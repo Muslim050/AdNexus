@@ -1,5 +1,5 @@
 import { formatDay, formatPeriod } from './dates'
-import { addDays } from './week'
+import { addDays, todayTashkent } from './week'
 
 /** Продукт считают обычными показами (CPM) или видимыми (vCPM). */
 export const BANNER_MEASURES = ['cpm', 'vcpm'] as const
@@ -228,11 +228,15 @@ export interface BannerFact {
   /** Всего с начала периода. */
   impressions: number
   measuredOn: string
+  /** ISO-время записи. */
+  createdAt: string
 }
 
 /**
  * Что вышло по факту. `short` — недобор, известен только с итоговым замером:
- * на последний день периода или позже. Что с ним делать, решает договор.
+ * число на последний день периода или позже, внесённое, когда показ уже
+ * кончился. Внесли в сам последний день — показ ещё шёл, и это не итог. Что
+ * делать с недобором, решает договор.
  */
 export function bannerResult(
   banner: { units: number; startDate: string; endDate: string },
@@ -242,18 +246,124 @@ export function bannerResult(
   const plan = banner.units * BANNER_UNIT
   const over = banner.endDate < today
   if (!fact) return { state: over ? 'unknown' : 'waiting', plan } as const
-  const final = fact.measuredOn >= banner.endDate
+  const final =
+    fact.measuredOn >= banner.endDate &&
+    todayTashkent(new Date(fact.createdAt)) > banner.endDate
   return {
     state: final ? 'final' : over ? 'unfinished' : 'running',
     plan,
     shown: fact.impressions,
     short: final ? Math.max(0, plan - fact.impressions) : null,
     /** Сколько ждали бы к дню замера при ровном показе. */
-    expected: final
-      ? plan
-      : Math.round(
-          (plan * daysIn(banner.startDate, fact.measuredOn)) /
-            daysIn(banner.startDate, banner.endDate),
-        ),
+    expected:
+      fact.measuredOn >= banner.endDate
+        ? plan
+        : Math.round(
+            (plan * daysIn(banner.startDate, fact.measuredOn)) /
+              daysIn(banner.startDate, banner.endDate),
+          ),
   } as const
+}
+
+export type BannerResult = ReturnType<typeof bannerResult>
+
+/** Факт одной строкой — в календаре и в карточке заказа. */
+export function resultText(result: BannerResult, measuredOn = ''): string {
+  if (result.shown === undefined) {
+    return result.state === 'unknown'
+      ? 'Показ закончился, факт не внесён'
+      : 'Показы ещё не внесены'
+  }
+  const shown = `Показано ${number(result.shown)} из ${number(result.plan)}`
+  if (result.state === 'final') {
+    return result.short
+      ? `${shown}, недобор ${number(result.short)}`
+      : `${shown}, план выполнен`
+  }
+  return (
+    `${shown} на ${formatDay(measuredOn)}` +
+    (result.state === 'unfinished' ? ', итогового замера нет' : '')
+  )
+}
+
+/** Ждёт ли факт сотрудника: показ кончился, а итога нет или он с недобором. */
+export const needsLook = (result: BannerResult) =>
+  result.state === 'unknown' ||
+  result.state === 'unfinished' ||
+  (result.state === 'final' && !!result.short)
+
+/* ------------------------------- календарь ------------------------------- */
+
+const later = (a: string, b: string) => (a > b ? a : b)
+const earlier = (a: string, b: string) => (a < b ? a : b)
+
+/**
+ * Полоски месяца: с какой по какую колонку (с единицы, `to` — за последней) и в
+ * какой строке, чтобы показы на одни дни не легли друг на друга.
+ */
+export function toBars<T extends Period>(
+  sales: T[],
+  from: string,
+  to: string,
+): (T & { from: number; to: number; lane: number })[] {
+  const ends: string[] = []
+  return sales
+    .filter((s) => s.startDate <= to && s.endDate >= from)
+    .sort((a, b) =>
+      a.startDate === b.startDate
+        ? b.endDate.localeCompare(a.endDate)
+        : a.startDate.localeCompare(b.startDate),
+    )
+    .map((s) => {
+      const start = later(s.startDate, from)
+      const end = earlier(s.endDate, to)
+      const free = ends.findIndex((day) => day < start)
+      const lane = free < 0 ? ends.length : free
+      ends[lane] = end
+      return {
+        ...s,
+        from: daysIn(from, start),
+        to: daysIn(from, end) + 1,
+        lane: lane + 1,
+      }
+    })
+}
+
+/**
+ * Итог места за месяц словами. Ёмкости нет — так и пишем: ноль значил бы, что
+ * показов не бывает.
+ */
+export function monthNotes(use: PoolUse, from: string, to: string) {
+  const { capacity, sold, free, over, missing } = poolTotals(use, from, to)
+  const nothing = !use.capacity.some(
+    (c) => c.startDate <= to && c.endDate >= from,
+  )
+  const soldText = sold ? `продано ${number(sold)}` : 'ничего не продано'
+  const clipped = use.booked
+    .filter((b) => b.startDate <= to && b.endDate >= from)
+    .map((b) => ({
+      ...b,
+      startDate: later(b.startDate, from),
+      endDate: earlier(b.endDate, to),
+    }))
+  return {
+    total: nothing
+      ? `Ёмкость на этот месяц не внесена, ${soldText}`
+      : `Ёмкость ${number(capacity)}, ${soldText}`,
+    over: over > 0 ? `Перепродано на ${number(over)}` : '',
+    free: nothing
+      ? ''
+      : free > 0
+        ? // Перепродан один день — свободны могут быть другие.
+          `Свободно ${number(free)}${over > 0 ? ' в остальные дни' : ''}`
+        : over > 0
+          ? ''
+          : 'Свободных показов нет',
+    /** Внесена не на все дни; пусто — на все или ни на один. */
+    missing:
+      !nothing && missing.length
+        ? `Ёмкость не внесена: ${periodsText(missing)}`
+        : '',
+    uncovered: soldWithoutCapacity({ capacity: use.capacity, booked: clipped }),
+  }
 }

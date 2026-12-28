@@ -1,15 +1,31 @@
 import 'server-only'
-import { asc, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  sql,
+} from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
+  advertisers,
   bannerCapacity,
+  bannerFacts,
   bannerPoolFormats,
   bannerPools,
+  orderItems,
   orderServices,
+  orders,
   placementFormats,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
 import { toPeriods, type BannerIssue, type BannerMeasure } from '@/lib/banners'
+import { ownContract, visibleOrders } from './clientScope'
 
 /** Показы баннера, которые ставят на место. */
 export interface PlannedBanner {
@@ -270,3 +286,140 @@ export async function listPools() {
 }
 
 export type PoolRow = Awaited<ReturnType<typeof listPools>>[number]
+
+/* ---------------------------------- факт --------------------------------- */
+
+/**
+ * Показы по факту, новые версии сверху: действует первая. Число внутреннее —
+ * спрашивать только для сотрудников.
+ */
+export async function factsOf(serviceIds: string[]) {
+  if (!serviceIds.length) return new Map<string, BannerFactRow[]>()
+  const rows = await getDb()
+    .select({
+      id: bannerFacts.id,
+      serviceId: bannerFacts.serviceId,
+      version: bannerFacts.version,
+      impressions: bannerFacts.impressions,
+      measuredOn: bannerFacts.measuredOn,
+      source: bannerFacts.source,
+      createdBy: bannerFacts.createdBy,
+      createdAt: bannerFacts.createdAt,
+    })
+    .from(bannerFacts)
+    .where(inArray(bannerFacts.serviceId, serviceIds))
+    .orderBy(desc(bannerFacts.version))
+  const found = new Map<string, BannerFactRow[]>()
+  for (const { serviceId, createdAt, ...fact } of rows) {
+    const own = found.get(serviceId) ?? []
+    own.push({ ...fact, createdAt: createdAt.toISOString() })
+    found.set(serviceId, own)
+  }
+  return found
+}
+
+export interface BannerFactRow {
+  id: string
+  version: number
+  impressions: number
+  measuredOn: string
+  source: string
+  createdBy: string
+  createdAt: string
+}
+
+/**
+ * Занятость мест за период: ёмкость, продажи и факт. Сумм нет ни у кого; заказ
+ * называем только тому, кому он доступен.
+ */
+export async function bannerSales(from: string, to: string) {
+  const user = await requireRight('banners.read')
+  const db = getDb()
+  const [pools, capacity, rows] = await Promise.all([
+    db
+      .select({
+        id: bannerPools.id,
+        place: bannerPools.place,
+        device: bannerPools.device,
+        isActive: bannerPools.isActive,
+      })
+      .from(bannerPools)
+      .orderBy(
+        asc(bannerPools.position),
+        asc(bannerPools.place),
+        sql`${bannerPools.device} = 'desktop'`,
+      ),
+    db
+      .select({
+        poolId: bannerCapacity.poolId,
+        startDate: bannerCapacity.startDate,
+        endDate: bannerCapacity.endDate,
+        impressions: bannerCapacity.impressions,
+      })
+      .from(bannerCapacity)
+      .where(
+        and(
+          isNull(bannerCapacity.voidedAt),
+          lte(bannerCapacity.startDate, to),
+          gte(bannerCapacity.endDate, from),
+        ),
+      ),
+    db
+      .select({
+        id: orderServices.id,
+        poolId: sql<string>`${orderServices.poolId}`,
+        product: orderServices.name,
+        measure: sql<BannerMeasure>`${placementFormats.banner}`,
+        units: orderServices.quantity,
+        startDate: sql<string>`${orderServices.startDate}::text`,
+        endDate: orderServices.dueDate,
+        load: sql<number>`${orderServices.poolLoad}`.mapWith(Number),
+        client: advertisers.name,
+        campaign: orders.campaignName,
+        orderId: orders.id,
+        orderNumber: orders.number,
+        opens: sql<boolean>`${visibleOrders(user) ?? sql`true`}`,
+        /** Вносит факт: редактор — любой, менеджер — своих клиентов. */
+        canFact: sql<boolean>`${ownContract(orders.contractId, user, 'facts.write') ?? sql`true`}`,
+      })
+      .from(orderServices)
+      .innerJoin(orderItems, eq(orderItems.id, orderServices.orderItemId))
+      .innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .innerJoin(advertisers, eq(advertisers.id, orders.advertiserId))
+      .innerJoin(
+        placementFormats,
+        eq(placementFormats.id, orderServices.formatId),
+      )
+      .where(
+        and(
+          isNotNull(orderServices.poolId),
+          lte(orderServices.startDate, to),
+          gte(orderServices.dueDate, from),
+        ),
+      )
+      .orderBy(
+        asc(orderServices.startDate),
+        asc(orderServices.dueDate),
+        asc(orderServices.id),
+      ),
+  ])
+  const facts = await factsOf(rows.map((r) => r.id))
+  const sales = rows.map(({ opens, orderId, orderNumber, ...r }) => ({
+    ...r,
+    order: opens ? { id: orderId, number: orderNumber } : null,
+    facts: facts.get(r.id) ?? [],
+  }))
+  return (
+    pools
+      .map((p) => ({
+        ...p,
+        capacity: capacity.filter((c) => c.poolId === p.id),
+        booked: sales.filter((s) => s.poolId === p.id),
+      }))
+      // Отключённое место показываем, пока на нём есть проданное.
+      .filter((p) => p.isActive || p.booked.length > 0)
+  )
+}
+
+export type BannerPlace = Awaited<ReturnType<typeof bannerSales>>[number]
+export type BannerSale = BannerPlace['booked'][number]

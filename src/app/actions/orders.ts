@@ -17,6 +17,7 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import { getDb } from '@/db'
 import {
   ORDER_OFFER_INDEX,
+  bannerFacts,
   bookingEvents,
   bookingFacts,
   bookingMaterials,
@@ -945,6 +946,8 @@ async function removeItems(
   const asSeen = and(
     notExists(unseenDone),
     sql`(${sameItems})`,
+    // Показы баннера — тоже: внешний ключ оборвал бы запись ошибкой.
+    sql`not exists (select 1 from ${bannerFacts} f join ${orderServices} s on s.id = f.service_id where s.order_item_id in (${scope}))`,
     // Понесённые расходы не стираем: сначала их удаляют сами.
     sql`not exists (${costsOn(orderId, scope)})`,
   )
@@ -1075,7 +1078,7 @@ async function removalRefusal(
         itemId ? eq(orderItems.id, itemId) : undefined,
       ),
     )
-  const [items, done, facts, costs] = await Promise.all([
+  const [items, done, facts, shows, costs] = await Promise.all([
     db
       .select({ id: orderItems.id })
       .from(orderItems)
@@ -1102,6 +1105,15 @@ async function removalRefusal(
           itemId ? eq(orderItems.id, itemId) : undefined,
         ),
       ),
+    db
+      .select({ name: orderServices.name })
+      .from(orderServices)
+      .where(
+        and(
+          inArray(orderServices.orderItemId, scope),
+          sql`exists (select 1 from ${bannerFacts} f where f.service_id = ${orderServices.id})`,
+        ),
+      ),
     db.execute(costsOn(orderId, scope)),
   ])
   if (itemId ? !items.some((i) => i.id === itemId) : !items.length) {
@@ -1117,6 +1129,9 @@ async function removalRefusal(
     return `Уже выполнены услуги: ${done.map((s) => `«${s.name}»`).join(', ')}. Проверьте заказ и подтвердите ещё раз`
   }
   if (facts.length) return 'Есть факт выхода — сначала удалите его'
+  if (shows.length) {
+    return `Внесены показы баннера: ${shows.map((s) => `«${s.name}»`).join(', ')} — сначала удалите факт`
+  }
   // Кому затраты не видны, о них не говорим.
   if (costs.rows.length) {
     const what = itemId ? 'снять позицию' : 'отменить заказ'

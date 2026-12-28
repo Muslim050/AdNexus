@@ -99,6 +99,7 @@ describe('права ролей', () => {
         ['bookings.status', 'catalog.read', 'money.read', 'banners.read'],
       ],
       ['banners.write', ['catalog.read', 'banners.read']],
+      ['facts.write', ['banners.read']],
       ['clients.assign', ['bookings.status', 'clients.read']],
       ['catalog.read', ['money.read']],
       ['catalog.write', ['catalog.read']],

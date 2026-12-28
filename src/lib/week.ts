@@ -66,10 +66,11 @@ export function isIsoDate(value: unknown): value is string {
   )
 }
 
-export function todayTashkent(): string {
+/** «Сегодня» по Ташкенту или день другого момента. */
+export function todayTashkent(at = new Date()): string {
   // en-CA даёт ровно YYYY-MM-DD.
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(
-    new Date(),
+    at,
   )
 }
 

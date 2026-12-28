@@ -71,7 +71,12 @@ interface OrderParts {
     /** Внесённый факт; null — ещё не вышла или факт не внесли. */
     outcome: FactOutcome | null
   }[]
-  services: { dueDate: string; done: boolean }[]
+  services: {
+    dueDate: string
+    done: boolean
+    /** Показ с периодом: он кончается сам, и прошедший день — не срыв срока. */
+    isBanner?: boolean
+  }[]
   /** «Оплатить до» заказа. */
   paymentDue: string | null
 }
@@ -91,18 +96,23 @@ export function orderSummary(
   const released = publications.filter((p) => p.outcome === 'published').length
   const missed = publications.filter((p) => p.outcome === 'missed').length
   const done = services.filter((s) => s.done).length
+  const isEnded = (s: OrderParts['services'][number]) =>
+    !s.done && !!s.isBanner && s.dueDate < today
+  /** Показы кончились, а «Выполнено» ещё не отметили. */
+  const ended = services.filter(isEnded).length
   const waiting = [
     ...publications.filter((p) => !p.outcome).map((p) => p.date),
-    ...services.filter((s) => !s.done).map((s) => s.dueDate),
+    ...services.filter((s) => !s.done && !isEnded(s)).map((s) => s.dueDate),
   ].sort()
 
-  const state: OrderState = waiting.length
-    ? released + missed + done > 0
-      ? 'running'
-      : 'planned'
-    : missed > 0
-      ? 'missed'
-      : 'completed'
+  const state: OrderState =
+    waiting.length + ended
+      ? released + missed + done > 0
+        ? 'running'
+        : 'planned'
+      : missed > 0
+        ? 'missed'
+        : 'completed'
 
   // Впереди ничего нет, а не всё сделано — показываем самое давнее.
   const next = waiting.find((d) => d >= today) ?? waiting[0] ?? null
@@ -127,6 +137,7 @@ export function orderSummary(
     done,
     services: services.length,
     nextDate: next,
+    ended,
     overdue: next !== null && next < today,
     total: sumMoney(items.map((i) => Number(i.amount))),
     /** Сумма позиций без публикаций. */

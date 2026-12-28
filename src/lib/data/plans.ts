@@ -29,6 +29,7 @@ import { orderSummary } from '@/lib/orderPlan'
 import { isUuid } from '@/lib/packages'
 import { isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
+import { factsOf } from './banners'
 import { bookingsQuery, withDetails } from './bookings'
 import { visibleOrders } from './clientScope'
 import { advancesOf, itemPaidSql, listPayments, paidSql } from './payments'
@@ -199,6 +200,7 @@ export async function listPlans({
             services: own(services).map((s) => ({
               dueDate: s.dueDate,
               done: s.doneAt !== null,
+              isBanner: s.startDate !== null,
             })),
             paymentDue: o.paymentDue,
           },
@@ -233,6 +235,9 @@ export async function orderPlan(id: string) {
     ),
     advancesOf([order.contractId]),
   ])
+  const facts = internal
+    ? await factsOf(services.filter((s) => s.startDate).map((s) => s.id))
+    : null
   return {
     ...order,
     createdAt: order.createdAt.toISOString(),
@@ -254,6 +259,8 @@ export async function orderPlan(id: string) {
           dueDate: s.dueDate,
           /** Первый день показа; null — не баннер. */
           startDate: s.startDate,
+          /** Показы по факту; null — не баннер или смотрит клиент. */
+          facts: facts && s.startDate ? (facts.get(s.id) ?? []) : null,
           doneAt: s.doneAt?.toISOString() ?? null,
           // Кто отметил — внутренняя кухня площадки.
           doneBy: internal ? s.doneBy : '',
@@ -272,6 +279,7 @@ export async function orderPlan(id: string) {
         services: services.map((s) => ({
           dueDate: s.dueDate,
           done: s.doneAt !== null,
+          isBanner: s.startDate !== null,
         })),
         paymentDue: order.paymentDue,
       },

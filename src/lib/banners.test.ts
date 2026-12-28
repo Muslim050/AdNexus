@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   bannerResult,
+  monthNotes,
+  needsLook,
+  resultText,
+  toBars,
   deviceOf,
   freeOn,
   inMeasure,
@@ -153,8 +157,18 @@ it('отказ называет остаток в показах продукт�
 
 describe('факт и недобор', () => {
   const banner = { units: 310, ...JAN }
-  const result = (impressions: number, measuredOn: string, today: string) =>
-    bannerResult(banner, { impressions, measuredOn }, today)
+  /** Без `entered` число внесли сегодня. */
+  const result = (
+    impressions: number,
+    measuredOn: string,
+    today: string,
+    entered = today,
+  ) =>
+    bannerResult(
+      banner,
+      { impressions, measuredOn, createdAt: `${entered}T10:00:00+05:00` },
+      today,
+    )
 
   it('недобор — только с итоговым замером', () => {
     assert.equal(result(300_000, '2027-01-31', '2027-02-01').short, 10_000)
@@ -175,8 +189,157 @@ describe('факт и недобор', () => {
     assert.deepEqual([now.state, now.short], ['unfinished', null])
   })
 
+  it('внесённое в последний день — ещё не итог, и завтра тоже', () => {
+    const now = result(300_000, '2027-01-31', '2027-01-31')
+    assert.deepEqual(
+      [now.state, now.short, now.expected],
+      ['running', null, 310_000],
+    )
+    const next = result(300_000, '2027-01-31', '2027-02-01', '2027-01-31')
+    assert.deepEqual([next.state, next.short], ['unfinished', null])
+    // Полночь — по Ташкенту: в UTC ещё 31 января.
+    const midnight = {
+      impressions: 300_000,
+      measuredOn: '2027-01-31',
+      createdAt: '2027-01-31T19:00:00Z',
+    }
+    assert.equal(bannerResult(banner, midnight, '2027-02-01').short, 10_000)
+    // Замер накануне конца итоговым не станет.
+    assert.equal(
+      result(300_000, '2027-01-30', '2027-02-01').state,
+      'unfinished',
+    )
+  })
+
+  it('строка факта и что требует внимания', () => {
+    const line = (
+      fact: { impressions: number; measuredOn: string } | null,
+      today: string,
+    ) => {
+      const r = bannerResult(
+        banner,
+        fact && { ...fact, createdAt: `${today}T10:00:00+05:00` },
+        today,
+      )
+      return [resultText(r, fact?.measuredOn).replace(/\s/g, ' '), needsLook(r)]
+    }
+    const end = (impressions: number) => ({
+      impressions,
+      measuredOn: '2027-01-31',
+    })
+    const cases: [ReturnType<typeof line>, string, boolean][] = [
+      [line(null, '2027-01-31'), 'Показы ещё не внесены', false],
+      [line(null, '2027-02-01'), 'Показ закончился, факт не внесён', true],
+      [
+        line({ impressions: 0, measuredOn: '2027-01-02' }, '2027-01-03'),
+        'Показано 0 из 310 000 на 02.01.2027',
+        false,
+      ],
+      [
+        line({ impressions: 5000, measuredOn: '2027-01-02' }, '2027-02-01'),
+        'Показано 5 000 из 310 000 на 02.01.2027, итогового замера нет',
+        true,
+      ],
+      [
+        line(end(309_999), '2027-02-01'),
+        'Показано 309 999 из 310 000, недобор 1',
+        true,
+      ],
+      [
+        line(end(310_000), '2027-02-01'),
+        'Показано 310 000 из 310 000, план выполнен',
+        false,
+      ],
+    ]
+    for (const [got, text, look] of cases) assert.deepEqual(got, [text, look])
+  })
+
   it('без замера — не ноль', () => {
     assert.equal(bannerResult(banner, null, '2027-01-31').state, 'waiting')
     assert.equal(bannerResult(banner, null, '2027-02-01').state, 'unknown')
+  })
+})
+
+describe('месяц в календаре', () => {
+  const [from, to] = ['2027-01-01', '2027-01-31']
+  const sale = (startDate: string, endDate: string, load = 31_000) => ({
+    startDate,
+    endDate,
+    load,
+  })
+  const place = (sales: ReturnType<typeof sale>[]) =>
+    toBars(sales, from, to).map((b) => [b.from, b.to, b.lane])
+
+  it('полоски: края месяца, один день, стык и пересечение', () => {
+    assert.deepEqual(
+      place([
+        sale('2026-12-20', '2027-01-10'),
+        sale('2027-01-10', '2027-01-10'),
+        sale('2027-01-11', '2027-02-05'),
+      ]),
+      [
+        [1, 11, 1],
+        [10, 11, 2],
+        [11, 32, 1],
+      ],
+    )
+    assert.deepEqual(
+      place([
+        sale('2026-12-01', '2026-12-31'),
+        sale('2027-02-01', '2027-02-02'),
+      ]),
+      [],
+    )
+  })
+
+  const notes = (
+    impressions: number | null,
+    booked: ReturnType<typeof sale>[],
+    endDate = to,
+  ) => {
+    const n = monthNotes(
+      {
+        capacity:
+          impressions === null
+            ? []
+            : [{ startDate: from, endDate, impressions }],
+        booked,
+      },
+      from,
+      to,
+    )
+    return JSON.parse(JSON.stringify(n).replace(/\u00a0|\u202f/g, ' '))
+  }
+
+  it('ёмкость, продано и свободно — словами', () => {
+    const n = notes(62_000, [sale(from, to)])
+    assert.equal(n.total, 'Ёмкость 62 000, продано 31 000')
+    assert.deepEqual([n.free, n.over, n.missing], ['Свободно 31 000', '', ''])
+    assert.equal(notes(31_000, [sale(from, to)]).free, 'Свободных показов нет')
+    assert.equal(notes(62_000, []).total, 'Ёмкость 62 000, ничего не продано')
+  })
+
+  it('перепродано: весь месяц и один день', () => {
+    const all = notes(31_000, [sale(from, to, 62_000)])
+    assert.deepEqual([all.over, all.free], ['Перепродано на 31 000', ''])
+    const day = notes(31_000, [sale(from, from, 1500)])
+    assert.deepEqual(
+      [day.over, day.free],
+      ['Перепродано на 500', 'Свободно 30 000 в остальные дни'],
+    )
+  })
+
+  it('ёмкости нет — это не ноль', () => {
+    const n = notes(null, [sale('2026-12-31', '2027-01-02', 3000)])
+    assert.equal(n.total, 'Ёмкость на этот месяц не внесена, продано 2 000')
+    assert.deepEqual([n.free, n.over, n.missing], ['', '', ''])
+    // Дни других месяцев сюда не попадают.
+    assert.deepEqual(n.uncovered, [{ startDate: from, endDate: '2027-01-02' }])
+  })
+
+  it('ёмкость на часть месяца — остальные дни названы', () => {
+    const n = notes(10_000, [], '2027-01-10')
+    assert.equal(n.missing, 'Ёмкость не внесена: 11.01.2027 — 31.01.2027')
+    assert.equal(n.free, 'Свободно 10 000')
   })
 })

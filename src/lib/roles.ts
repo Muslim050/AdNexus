@@ -126,7 +126,7 @@ export const RIGHTS = {
     all: STAFF,
   },
   'facts.write': {
-    label: 'Вносить факт публикации',
+    label: 'Вносить факт публикации и показы баннера',
     all: [...CONTENT, 'data'],
     own: ['manager'],
   },
