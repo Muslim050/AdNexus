@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
-import { readSheet } from 'read-excel-file/node'
+import { readSheet } from 'read-excel-file/universal-single-thread'
 import {
   MAX_STATEMENT_BYTES,
   MAX_STATEMENT_ROWS,
@@ -8,6 +8,7 @@ import {
   headerIndex,
   type Cell,
 } from './statement'
+import { checkXlsx } from './xlsxLimits'
 
 export interface StatementFile {
   name: string
@@ -39,8 +40,18 @@ export async function readStatementFile(
     return { error: 'Файл больше 900 КБ. Выгрузите выписку за меньший период' }
   }
   const bytes = Buffer.from(await value.arrayBuffer())
+  const isZip = bytes.subarray(0, 2).toString('latin1') === 'PK'
+  const size = isZip ? checkXlsx(bytes) : 'ok'
+  if (size === 'broken') return { error: REFUSED.INVALID_ZIP }
+  if (size === 'huge') {
+    return {
+      error:
+        'Таблица слишком большая. Скопируйте только строки выписки в новый файл Excel',
+    }
+  }
   let sheet: Cell[][]
   try {
+    // Этот вход распаковывает по оглавлению архива — тому же, что проверили.
     sheet = await readSheet(bytes)
   } catch (err) {
     const code = (err as { code?: string }).code ?? ''

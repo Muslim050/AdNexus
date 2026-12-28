@@ -179,6 +179,17 @@ describe('просмотр выписки', () => {
     assert.ok((await ask(await statement([{ credit: 1 }]), 'счёт'))?.account)
   })
 
+  it('ячейку на краю листа не разбирает', async () => {
+    const sheet: { value: string }[][] = Array.from({ length: 5001 }, () => [])
+    sheet[5000] = [{ value: 'край' }]
+    const bytes = await writeExcelFile(sheet).toBuffer()
+    const file = new File([new Uint8Array(bytes)], 'a.xlsx')
+    const state = await as(finance, () =>
+      previewStatement(form({ account: newAccount() }, file)),
+    )
+    assert.match(state.errors?.file ?? '', /слишком большая/)
+  })
+
   it('предел строк: ровно столько — можно, на одну больше — нет', async () => {
     const lines = (n: number) =>
       Array.from({ length: n }, (_, i) => ({ ref: `${i}`, credit: 1 }))
