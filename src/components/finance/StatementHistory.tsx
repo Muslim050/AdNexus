@@ -32,7 +32,7 @@ export function StatementHistory({ imports }: { imports: StatementImport[] }) {
           <tbody>
             {imports.map((i) => (
               <Tr key={i.id}>
-                <Td className="font-semibold text-ink [overflow-wrap:anywhere]">
+                <Td className="min-w-44 font-semibold text-ink [overflow-wrap:anywhere]">
                   {i.fileName}
                 </Td>
                 <Td className="font-mono text-[12px] tnum">{i.account}</Td>
