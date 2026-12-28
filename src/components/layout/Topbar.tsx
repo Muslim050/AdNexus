@@ -47,7 +47,7 @@ export function Topbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-forest-line bg-forest text-white">
-      <div className="mx-auto flex h-16 max-w-[1344px] items-stretch gap-2 px-4 sm:px-6 xl:gap-4">
+      <div className="mx-auto flex h-16 max-w-[1344px] items-stretch gap-2 px-4 sm:px-6 xl:gap-3">
         <button
           onClick={onBurger}
           aria-label={mobileNavOpen ? 'Закрыть меню' : 'Открыть меню'}
@@ -66,15 +66,16 @@ export function Topbar({
 
         <DesktopNav />
 
-        <div className="ml-auto flex items-center gap-1">
+        {/* Не хватило места — сжимается имя, а не вылезает вся шапка. */}
+        <div className="ml-auto flex min-w-0 items-center gap-1">
           {bell}
 
-          <div className="relative" ref={ref}>
+          <div className="relative min-w-0" ref={ref}>
             <button
               onClick={() => setMenu((v) => !v)}
               aria-expanded={menu}
               className={cn(
-                'flex items-center gap-2.5 py-1 pl-1 pr-2 transition-colors hover:bg-white/5 focus-ring',
+                'flex max-w-full items-center gap-2.5 py-1 pl-1 pr-2 transition-colors hover:bg-white/5 focus-ring',
                 menu && 'bg-white/5',
               )}
             >
@@ -90,7 +91,7 @@ export function Topbar({
               <ChevronDown
                 size={15}
                 className={cn(
-                  'text-white/50 transition-transform',
+                  'shrink-0 text-white/50 transition-transform',
                   menu && 'rotate-180',
                 )}
               />

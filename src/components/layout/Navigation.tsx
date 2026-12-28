@@ -16,7 +16,8 @@ const isActive = (pathname: string, href: string) =>
 
 /**
  * Разделы в строку, на тёмной шапке. Выбранный — светлый текст
- * с мятной планкой по нижнему краю шапки.
+ * с мятной планкой по нижнему краю шапки. Без номеров: шесть разделов с ними
+ * шире самой шапки.
  */
 export function DesktopNav() {
   const items = useNavItems()
@@ -24,7 +25,7 @@ export function DesktopNav() {
 
   return (
     <nav className="hidden h-full items-stretch xl:flex">
-      {items.map((it, index) => {
+      {items.map((it) => {
         const active = isActive(pathname, it.href)
         return (
           <Link
@@ -32,20 +33,10 @@ export function DesktopNav() {
             href={it.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'group relative flex items-center gap-2 px-3 text-[13px] font-semibold transition-colors focus-ring',
+              'group relative flex items-center px-2.5 text-[13px] font-semibold transition-colors focus-ring',
               active ? 'text-white' : 'text-white/70 hover:text-white',
             )}
           >
-            <span
-              className={cn(
-                'font-mono text-[10px] font-semibold tracking-wider transition-colors',
-                active
-                  ? 'text-lime-300'
-                  : 'text-white/50 group-hover:text-white/70',
-              )}
-            >
-              {sectionNo(index)}
-            </span>
             <span className="whitespace-nowrap">{it.label}</span>
             <NavBar active={active} />
           </Link>
@@ -61,7 +52,7 @@ function NavBar({ active }: { active: boolean }) {
   return (
     <span
       className={cn(
-        'absolute inset-x-3 bottom-0 h-[3px] transition-colors',
+        'absolute inset-x-2.5 bottom-0 h-[3px] transition-colors',
         active
           ? 'bg-lime-300'
           : pending

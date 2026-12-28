@@ -166,6 +166,8 @@ describe('серверные действия', () => {
       creditBooking: 'payments.write',
       returnToAdvance: 'payments.remove',
       deletePayment: 'payments.remove',
+      previewStatement: 'statements.import',
+      importStatement: 'statements.import',
       addCost: 'costs.write',
       deleteCost: 'costs.write',
       setCostApproved: 'costs.approve',

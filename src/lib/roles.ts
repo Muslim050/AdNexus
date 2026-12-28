@@ -155,6 +155,11 @@ export const RIGHTS = {
     label: 'Снимать зачёты и удалять поступления',
     all: ['admin', 'finance'],
   },
+  // Менеджеру нельзя: в выписке платежи и чужих клиентов.
+  'statements.import': {
+    label: 'Загружать банковскую выписку',
+    all: ['admin', 'finance'],
+  },
   'payments.overdue': {
     label: 'Получать просрочки оплаты в списке дел',
     all: ['admin', 'director', 'finance'],

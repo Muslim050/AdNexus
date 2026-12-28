@@ -1,6 +1,5 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
 import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
@@ -33,6 +32,7 @@ import {
   text,
   type FormState,
 } from '@/lib/forms'
+import { refreshMoney } from '@/lib/data/refreshMoney'
 import { isUuid } from '@/lib/packages'
 import { sumMoney } from '@/lib/orderPlan'
 import type { SessionUser } from '@/lib/roles'
@@ -41,17 +41,6 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 const PAYMENT_GONE = 'Поступление уже удалено'
 const ORDER_GONE = 'Заказ не найден — возможно, его уже отменили'
-
-function refresh() {
-  revalidatePath('/today')
-  revalidatePath('/calendar')
-  revalidatePath('/orders')
-  revalidatePath('/orders/plans')
-  revalidatePath('/orders/plans/[id]', 'page')
-  revalidatePath('/orders/finance')
-  revalidatePath('/orders/finance/[contractId]', 'page')
-  revalidatePath('/facts')
-}
 
 /** Поля поступления — одни для брони и заказа. */
 function readPayment(fd: FormData) {
@@ -130,7 +119,7 @@ async function record(
   if (!values) return state
   const before = await repeated(values.requestKey, user)
   if (before) {
-    refresh()
+    refreshMoney()
     return before
   }
   let result: FormState
@@ -140,7 +129,7 @@ async function record(
     if (!isUniqueViolation(err, PAYMENT_REQUEST_INDEX)) throw err
     result = { error: 'Не удалось внести оплату. Попробуйте ещё раз' }
   }
-  refresh()
+  refreshMoney()
   return result.ok
     ? result
     : ((await repeated(values.requestKey, user)) ?? result)
@@ -326,7 +315,7 @@ export async function addOrderPayment(
 /* ---------------------------------- аванс --------------------------------- */
 
 const credited = (rows: { amount: string }[]): FormState => {
-  refresh()
+  refreshMoney()
   const amount = sumMoney(rows.map((r) => Number(r.amount)))
   return amount
     ? { ok: true, message: `Из аванса зачтено ${formatSum(amount)}` }
@@ -397,7 +386,7 @@ export async function returnToAdvance(id: string): Promise<FormState> {
       .where(eq(paymentAllocations.id, id))
       .returning({ amount: paymentAllocations.amount }),
   ])
-  refresh()
+  refreshMoney()
   return removed.length
     ? {
         ok: true,
@@ -435,7 +424,7 @@ export async function deletePayment(
       .returning({ id: payments.id }),
     db.select({ id: payments.id }).from(payments).where(eq(payments.id, id)),
   ])
-  refresh()
+  refreshMoney()
   if (removed.length) return { ok: true, message: 'Поступление удалено' }
   return {
     error: left.length

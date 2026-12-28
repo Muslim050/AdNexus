@@ -1,0 +1,2 @@
+DROP INDEX "statement_rows_operation_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "statement_rows_operation_unique" ON "statement_rows" USING btree ("account","ref","day","amount","payer") WHERE "statement_rows"."payment_id" is not null and "statement_rows"."ref" <> '';
