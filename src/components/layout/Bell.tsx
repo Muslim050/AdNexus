@@ -46,7 +46,7 @@ export function Bell({ items }: { items: AttentionItem[] | null }) {
               ? `Ваши дела: ${total}`
               : 'Дел нет'
         }
-        className="relative flex h-10 w-10 items-center justify-center text-white/70 transition-colors hover:bg-white/5 hover:text-white data-popup-open:bg-white/5 data-popup-open:text-white focus-ring"
+        className="relative flex h-10 w-10 shrink-0 items-center justify-center text-white/70 transition-colors hover:bg-white/5 hover:text-white data-popup-open:bg-white/5 data-popup-open:text-white focus-ring"
       >
         <BellIcon size={18} aria-hidden="true" />
         {total > 0 && (
