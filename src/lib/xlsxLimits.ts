@@ -33,7 +33,9 @@ const column = (letters: string) =>
   Лист принимаем, только если он весь из простых тегов, которые любой разборщик
   прочтёт одинаково: угадывать, как библиотека поймёт кривой XML, ненадёжно.
 */
-const NAME = `[^\\s<>/="'!?]+`
+// Двоеточие одно: имена вроде «x:y:r» библиотека обрезает в несколько шагов.
+const WORD = `[^\\s<>/="'!?:]+`
+const NAME = `${WORD}(?::${WORD})?`
 const VALUE = `"[^"<>]*"|'[^'<>]*'`
 const TOKEN = new RegExp(
   [
@@ -48,11 +50,7 @@ const TOKEN = new RegExp(
 const ATTRIBUTES = new RegExp(`(${NAME})=(${VALUE})`, 'g')
 
 /** Имя без префикса — так же, как его обрезает библиотека. */
-function plainName(name: string, attribute = false) {
-  let colon = name.indexOf(':')
-  if (attribute && name.startsWith('xmlns:')) colon = name.indexOf(':', 6)
-  return colon < 0 ? name : name.slice(colon + 1)
-}
+const plainName = (name: string) => name.slice(name.indexOf(':') + 1)
 
 /** «B12», «12» или «B» в разумных пределах; «1e9» и «&#49;» — нет. */
 function nearAddress(value: string) {
@@ -88,8 +86,9 @@ function hugeSheet(xml: string) {
     if (tag === 'row' && (closing || empty)) cells = 0
     if (tables > 1 || rows > MAX_ROW || cells > MAX_COLUMN) return true
     for (const [, key, quoted] of attributes.matchAll(ATTRIBUTES)) {
-      const plain = plainName(key, true)
-      if (plain !== 'r' && plain !== 'ref') continue
+      // «xmlns:r» — объявление, оно есть в каждом файле.
+      if (key.startsWith('xmlns:')) continue
+      if (!['r', 'ref'].includes(plainName(key))) continue
       if (!nearAddress(quoted.slice(1, -1))) return true
     }
   }
