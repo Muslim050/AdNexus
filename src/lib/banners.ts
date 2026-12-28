@@ -7,6 +7,14 @@ export type BannerMeasure = (typeof BANNER_MEASURES)[number]
 export const isBannerMeasure = (value: unknown): value is BannerMeasure =>
   BANNER_MEASURES.includes(value as BannerMeasure)
 
+export const MEASURE: Record<BannerMeasure, string> = {
+  cpm: 'CPM',
+  vcpm: 'vCPM',
+}
+
+/** Ответ формы «показами не считается»: пустой значил бы «не выбрали». */
+export const NOT_BANNER = 'no'
+
 export const BANNER_DEVICES = ['mobile', 'desktop'] as const
 export type BannerDevice = (typeof BANNER_DEVICES)[number]
 export const isBannerDevice = (value: unknown): value is BannerDevice =>
@@ -26,6 +34,8 @@ export const deviceOf = (note: string): BannerDevice | null =>
 
 /** Единица баннера — всегда 1000 показов. */
 export const BANNER_UNIT = 1000
+export const bannerUnit = (measure: BannerMeasure) =>
+  `${BANNER_UNIT} ${MEASURE[measure]}`
 /** Дольше одной строкой не продаём: в дате, скорее всего, опечатка. */
 export const MAX_BANNER_DAYS = 366
 
@@ -154,6 +164,12 @@ export function poolTotals(use: PoolUse, start: string, end: string) {
     over: Math.round(total.over),
     missing: toPeriods(missing),
   }
+}
+
+/** Проданные дни, на которые ёмкости нет: её убрали или сдвинули период. */
+export function soldWithoutCapacity({ capacity, booked }: PoolUse): Period[] {
+  const days = new Set(booked.flatMap((b) => daysOf(b.startDate, b.endDate)))
+  return toPeriods([...days].filter((day) => !capacity.some(on(day))).sort())
 }
 
 /* --------------------------------- отказы -------------------------------- */

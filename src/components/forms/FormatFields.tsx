@@ -5,6 +5,14 @@ import { Field, Input, Textarea } from '@/components/ui/Field'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { MediaUpload } from '@/components/ui/MediaUpload'
 import { SelectField } from '@/components/ui/SelectField'
+import {
+  BANNER_MEASURES,
+  MEASURE,
+  NOT_BANNER,
+  bannerUnit,
+  isBannerMeasure,
+  type BannerMeasure,
+} from '@/lib/banners'
 import type { AttachedFile } from '@/lib/files'
 import { FORMAT_KIND, type FormatKind } from '@/lib/formats'
 import { formatSum, type FormState } from '@/lib/forms'
@@ -26,6 +34,10 @@ export interface FormatInitial {
   prices: PriceRow[]
   /** С бронями канал, вид и число выходов не меняются. */
   hasBookings: boolean
+  /** Чем считают показы баннера; null — не баннер. */
+  banner: BannerMeasure | null
+  /** Пока баннеры проданы, счёт показов не меняется. */
+  bannerSold: boolean
   color: string
   description: string
   includes: string
@@ -62,6 +74,14 @@ export function FormatFields({
   const [kind, setKind] = useState<FormatKind>(initial?.kind ?? 'slot')
   const locked = !!initial?.hasBookings
   const lockedHint = locked ? 'Не меняется: у формата есть брони.' : undefined
+  const [banner, setBanner] = useState<BannerMeasure | null>(
+    initial?.banner ?? null,
+  )
+  const bannerSold = !!initial?.bannerSold
+  const soldHint = bannerSold
+    ? 'Не меняется: баннеры этой услуги проданы.'
+    : undefined
+  const unit = kind === 'service' && banner ? bannerUnit(banner) : null
   const anyColorFree = FORMAT_COLORS.some((c) => !takenColors.includes(c.value))
   // Новому формату — первый свободный цвет, чтобы форматы различались.
   const defaultColor =
@@ -96,13 +116,14 @@ export function FormatFields({
         required
         hint={
           lockedHint ??
+          soldHint ??
           (kind === 'service'
             ? 'В календаре и форме брони услуги нет.'
             : undefined)
         }
         error={errors?.kind}
       >
-        {locked ? (
+        {locked || bannerSold ? (
           <Fixed name="kind" value={kind} text={FORMAT_KIND[kind]} />
         ) : (
           <SelectField
@@ -116,6 +137,35 @@ export function FormatFields({
           />
         )}
       </Field>
+
+      {kind === 'service' && (
+        <Field
+          label="Считается показами"
+          required
+          hint={
+            soldHint ??
+            'CPM — все показы, vCPM — только видимые. Такую услугу ставят на место из вкладки «Баннеры».'
+          }
+          error={errors?.banner}
+        >
+          {bannerSold && banner ? (
+            <Fixed name="banner" value={banner} text={MEASURE[banner]} />
+          ) : (
+            <SelectField
+              name="banner"
+              value={banner ?? NOT_BANNER}
+              onChange={(v) => setBanner(isBannerMeasure(v) ? v : null)}
+              options={[
+                { value: NOT_BANNER, label: 'Нет' },
+                ...BANNER_MEASURES.map((m) => ({
+                  value: m,
+                  label: MEASURE[m],
+                })),
+              ]}
+            />
+          )}
+        </Field>
+      )}
 
       <div className="grid gap-5 sm:grid-cols-2">
         <Field
@@ -192,10 +242,18 @@ export function FormatFields({
       <div className="grid gap-5 sm:grid-cols-3">
         <Field
           label="Единица"
-          hint="1 пост, 10 выходов, 1000 CPM."
+          hint={unit ? 'У баннера всегда тысяча.' : '1 пост, 10 выходов.'}
           error={errors?.unit}
         >
-          <Input name="unit" defaultValue={initial?.unit} maxLength={60} />
+          {unit ? (
+            <Fixed name="unit" value={unit} text={unit} />
+          ) : (
+            <Input
+              name="unit"
+              defaultValue={initial?.banner ? '' : initial?.unit}
+              maxLength={60}
+            />
+          )}
         </Field>
         {kind === 'slot' && (
           <Field

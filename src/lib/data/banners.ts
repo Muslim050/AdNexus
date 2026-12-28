@@ -6,9 +6,10 @@ import {
   bannerPoolFormats,
   bannerPools,
   orderServices,
+  placementFormats,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
-import { toPeriods, type BannerIssue } from '@/lib/banners'
+import { toPeriods, type BannerIssue, type BannerMeasure } from '@/lib/banners'
 
 /** Показы баннера, которые ставят на место. */
 export interface PlannedBanner {
@@ -131,6 +132,47 @@ export const lockPools = (poolIds: string[]) =>
 export const keepsCapacity = (planned: PlannedBanner[]) =>
   getDb().execute(sql`
     select 1 / (case when exists (select 1 from (${issuesOf(planned)}) i) then 0 else 1 end) as ok`)
+
+/**
+ * Ёмкость `id` ещё действует. Ставить сразу после `lockPools`: иначе две
+ * замены одной записи внесли бы две новые.
+ */
+export const keepsActive = (id: string, poolId: string) =>
+  getDb().execute(sql`
+    select 1 / (case when exists (
+      select 1 from banner_capacity
+      where id = ${id}::uuid and pool_id = ${poolId}::uuid and voided_at is null
+    ) then 1 else 0 end) as ok`)
+
+/**
+ * Последний запрос батча: период записи `id` не задевает другие действующие
+ * периоды места. Индекс ловит только точно такой же.
+ */
+export const keepsPeriods = (id: string) =>
+  getDb().execute(sql`
+    select 1 / (case when exists (
+      select 1 from banner_capacity a
+      join banner_capacity b on b.pool_id = a.pool_id and b.id <> a.id
+        and b.start_date <= a.end_date and b.end_date >= a.start_date
+      where a.id = ${id}::uuid and b.voided_at is null
+    ) then 0 else 1 end) as ok`)
+
+/** Продукты, которые считаются показами: их и ставят на места. */
+export async function bannerFormats() {
+  await requireRight('banners.read')
+  return getDb()
+    .select({
+      id: placementFormats.id,
+      name: placementFormats.name,
+      isActive: placementFormats.isActive,
+      banner: sql<BannerMeasure>`${placementFormats.banner}`,
+    })
+    .from(placementFormats)
+    .where(isNotNull(placementFormats.banner))
+    .orderBy(asc(placementFormats.position), asc(placementFormats.name))
+}
+
+export type BannerFormat = Awaited<ReturnType<typeof bannerFormats>>[number]
 
 /**
  * Места с продуктами, действующей ёмкостью и проданным: по ним форма считает

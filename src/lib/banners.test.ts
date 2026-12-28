@@ -8,6 +8,7 @@ import {
   issueText,
   loadOf,
   poolTotals,
+  soldWithoutCapacity,
   toPeriods,
   type PoolUse,
 } from './banners'
@@ -106,6 +107,20 @@ describe('итог места', () => {
     assert.equal(totals.over, 50_000)
     assert.equal(totals.free, 3_000_000)
   })
+})
+
+it('проданные дни без ёмкости названы один раз, непроданные — нет', () => {
+  const load = 100
+  const u = january(3_100, [
+    { startDate: '2027-01-30', endDate: '2027-02-02', load },
+    { startDate: '2027-02-02', endDate: '2027-02-03', load },
+    { startDate: '2027-02-10', endDate: '2027-02-10', load },
+  ])
+  assert.deepEqual(soldWithoutCapacity(u), [
+    { startDate: '2027-02-01', endDate: '2027-02-03' },
+    { startDate: '2027-02-10', endDate: '2027-02-10' },
+  ])
+  assert.deepEqual(soldWithoutCapacity(january(1, [{ ...JAN, load }])), [])
 })
 
 it('дни подряд складываются в периоды', () => {

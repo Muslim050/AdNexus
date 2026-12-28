@@ -1,6 +1,6 @@
 import 'server-only'
 import { cache } from 'react'
-import { asc, count, eq, isNotNull } from 'drizzle-orm'
+import { asc, count, eq, isNotNull, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
@@ -19,6 +19,10 @@ export const lockFormat = (id: string, strength: 'share' | 'update') =>
     .from(placementFormats)
     .where(eq(placementFormats.id, id))
     .for(strength)
+
+/** Баннеры этого формата стоят на местах: их показы уже посчитаны. */
+export const bannerSold = (formatId: SQL) =>
+  sql<boolean>`exists (select 1 from order_services s where s.format_id = ${formatId} and s.pool_id is not null)`
 
 /** Цены одного формата в порядке внесения — его ждёт `priceOn`. */
 export async function formatPrices(formatId: string) {
@@ -62,7 +66,11 @@ export const listFormats = cache(async () => {
   await requireRight('catalog.read')
   const [rows, priced] = await Promise.all([
     getDb()
-      .select({ format: placementFormats, bookings: count(bookings.id) })
+      .select({
+        format: placementFormats,
+        bookings: count(bookings.id),
+        bannerSold: bannerSold(sql`placement_formats.id`),
+      })
       .from(placementFormats)
       .leftJoin(bookings, eq(bookings.formatId, placementFormats.id))
       .groupBy(placementFormats.id)
@@ -72,6 +80,7 @@ export const listFormats = cache(async () => {
   return rows.map((r) => ({
     ...r.format,
     bookingsCount: r.bookings,
+    bannerSold: r.bannerSold,
     prices: priced.get(r.format.id) ?? [],
   }))
 })

@@ -268,6 +268,8 @@ async function Formats({
                             packageOnly: f.packageOnly,
                             prices: f.prices,
                             hasBookings: f.bookingsCount > 0,
+                            banner: f.banner,
+                            bannerSold: f.bannerSold,
                             color: f.color,
                             description: f.description,
                             includes: f.includes,
