@@ -16,6 +16,7 @@
     "db:migrate": "dotenv -e .env.local -- drizzle-kit migrate",
     "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
     "db:seed": "dotenv -e .env.local -- tsx --conditions=react-server scripts/seed.ts",
+    "db:demo-statement": "dotenv -e .env.local -- tsx --conditions=react-server scripts/demo-statement.ts",
     "db:catalog": "dotenv -e .env.local -- tsx --conditions=react-server scripts/catalog-2027.ts"
   },
   "dependencies": {
