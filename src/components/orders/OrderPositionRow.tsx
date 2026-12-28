@@ -483,15 +483,16 @@ function Banner({
   return (
     <li
       role="group"
-      aria-label={`Баннер: ${name}`}
-      className="grid grid-cols-2 gap-x-3 gap-y-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-x-4"
+      // Пометка — «Mobile» или «Desktop»: в пакете название у строк одно.
+      aria-label={[`Баннер: ${name}`, note].filter(Boolean).join(', ')}
+      className="grid gap-x-4 gap-y-2 py-3 sm:grid-cols-2"
     >
       <LineName className="col-span-full" name={name} note={note} />
       <Field
         label="Место"
         required
         error={errorOf('pool')}
-        className="col-span-2 sm:col-span-1"
+        className="col-span-full"
       >
         <SelectField
           name={`pool-${key}`}

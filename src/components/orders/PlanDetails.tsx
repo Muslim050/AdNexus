@@ -140,10 +140,13 @@ export function PlanDetails({
       >
         <OrderBadge summary={s} />
         {editing &&
-          !items.some(isBlocked) &&
-          (costs?.length ? (
+          (items.some(isBlocked) || costs?.length ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
-              Внесены затраты — отменить заказ нельзя
+              {items.some(hasShows)
+                ? 'Внесены показы баннера — чтобы отменить заказ, сначала удалите факт'
+                : items.some(isBlocked)
+                  ? 'Есть факт выхода — отменить заказ нельзя'
+                  : 'Внесены затраты — отменить заказ нельзя'}
             </p>
           ) : (
             <Button variant="danger" size="sm" onClick={() => setRemoving({})}>
@@ -575,11 +578,8 @@ function Position({
           (isBlocked(item) || hasCosts ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
               {hasShows(item)
-                ? 'Внесены показы баннера'
-                : isBlocked(item)
-                  ? 'Есть факт выхода'
-                  : 'Внесены затраты'}{' '}
-              — снять позицию нельзя
+                ? 'Внесены показы баннера — чтобы снять позицию, сначала удалите факт'
+                : `${isBlocked(item) ? 'Есть факт выхода' : 'Внесены затраты'} — снять позицию нельзя`}
             </p>
           ) : (
             <Button
@@ -708,7 +708,7 @@ function ServiceRow({
             .join(' · ')}
         </span>
         {s.facts && s.startDate && (
-          <span className="mt-1 block text-xs">
+          <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
             <FactLine
               banner={{
                 units: s.quantity,
@@ -717,7 +717,7 @@ function ServiceRow({
                 facts: s.facts,
               }}
               today={today}
-            />{' '}
+            />
             <Link
               href={bannersHref(s.startDate)}
               className="font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"

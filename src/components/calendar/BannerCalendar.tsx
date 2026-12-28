@@ -28,11 +28,16 @@ import {
 } from '@/lib/banners'
 import { cn } from '@/lib/cn'
 import type { BannerPlace, BannerSale } from '@/lib/data/banners'
-import { formatPeriod } from '@/lib/dates'
 import { addMonths, dayOfMonth, dayOfWeek, monthTitle } from '@/lib/week'
 import { bannersHref, calendarHref } from './types'
 
 const vars = (values: Record<string, number>) => values as CSSProperties
+/** Название целиком: полоска его уже обрезала, больше прочитать негде. */
+const whole = (name: string) => (
+  <span className="block whitespace-normal [overflow-wrap:anywhere]">
+    {name}
+  </span>
+)
 const step =
   'flex h-9 w-9 items-center justify-center text-ink-soft hover:bg-ink/6 hover:text-ink focus-ring'
 
@@ -304,6 +309,7 @@ function BannerDetails({
   today: string
   onClose: () => void
 }) {
+  const period = shown ? periodsText([shown.sale]) : ''
   return (
     <Modal
       open={open}
@@ -311,23 +317,18 @@ function BannerDetails({
       size="sm"
       wide
       title={shown ? poolName(shown.place) : ''}
-      description={
-        shown && formatPeriod(shown.sale.startDate, shown.sale.endDate)
-      }
+      description={period}
     >
       {shown && (
         <div className="space-y-4">
           <Block title="Баннер">
-            <Item label="Рекламодатель" value={shown.sale.client} />
+            <Item label="Рекламодатель" value={whole(shown.sale.client)} />
             <Item
               label="Рекламная кампания"
-              value={shown.sale.campaign || '—'}
+              value={whole(shown.sale.campaign || '—')}
             />
-            <Item label="Продукт" value={shown.sale.product} />
-            <Item
-              label="Период"
-              value={formatPeriod(shown.sale.startDate, shown.sale.endDate)}
-            />
+            <Item label="Продукт" value={whole(shown.sale.product)} />
+            <Item label="Период" value={period} />
             <Item label="План" value={planOf(shown.sale)} />
             <Item
               label="Занято ёмкости"

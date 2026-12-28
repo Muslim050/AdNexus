@@ -5,6 +5,7 @@ import {
   monthNotes,
   needsLook,
   resultText,
+  showsText,
   toBars,
   deviceOf,
   freeOn,
@@ -40,6 +41,21 @@ describe('сколько ёмкости занимает баннер', () => {
     assert.equal(inMeasure(428_572, 'vcpm', 70), 300_000)
     assert.equal(inMeasure(428_571, 'vcpm', 70), 299_999)
     assert.equal(inMeasure(428_571, 'cpm', 70), 428_571)
+  })
+})
+
+describe('показы словами', () => {
+  it('склоняются по числу', () => {
+    const say = (n: number, measure: 'cpm' | 'vcpm') =>
+      showsText(n, measure).replace(/\s/g, ' ')
+    assert.equal(say(0, 'cpm'), '0 показов')
+    assert.equal(say(1, 'cpm'), '1 показ')
+    assert.equal(say(11, 'cpm'), '11 показов')
+    assert.equal(say(428_572, 'cpm'), '428 572 показа')
+    assert.equal(say(12, 'vcpm'), '12 видимых показов')
+    assert.equal(say(22, 'vcpm'), '22 видимых показа')
+    assert.equal(say(250_001, 'vcpm'), '250 001 видимый показ')
+    assert.equal(say(300_000, 'vcpm'), '300 000 видимых показов')
   })
 })
 
@@ -242,12 +258,12 @@ describe('факт и недобор', () => {
       ],
       [
         line(end(309_999), '2027-02-01'),
-        'Показано 309 999 из 310 000, недобор 1',
+        'Показано 309 999 из 310 000 на 31.01.2027, недобор 1',
         true,
       ],
       [
         line(end(310_000), '2027-02-01'),
-        'Показано 310 000 из 310 000, план выполнен',
+        'Показано 310 000 из 310 000 на 31.01.2027, план выполнен',
         false,
       ],
     ]

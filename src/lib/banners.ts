@@ -177,9 +177,14 @@ export function soldWithoutCapacity({ capacity, booked }: PoolUse): Period[] {
 
 const number = (n: number) => n.toLocaleString('ru-RU')
 
+const SHOWS = new Intl.PluralRules('ru')
 /** «300 000 видимых показов» — в чём считают продукт. */
-export const showsText = (n: number, measure: BannerMeasure) =>
-  `${number(n)} ${measure === 'vcpm' ? 'видимых показов' : 'показов'}`
+export function showsText(n: number, measure: BannerMeasure) {
+  const form = SHOWS.select(n)
+  const word = form === 'one' ? 'показ' : form === 'few' ? 'показа' : 'показов'
+  const seen = form === 'one' ? 'видимый ' : 'видимых '
+  return `${number(n)} ${measure === 'vcpm' ? seen : ''}${word}`
+}
 
 const MAX_LISTED = 3
 /** «01.01.2027 — 05.01.2027, 09.01.2027 и ещё 2» */
@@ -274,16 +279,17 @@ export function resultText(result: BannerResult, measuredOn = ''): string {
       ? 'Показ закончился, факт не внесён'
       : 'Показы ещё не внесены'
   }
-  const shown = `Показано ${number(result.shown)} из ${number(result.plan)}`
+  const shown =
+    `Показано ${number(result.shown)} из ${number(result.plan)}` +
+    (measuredOn && ` на ${formatDay(measuredOn)}`)
   if (result.state === 'final') {
     return result.short
       ? `${shown}, недобор ${number(result.short)}`
       : `${shown}, план выполнен`
   }
-  return (
-    `${shown} на ${formatDay(measuredOn)}` +
-    (result.state === 'unfinished' ? ', итогового замера нет' : '')
-  )
+  return result.state === 'unfinished'
+    ? `${shown}, итогового замера нет`
+    : shown
 }
 
 /** Ждёт ли факт сотрудника: показ кончился, а итога нет или он с недобором. */
