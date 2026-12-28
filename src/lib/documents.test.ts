@@ -32,6 +32,7 @@ const service = (
   quantity: 1,
   note: '',
   dueDate: '2027-01-12',
+  startDate: null,
   doneAt,
 })
 const item = (more: Partial<Item>): Item => ({
@@ -133,4 +134,18 @@ it('количество не сливается с единицей, где у�
     orderRows({ items: [item({ quantity, unit: '1 пост' })] }, false)
   assert.equal(rows(2)[0].quantity, '2 × 1 пост')
   assert.equal(rows(1)[0].quantity, '1 пост')
+})
+
+it('в спецификации у баннера — период показа, у услуги — срок', () => {
+  const banner = { ...service('b', null), note: 'Главная · Mobile' }
+  const about = (startDate: string | null) =>
+    orderRows(
+      { items: [item({ services: [{ ...banner, startDate }] })] },
+      true,
+    )[0].about[0]
+  assert.match(
+    about('2027-01-01'),
+    /^показ 01\.01\.2027 — 12\.01\.2027 — Съёмка, .*Главная · Mobile$/,
+  )
+  assert.match(about(null), /^до 12\.01\.2027 — /)
 })

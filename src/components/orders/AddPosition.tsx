@@ -106,6 +106,7 @@ function PositionFields({
         <OrderPositionRow
           index={count}
           position={position}
+          positions={[position]}
           quote={quote}
           hasDiscount={discount > 0}
           catalog={catalog}

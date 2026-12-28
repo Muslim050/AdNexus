@@ -86,6 +86,35 @@ describe('статус заказа', () => {
   })
 })
 
+describe('закончившийся показ баннера', () => {
+  const show = (dueDate: string, done = false) => ({
+    ...service(dueDate, done),
+    isBanner: true,
+  })
+
+  it('без отметки — не просрочка, но и не «Выполнен»', () => {
+    const s = summary([], [show('2027-01-09')])
+    assert.deepEqual([s.nextDate, s.overdue, s.ended], [null, false, 1])
+    assert.equal(s.state, 'planned')
+    assert.equal(
+      summary([], [show('2027-01-09'), show('2027-01-08', true)]).state,
+      'running',
+    )
+  })
+
+  it('последний день — ещё идёт, отмеченный — выполнен', () => {
+    const now = summary([], [show(TODAY)])
+    assert.deepEqual([now.nextDate, now.overdue, now.ended], [TODAY, false, 0])
+    const done = summary([], [show('2027-01-09', true)])
+    assert.deepEqual([done.state, done.ended], ['completed', 0])
+  })
+
+  it('просрочку обычной услуги не прячет', () => {
+    const s = summary([], [show('2027-01-07'), service('2027-01-08')])
+    assert.deepEqual([s.nextDate, s.overdue], ['2027-01-08', true])
+  })
+})
+
 describe('деньги заказа', () => {
   it('позиции без публикаций — отдельной суммой, переплата долг не гасит', () => {
     const s = orderSummary(

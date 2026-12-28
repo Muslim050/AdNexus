@@ -126,7 +126,7 @@ export const RIGHTS = {
     all: STAFF,
   },
   'facts.write': {
-    label: 'Вносить факт публикации',
+    label: 'Вносить факт публикации и показы баннера',
     all: [...CONTENT, 'data'],
     own: ['manager'],
   },
@@ -253,6 +253,15 @@ export const RIGHTS = {
   'channels.write': {
     label: 'Менять правила каналов и закрывать даты',
     all: [...COMMERCE, 'manager'],
+  },
+  'banners.read': {
+    label: 'Смотреть занятость баннеров',
+    all: STAFF,
+  },
+  // Менеджеру нельзя: он поднял бы ёмкость под свою продажу.
+  'banners.write': {
+    label: 'Заводить места баннеров и вносить их ёмкость',
+    all: COMMERCE,
   },
   'journal.read': {
     label: 'Смотреть журнал изменений',

@@ -1,3 +1,15 @@
+import {
+  MAX_BANNER_DAYS,
+  PERIOD_TOO_LONG,
+  POOL_GONE,
+  daysIn,
+  deviceOf,
+  isBannerMeasure,
+  loadOf,
+  type BannerDevice,
+  type BannerMeasure,
+  type PoolUse,
+} from './banners'
 import { formatDay } from './dates'
 import type { AttachedFile } from './files'
 import type { FormatKind } from './formats'
@@ -15,6 +27,8 @@ export interface OrderFormat {
   color: string
   channel: string | null
   kind: FormatKind
+  /** Чем считают показы баннера; null — не баннер. */
+  banner: BannerMeasure | null
   slotsPerUnit: number
   minQuantity: number
   packageOnly: boolean
@@ -32,10 +46,20 @@ export interface OrderPackage {
   items: { format: OrderFormat; quantity: number; note: string }[]
 }
 
+/** Место, на которое сейчас продают баннеры: ёмкость и занятое. */
+export interface OrderPool extends PoolUse {
+  id: string
+  place: string
+  device: BannerDevice
+  viewability: number
+  formatIds: string[]
+}
+
 /** Прайс, из которого собирают заказ: общий для формы и сервера. */
 export interface OrderCatalog {
   formats: OrderFormat[]
   packages: OrderPackage[]
+  pools: OrderPool[]
 }
 
 /** Что стоит в позиции заказа. */
@@ -89,6 +113,59 @@ export const servicesOf = (target: Target, quantity: number): Line[] =>
   linesOf(target)
     .filter((line) => line.format.kind === 'service')
     .map((line) => ({ ...line, quantity: line.quantity * quantity }))
+
+/** Места для строки баннера: пометка пакета «Mobile» оставляет только своё. */
+export const poolsFor = (
+  { format, note }: Pick<Line, 'format' | 'note'>,
+  pools: OrderPool[],
+) => {
+  const device = deviceOf(note)
+  return pools.filter(
+    (p) => p.formatIds.includes(format.id) && (!device || p.device === device),
+  )
+}
+
+/** Баннер заказа: сколько каких показов, где и когда. */
+export interface OrderBanner {
+  /** Ключ услуги в форме. */
+  key: number
+  formatId: string
+  /** Тысяч показов продукта. */
+  units: number
+  measure: BannerMeasure
+  pool: OrderPool
+  startDate: string
+  endDate: string
+  /** Сколько обычных показов занимает. */
+  load: number
+}
+
+/** Баннеры позиции, у которых уже выбраны место и период. */
+export const bannersOf = (
+  target: Target,
+  quantity: number,
+  services: ServiceInput[],
+  pools: OrderPool[],
+): OrderBanner[] =>
+  servicesOf(target, quantity).flatMap((line, i) => {
+    const measure = line.format.banner
+    const { key, poolId, start, due } = services[i] ?? {}
+    const pool = poolsFor(line, pools).find((p) => p.id === poolId)
+    return measure && pool && key !== undefined && start && due && start <= due
+      ? [
+          {
+            key,
+            formatId: line.format.id,
+            units: line.quantity,
+            measure,
+            pool,
+            startDate: start,
+            endDate: due,
+            load: loadOf(line.quantity, measure, pool.viewability),
+          },
+        ]
+      : []
+  })
 
 /** Почему позицию нельзя заказать; null — можно. */
 export function orderRefusal(
@@ -165,14 +242,14 @@ const earliest = (days: string[]) =>
 
 /**
  * Сумма позиции и её доли по публикациям.
- * - Пакет и серия — по самой ранней публикации, услуга — по сроку, отдельные
- *   публикации — каждая по своему дню.
+ * - Пакет и серия — по самой ранней публикации, услуга — по сроку, баннер — по
+ *   первому дню показа, отдельные публикации — каждая по своему дню.
  * - Скидка договора на пакет не действует.
  */
 export function quote(
   target: Target,
   quantity: number,
-  /** Даты публикаций и сроки услуг; '' — ещё не назначены. */
+  /** Даты публикаций и дни услуг (`pricedOn`); '' — ещё не назначены. */
   dates: string[],
   dues: string[],
   discount: number,
@@ -291,6 +368,20 @@ export function fitSlots<T extends { formatId: string }>(
 
 /* ---------------------------------- форма -------------------------------- */
 
+/** Услуга из формы. У баннера ещё место и первый день, а `due` — последний. */
+export interface ServiceInput {
+  key: number
+  formatId: string
+  due: string
+  /** Чем считала показы форма; '' — не баннер, тогда пусто и остальное. */
+  banner: BannerMeasure | ''
+  start: string
+  poolId: string
+}
+
+/** На какой день берут цену услуги. */
+export const pricedOn = (s: ServiceInput) => (s.banner ? s.start : s.due)
+
 /** Позиция заказа из формы: ключи строк нужны, чтобы вернуть к ним ошибки. */
 export interface OrderPosition {
   row: number
@@ -300,7 +391,7 @@ export interface OrderPosition {
   /** Сумма, вписанная сотрудником; null — по расчёту. */
   amount: number | null
   slots: { key: number; formatId: string; date: string; time: string }[]
-  services: { key: number; formatId: string; due: string }[]
+  services: ServiceInput[]
 }
 
 type ReadPositions =
@@ -335,7 +426,7 @@ function readAmount(value: unknown): number | null | false {
 /**
  * Позиции заказа из скрытого поля формы. Проверяет только само введённое;
  * есть ли такая позиция в прайсе и свободны ли слоты — дело действия.
- * Ошибки: `positions.<row>.…`, `slots.<key>.…`, `services.<key>.due`.
+ * Ошибки: `positions.<row>.…`, `slots.<key>.…`, `services.<key>.…`.
  */
 export function readPositions(raw: string): ReadPositions {
   const rows = asRecords(parse(raw))
@@ -372,9 +463,32 @@ export function readPositions(raw: string): ReadPositions {
     })
     const services = asRecords(r.services).map((s) => {
       const key = asKey(s.key)
+      const formatId = asText(s.formatId)
       const due = isIsoDate(s.due) ? s.due : ''
-      if (!due) errors[`services.${key}.due`] = 'Укажите срок'
-      return { key, formatId: asText(s.formatId), due }
+      const refuse = (field: string, message: string) => {
+        errors[`services.${key}.${field}`] = message
+      }
+      if (!isBannerMeasure(s.banner)) {
+        if (!due) refuse('due', 'Укажите срок')
+        return {
+          key,
+          formatId,
+          due,
+          banner: '',
+          start: '',
+          poolId: '',
+        } as const
+      }
+      const start = isIsoDate(s.start) ? s.start : ''
+      const poolId = isUuid(asText(s.poolId)) ? asText(s.poolId) : ''
+      if (!poolId) refuse('pool', 'Выберите место')
+      if (!start) refuse('start', 'Укажите первый день')
+      if (!due) refuse('due', 'Укажите последний день')
+      else if (start && due < start) refuse('due', 'Окончание раньше начала')
+      else if (start && daysIn(start, due) > MAX_BANNER_DAYS) {
+        refuse('due', PERIOD_TOO_LONG)
+      }
+      return { key, formatId, due, banner: s.banner, start, poolId }
     })
     return {
       row,
@@ -403,6 +517,9 @@ export function readPositions(raw: string): ReadPositions {
 /* ------------------------------ проверки заказа ------------------------------ */
 
 type Errors = Record<string, string>
+
+export const MEASURE_CHANGED =
+  'Показы этой услуги стали считать иначе, пока форма была открыта. Проверьте строку и отправьте ещё раз'
 
 /** Находит позиции в прайсе и сверяет, что форма знала их состав. */
 export function resolveTargets(
@@ -436,6 +553,25 @@ export function resolveTargets(
       errors[`positions.${row}.target`] =
         `Состав изменили, пока форма была открыта — ${advice}`
       return []
+    }
+    // По прежнему счёту показов место посчитали бы неверно, а услуга, ставшая
+    // баннером, прошла бы без места.
+    const lines = servicesOf(target, quantity)
+    if (
+      position.services.some(
+        (s, i) => s.banner !== (lines[i].format.banner ?? ''),
+      )
+    ) {
+      errors[`positions.${row}.target`] = MEASURE_CHANGED
+      return []
+    }
+    for (const [i, s] of position.services.entries()) {
+      if (
+        s.banner &&
+        !poolsFor(lines[i], catalog.pools).some((p) => p.id === s.poolId)
+      ) {
+        errors[`services.${s.key}.pool`] = POOL_GONE
+      }
     }
     return [{ position, target }]
   })

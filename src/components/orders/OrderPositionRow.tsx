@@ -9,34 +9,47 @@ import { FileDrop } from '@/components/ui/FileDrop'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { SelectField } from '@/components/ui/SelectField'
 import { TimePicker } from '@/components/ui/TimePicker'
+import { poolName } from '@/lib/banners'
+import { cn } from '@/lib/cn'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { bookingRule, deadlineAt } from '@/lib/deadline'
+import { plannedAt } from '@/lib/facts'
 import { formatPercent, solidSum, type FormState } from '@/lib/forms'
 import {
   arrangeSlots,
   orderRefusal,
+  poolsFor,
+  pricedOn,
   publicationCount,
   publicationsOf,
   servicesOf,
   type ArrangeMode,
   type OrderCatalog,
+  type OrderPool,
   type Quote,
+  type ServiceInput,
   type Target,
 } from '@/lib/orders'
 import { unitCount } from '@/lib/packages'
 import {
+  bannerStock,
   findTarget,
   settle,
+  shownServices,
   shownSlots,
   withQuantity,
+  withStart,
   withTarget,
   type PositionState,
+  type ServiceState,
   type SlotState,
 } from './orderForm'
 
 interface Props {
   index: number
   position: PositionState
+  /** Все позиции формы: их баннеры делят одно место. */
+  positions: PositionState[]
   quote: Quote | null
   /** У договора есть скидка — у пакета напомним, что она не действует. */
   hasDiscount: boolean
@@ -59,6 +72,7 @@ const caption = 'eyebrow text-ink-muted'
 export function OrderPositionRow({
   index,
   position,
+  positions,
   quote,
   hasDiscount,
   catalog,
@@ -88,6 +102,15 @@ export function OrderPositionRow({
       slots: position.slots.map((s) =>
         s.key === key ? { ...s, ...patch } : s,
       ),
+    })
+
+  const changeService = (
+    key: number,
+    next: (service: ServiceState) => ServiceState,
+  ) =>
+    onChange({
+      ...position,
+      services: position.services.map((s) => (s.key === key ? next(s) : s)),
     })
 
   return (
@@ -208,8 +231,28 @@ export function OrderPositionRow({
         <div className="space-y-3">
           <p className={caption}>Услуги</p>
           <ul className="divide-y divide-line border-y border-line">
-            {position.services.map((service, i) => {
+            {shownServices(position, catalog).map((service, i) => {
               const line = services[i]
+              if (line && service.banner) {
+                return (
+                  <Banner
+                    key={service.key}
+                    service={service}
+                    name={line.format.name}
+                    note={[
+                      unitCount(line.quantity, line.format.unit),
+                      line.note,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    pools={poolsFor(line, catalog.pools)}
+                    stock={bannerStock(service.key, positions, catalog)}
+                    errors={errors}
+                    now={now}
+                    onChange={(next) => changeService(service.key, next)}
+                  />
+                )
+              }
               return (
                 <li
                   key={service.key}
@@ -234,12 +277,7 @@ export function OrderPositionRow({
                       value={service.due}
                       placeholder="К какому дню"
                       onChange={(due) =>
-                        onChange({
-                          ...position,
-                          services: position.services.map((s) =>
-                            s.key === service.key ? { ...s, due } : s,
-                          ),
-                        })
+                        changeService(service.key, (s) => ({ ...s, due }))
                       }
                     />
                   </Field>
@@ -270,6 +308,7 @@ export function OrderPositionRow({
             position={position}
             quote={quote}
             dates={slots.map((s) => s.date)}
+            services={shownServices(position, catalog)}
             hasDiscount={hasDiscount}
           />
         </div>
@@ -284,17 +323,17 @@ function Sum({
   position,
   quote,
   dates,
+  services,
   hasDiscount,
 }: {
   target: Target
   position: PositionState
   quote: Quote | null
   dates: string[]
+  services: ServiceInput[]
   hasDiscount: boolean
 }) {
-  const waiting = [...dates, ...position.services.map((s) => s.due)].some(
-    (d) => !d,
-  )
+  const waiting = [...dates, ...services.map(pricedOn)].some((d) => !d)
   const unpriced = !!quote && quote.price === null
   const about =
     !quote || (unpriced && waiting)
@@ -415,6 +454,91 @@ function Publication({
           />
         </Field>
       )}
+    </li>
+  )
+}
+
+/** Баннер: место, период показа и сколько на эти дни свободно. */
+function Banner({
+  service,
+  name,
+  note,
+  pools,
+  stock,
+  errors,
+  now,
+  onChange,
+}: {
+  service: ServiceInput
+  name: string
+  note: string
+  pools: OrderPool[]
+  stock: ReturnType<typeof bannerStock>
+  errors: FormState['errors']
+  now: Date | null
+  onChange: (next: (service: ServiceState) => ServiceState) => void
+}) {
+  const { key } = service
+  const errorOf = (field: string) => errors?.[`services.${key}.${field}`]
+  return (
+    <li
+      role="group"
+      // Пометка — «Mobile» или «Desktop»: в пакете название у строк одно.
+      aria-label={[`Баннер: ${name}`, note].filter(Boolean).join(', ')}
+      className="grid gap-x-4 gap-y-2 py-3 sm:grid-cols-2"
+    >
+      <LineName className="col-span-full" name={name} note={note} />
+      <Field
+        label="Место"
+        required
+        error={errorOf('pool')}
+        className="col-span-full"
+      >
+        <SelectField
+          name={`pool-${key}`}
+          value={service.poolId}
+          onChange={(poolId) => onChange((s) => ({ ...s, poolId }))}
+          options={pools.map((p) => ({ value: p.id, label: poolName(p) }))}
+          placeholder="Где показывать"
+          emptyText="Мест для этого баннера нет — их заводят в «Справочнике»"
+        />
+      </Field>
+      <Field
+        label="С"
+        required
+        error={errorOf('start')}
+        warning={
+          now && service.start && plannedAt(service.start, '23:59') < now
+            ? 'День уже прошёл: показы за прошедшие дни тоже войдут в расчёт.'
+            : undefined
+        }
+      >
+        <DatePicker
+          name={`start-${key}`}
+          value={service.start}
+          placeholder="Первый день"
+          onChange={(start) => onChange((s) => withStart(s, start))}
+        />
+      </Field>
+      <Field label="По" required error={errorOf('due')}>
+        <DatePicker
+          name={`due-${key}`}
+          value={service.due}
+          min={service.start || null}
+          placeholder="Последний день"
+          onChange={(due) => onChange((s) => ({ ...s, due }))}
+        />
+      </Field>
+      {/* Стоит всегда: иначе чтение с экрана пропустит первое число. */}
+      <p
+        role="status"
+        className={cn(
+          'col-span-full text-xs',
+          stock?.short ? 'text-warning' : 'text-ink-muted',
+        )}
+      >
+        {stock?.text}
+      </p>
     </li>
   )
 }

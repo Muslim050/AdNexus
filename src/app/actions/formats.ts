@@ -6,8 +6,9 @@ import { del } from '@vercel/blob'
 import { getDb } from '@/db'
 import { bookings, placementFormats, prices } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { NOT_BANNER, bannerUnit, isBannerMeasure } from '@/lib/banners'
 import { writeAs } from '@/lib/data/audit'
-import { formatPrices, lockFormat } from '@/lib/data/formats'
+import { bannerSold, formatPrices, lockFormat } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
 import { parseAttachedFiles } from '@/lib/files'
 import { isFormatKind } from '@/lib/formats'
@@ -36,12 +37,16 @@ const label = (fd: FormData, key: string) =>
 function readFormat(fd: FormData) {
   const kind = text(fd, 'kind', 10)
   const isSlot = kind === 'slot'
+  const counted = text(fd, 'banner', 10)
+  const banner = !isSlot && isBannerMeasure(counted) ? counted : null
   const values = {
     name: text(fd, 'name', 120),
     category: label(fd, 'category'),
     // У услуги нет времени выхода — нет и места в канале.
     channel: (isSlot && label(fd, 'channel')) || null,
-    unit: text(fd, 'unit', 60),
+    // Единица баннера всегда одна: по ней считают занятую ёмкость.
+    unit: banner ? bannerUnit(banner) : text(fd, 'unit', 60),
+    banner,
     packageOnly: fd.get('packageOnly') === 'on',
     color: text(fd, 'color', 7),
     description: text(fd, 'description', 2000),
@@ -59,6 +64,9 @@ function readFormat(fd: FormData) {
   if (impressions === false) errors.impressions = 'Целое число показов'
   if (price === false) errors.pricePerImpression = 'Сумма — число, например 150'
   if (!isFormatKind(kind)) errors.kind = 'Выберите, публикация это или услуга'
+  if (kind === 'service' && !banner && counted !== NOT_BANNER) {
+    errors.banner = 'Выберите, считается ли услуга показами'
+  }
   if (slotsPerUnit === false) errors.slotsPerUnit = 'Целое число от 1 до 1000'
   if (minQuantity === false) errors.minQuantity = 'Целое число от 1'
   const newPrice = newPriceField(fd, errors)
@@ -91,6 +99,7 @@ function refresh() {
   revalidatePath('/directory')
   revalidatePath('/directory/packages')
   revalidatePath('/directory/channels')
+  revalidatePath('/directory/banners')
   revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
@@ -119,6 +128,8 @@ async function sameSpelling(channel: string | null, exceptId?: string) {
 }
 
 const LOCKED = 'У формата есть брони — для другого места заведите новый формат'
+const BANNER_LOCKED =
+  'Баннеры этого формата уже проданы — для другого счёта показов заведите новый формат'
 
 export async function createFormat(
   _prev: FormState,
@@ -179,6 +190,7 @@ export async function updateFormat(
         media: placementFormats.media,
         channel: placementFormats.channel,
         kind: placementFormats.kind,
+        banner: placementFormats.banner,
         slotsPerUnit: placementFormats.slotsPerUnit,
       })
       .from(placementFormats)
@@ -201,12 +213,15 @@ export async function updateFormat(
     eq(placementFormats.kind, values.kind),
     eq(placementFormats.slotsPerUnit, values.slotsPerUnit),
   )
+  // Проданные показы посчитаны прежним способом.
+  const sameMeasure = sql`${placementFormats.banner} is not distinct from ${values.banner}::text`
   // Повтор отправки после обрыва связи вторую строку не добавляет.
   const { newPrice } = read
   const addPrice = newPrice && !isRepeatedPrice(priced, newPrice)
 
   try {
     // Условие — в самом запросе: бронь могла появиться, пока форма открыта.
+    // То же с проданным баннером.
     const [, updated] = await writeAs(user, [
       lockFormat(id, 'update'),
       db
@@ -216,6 +231,7 @@ export async function updateFormat(
           and(
             eq(placementFormats.id, id),
             sql`((${samePlace}) or not exists (select 1 from ${bookings} b where b.format_id = ${id}::uuid))`,
+            sql`(${sameMeasure} or not ${bannerSold(sql`${id}::uuid`)})`,
           ),
         )
         .returning({ id: placementFormats.id }),
@@ -228,7 +244,7 @@ export async function updateFormat(
               select ${placementFormats.id}, ${newPrice.price}::numeric,
                 ${newPrice.validFrom}::date, ${user.name}
               from ${placementFormats}
-              where ${placementFormats.id} = ${id}::uuid and ${samePlace}
+              where ${placementFormats.id} = ${id}::uuid and ${samePlace} and ${sameMeasure}
             `),
           ]
         : []),
@@ -237,10 +253,12 @@ export async function updateFormat(
       return {
         errors:
           existing.kind !== values.kind
-            ? { kind: LOCKED }
+            ? { kind: existing.banner ? BANNER_LOCKED : LOCKED }
             : existing.channel !== values.channel
               ? { channel: LOCKED }
-              : { slotsPerUnit: LOCKED },
+              : existing.slotsPerUnit !== values.slotsPerUnit
+                ? { slotsPerUnit: LOCKED }
+                : { banner: BANNER_LOCKED },
       }
     }
   } catch (err) {

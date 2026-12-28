@@ -197,6 +197,12 @@ describe('серверные действия', () => {
       saveChannelRule: 'channels.write',
       blockChannel: 'channels.write',
       unblockChannel: 'channels.write',
+      createPool: 'banners.write',
+      updatePool: 'banners.write',
+      saveCapacity: 'banners.write',
+      removeCapacity: 'banners.write',
+      saveBannerFact: 'facts.write',
+      deleteBannerFact: 'facts.write',
       createStaff: 'staff.write',
       updateStaff: 'staff.write',
     }

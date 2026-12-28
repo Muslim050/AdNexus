@@ -242,6 +242,7 @@ export const AUDIT_FIELDS: Record<AuditEntity, Record<string, FieldInfo>> = {
     unit: { label: 'Единица' },
     quantity: QUANTITY,
     note: { label: 'Пометка' },
+    start_date: { label: 'Начало показа', show: day },
     due_date: { label: 'Срок', show: day },
     done_at: { label: 'Выполнена', show: moment },
     done_by: { label: 'Отметил' },

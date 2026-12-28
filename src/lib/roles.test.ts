@@ -51,6 +51,8 @@ const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
   'catalog.read': [A, A, A, A, _, _, A, _],
   'catalog.write': [A, A, A, _, _, _, _, _],
   'channels.write': [A, A, A, _, _, _, _, _],
+  'banners.read': [A, A, A, A, A, A, A, _],
+  'banners.write': [A, A, _, _, _, _, _, _],
   'journal.read': [A, A, _, _, _, _, _, _],
   'staff.write': [A, _, _, _, _, _, _, _],
 }
@@ -92,7 +94,12 @@ describe('права ролей', () => {
     const NEEDS: [Right, Right[]][] = [
       ['bookings.write', ['money.read']],
       ['bookings.status', ['bookings.write']],
-      ['orders.write', ['bookings.status', 'catalog.read', 'money.read']],
+      [
+        'orders.write',
+        ['bookings.status', 'catalog.read', 'money.read', 'banners.read'],
+      ],
+      ['banners.write', ['catalog.read', 'banners.read']],
+      ['facts.write', ['banners.read']],
       ['clients.assign', ['bookings.status', 'clients.read']],
       ['catalog.read', ['money.read']],
       ['catalog.write', ['catalog.read']],

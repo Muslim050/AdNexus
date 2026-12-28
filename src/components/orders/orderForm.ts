@@ -1,13 +1,27 @@
 import { plainNumber } from '@/components/ui/MoneyInput'
 import {
+  BANNER_UNIT,
+  MAX_BANNER_DAYS,
+  PERIOD_TOO_LONG,
+  daysIn,
+  freeOn,
+  inMeasure,
+  missingText,
+  showsText,
+} from '@/lib/banners'
+import {
   MAX_PUBLICATIONS,
+  bannersOf,
   fitSlots,
+  poolsFor,
+  pricedOn,
   publicationCount,
   publicationsOf,
   quote,
   servicesOf,
   type OrderCatalog,
   type Quote,
+  type ServiceInput,
   type Target,
 } from '@/lib/orders'
 
@@ -23,6 +37,16 @@ export interface SlotState {
   time: string
 }
 
+export interface ServiceState {
+  key: number
+  formatId: string
+  /** Срок; у баннера — последний день показа. */
+  due: string
+  /** Баннер: первый день показа и место. */
+  start: string
+  poolId: string
+}
+
 export interface PositionState {
   row: number
   /** 'format:<id>' или 'package:<id>'; '' — ещё не выбрана. */
@@ -31,7 +55,7 @@ export interface PositionState {
   /** Своя сумма; '' — по расчёту. */
   amount: string
   slots: SlotState[]
-  services: { key: number; formatId: string; due: string }[]
+  services: ServiceState[]
 }
 
 /** «Оплатить до» из договора. Дата прошла — срок заказа задают сами. */
@@ -94,6 +118,93 @@ export function shownSlots(position: PositionState, catalog: OrderCatalog) {
 }
 
 /**
+ * Услуги, как их видно и как они уйдут на сервер. Баннер ли это, решает прайс:
+ * он мог обновиться под открытой формой. Место, которого в нём больше нет,
+ * выбирают заново.
+ */
+export function shownServices(
+  position: PositionState,
+  catalog: OrderCatalog,
+): ServiceInput[] {
+  const target = findTarget(position.target, catalog)
+  const lines = target ? servicesOf(target, 1) : []
+  return position.services.map(({ key, formatId, due, start, poolId }, i) => {
+    const line = lines[i]
+    const banner = line?.format.banner
+    if (!banner)
+      return { key, formatId, due, banner: '', start: '', poolId: '' }
+    const offered = poolsFor(line, catalog.pools).some((p) => p.id === poolId)
+    return {
+      key,
+      formatId,
+      due,
+      banner,
+      start,
+      poolId: offered ? poolId : '',
+    }
+  })
+}
+
+const plainServices = (position: PositionState, catalog: OrderCatalog) => {
+  const shown = shownServices(position, catalog)
+  return position.services.filter((_, i) => !shown[i].banner)
+}
+
+/** Первый день показа; последний, если стал раньше него, выбирают заново. */
+export const withStart = (
+  service: ServiceState,
+  start: string,
+): ServiceState => ({
+  ...service,
+  start,
+  due: service.due && service.due < start ? '' : service.due,
+})
+
+function bannersIn(position: PositionState, catalog: OrderCatalog) {
+  const target = findTarget(position.target, catalog)
+  const quantity = Number(position.quantity)
+  return target && Number.isInteger(quantity) && quantity >= 1
+    ? bannersOf(
+        target,
+        quantity,
+        shownServices(position, catalog),
+        catalog.pools,
+      )
+    : []
+}
+
+/**
+ * Сколько показов свободно на месте и в дни баннера `key` — с учётом остальных
+ * баннеров этой же формы. null — место, дни или количество ещё не выбраны.
+ */
+export function bannerStock(
+  key: number,
+  positions: PositionState[],
+  catalog: OrderCatalog,
+): { text: string; short: boolean } | null {
+  const all = positions.flatMap((p) => bannersIn(p, catalog))
+  const own = all.find((b) => b.key === key)
+  if (!own) return null
+  const { pool, measure, startDate, endDate } = own
+  if (daysIn(startDate, endDate) > MAX_BANNER_DAYS) {
+    return { text: PERIOD_TOO_LONG, short: true }
+  }
+  const others = all.filter((b) => b !== own && b.pool.id === pool.id)
+  const { free, missing } = freeOn(
+    { capacity: pool.capacity, booked: [...pool.booked, ...others] },
+    startDate,
+    endDate,
+  )
+  if (missing.length) return { text: missingText(missing), short: true }
+  const short = own.load > free
+  const left = showsText(inMeasure(free, measure, pool.viewability), measure)
+  return {
+    text: `Свободно на эти дни: ${left}${short ? `, а нужно ${(own.units * BANNER_UNIT).toLocaleString('ru-RU')}` : ''}`,
+    short,
+  }
+}
+
+/**
  * Новое количество. Лишние даты прячем, но не стираем, пока его вводят:
  * по пути от «12» к «30» поле проходит через «3».
  */
@@ -124,7 +235,10 @@ export const settle = (
   catalog: OrderCatalog,
 ): PositionState => ({ ...position, slots: shownSlots(position, catalog) })
 
-/** Другая позиция прайса: количество, сумма и чужие даты сбрасываются. */
+/**
+ * Другая позиция прайса: количество, сумма и чужие даты сбрасываются. Место и
+ * период баннера — всегда.
+ */
 export function withTarget(
   position: PositionState,
   value: string,
@@ -143,9 +257,15 @@ export function withTarget(
   return {
     ...settle(next, catalog),
     services: fitSlots(
-      position.services,
+      plainServices(position, catalog),
       target ? servicesOf(target, 1).map((s) => s.format.id) : [],
-      (formatId) => ({ key: newKey(), formatId, due: '' }),
+      (formatId) => ({
+        key: newKey(),
+        formatId,
+        due: '',
+        start: '',
+        poolId: '',
+      }),
     ),
   }
 }
@@ -188,7 +308,7 @@ export function positionQuote(
     target,
     Number(position.quantity),
     shownSlots(position, catalog).map((s) => s.date),
-    position.services.map((s) => s.due),
+    shownServices(position, catalog).map(pricedOn),
     discount,
     Number.isFinite(manual) ? manual : null,
   )
@@ -204,6 +324,6 @@ export function toRequest(position: PositionState, catalog: OrderCatalog) {
     quantity: position.quantity,
     amount: position.amount,
     slots: shownSlots(position, catalog),
-    services: position.services,
+    services: shownServices(position, catalog),
   }
 }

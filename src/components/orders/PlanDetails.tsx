@@ -22,6 +22,7 @@ import {
 } from '@/app/actions/orders'
 import { addOrderPayment, creditOrder } from '@/app/actions/payments'
 import { PageHeader } from '@/components/PageHeader'
+import { FactLine } from '@/components/banners/BannerFact'
 import { CostsBlock } from '@/components/costs/CostsBlock'
 import {
   BookingFields,
@@ -32,7 +33,11 @@ import {
 } from '@/components/calendar/BookingFields'
 import { SlotDetails } from '@/components/calendar/SlotDetails'
 import { DocumentsBlock } from '@/components/documents/DocumentsBlock'
-import { isBundled, type CalendarSlot } from '@/components/calendar/types'
+import {
+  bannersHref,
+  isBundled,
+  type CalendarSlot,
+} from '@/components/calendar/types'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { MoneyAction } from '@/components/payments/MoneyAction'
 import { PaymentForm } from '@/components/payments/PaymentForm'
@@ -48,6 +53,7 @@ import { Block, Item } from '@/components/ui/DetailBlock'
 import { FormError } from '@/components/ui/FormError'
 import { Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
+import { showText } from '@/lib/banners'
 import { cn } from '@/lib/cn'
 import type { OrderPlan, PlanItem } from '@/lib/data/plans'
 import { formatDay, formatMoment } from '@/lib/dates'
@@ -134,10 +140,13 @@ export function PlanDetails({
       >
         <OrderBadge summary={s} />
         {editing &&
-          !items.some(isBlocked) &&
-          (costs?.length ? (
+          (items.some(isBlocked) || costs?.length ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
-              Внесены затраты — отменить заказ нельзя
+              {items.some(hasShows)
+                ? 'Внесены показы баннера — чтобы отменить заказ, сначала удалите факт'
+                : items.some(isBlocked)
+                  ? 'Есть факт выхода — отменить заказ нельзя'
+                  : 'Внесены затраты — отменить заказ нельзя'}
             </p>
           ) : (
             <Button variant="danger" size="sm" onClick={() => setRemoving({})}>
@@ -176,7 +185,9 @@ export function PlanDetails({
                 ? 'Прошла, а отметки о выполнении нет'
                 : s.nextDate
                   ? 'Публикация или срок услуги'
-                  : 'Всё отмечено'
+                  : s.ended > 0
+                    ? 'Показ баннеров закончился'
+                    : 'Всё отмечено'
             }
             alert={s.overdue}
           />
@@ -364,8 +375,11 @@ export function PlanDetails({
   )
 }
 
-/** С позицией пропала бы стыковка — такие не снимают. */
-const isBlocked = ({ slots }: PlanItem) => slots.some((slot) => slot.fact)
+const hasShows = ({ services }: PlanItem) =>
+  services.some((s) => s.facts?.length)
+/** С позицией пропал бы факт — такие не снимают. */
+const isBlocked = (item: PlanItem) =>
+  item.slots.some((slot) => slot.fact) || hasShows(item)
 
 /** За что открыта форма оплаты: услуга или, без `itemId`, весь заказ. */
 interface Paying {
@@ -563,8 +577,9 @@ function Position({
         {canManage &&
           (isBlocked(item) || hasCosts ? (
             <p className="max-w-[210px] text-xs leading-snug text-ink-muted">
-              {isBlocked(item) ? 'Есть факт выхода' : 'Внесены затраты'} — снять
-              позицию нельзя
+              {hasShows(item)
+                ? 'Внесены показы баннера — чтобы снять позицию, сначала удалите факт'
+                : `${isBlocked(item) ? 'Есть факт выхода' : 'Внесены затраты'} — снять позицию нельзя`}
             </p>
           ) : (
             <Button
@@ -684,18 +699,50 @@ function ServiceRow({
           {s.name}
         </span>
         <span className="block text-xs text-ink-muted">
-          {[unitCount(s.quantity, s.unit), s.note].filter(Boolean).join(' · ')}
+          {[
+            unitCount(s.quantity, s.unit),
+            s.note,
+            s.startDate && showText(s.startDate, s.dueDate),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
+        {s.facts && s.startDate && (
+          <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <FactLine
+              banner={{
+                units: s.quantity,
+                startDate: s.startDate,
+                endDate: s.dueDate,
+                facts: s.facts,
+              }}
+              today={today}
+            />
+            <Link
+              href={bannersHref(s.startDate)}
+              className="font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
+            >
+              В календаре баннеров
+            </Link>
+          </span>
+        )}
       </span>
       <span
         className={cn(
           'text-xs tnum',
-          done ? 'text-success' : late ? 'text-danger' : 'text-ink-muted',
+          done
+            ? 'text-success'
+            : // Показ кончается сам: прошедший день — не сорванный срок.
+              late && !s.startDate
+              ? 'text-danger'
+              : 'text-ink-muted',
         )}
       >
         {s.doneAt
           ? `Выполнено ${formatMoment(s.doneAt)}${s.doneBy && `, ${s.doneBy}`}`
-          : `Срок ${formatDay(s.dueDate)}${late ? ' — прошёл' : ''}`}
+          : s.startDate
+            ? late && !s.facts && 'Показ закончился'
+            : `Срок ${formatDay(s.dueDate)}${late ? ' — прошёл' : ''}`}
       </span>
       {canManage && (
         // Одна кнопка на оба состояния: фокус остаётся на месте.

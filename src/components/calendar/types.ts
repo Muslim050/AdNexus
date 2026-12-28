@@ -152,3 +152,11 @@ export const calendarHref = (
   for (const [key, value] of list ?? []) params.set(key, value)
   return `/calendar?${params}`
 }
+
+/**
+ * «Баннеры» — отдельный экран, а не режим сетки: там месяц по местам, и видят
+ * его только сотрудники.
+ */
+export const BANNERS_VIEW = 'banners'
+export const bannersHref = (date: string) =>
+  `/calendar?${new URLSearchParams({ view: BANNERS_VIEW, d: date })}`

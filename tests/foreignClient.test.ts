@@ -3,6 +3,8 @@ import { describe, it } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
+  bannerFacts,
+  bannerPools,
   agencyBrands,
   bookingMaterials,
   clientReports,
@@ -20,6 +22,7 @@ import {
 } from '@/app/actions/bookings'
 import { createReport, revokeReport } from '@/app/actions/clientReports'
 import { createContract, updateContract } from '@/app/actions/contracts'
+import { deleteBannerFact, saveBannerFact } from '@/app/actions/bannerFacts'
 import { deleteFact, saveFact } from '@/app/actions/facts'
 import { reviewMaterial, uploadMaterial } from '@/app/actions/materials'
 import {
@@ -124,7 +127,38 @@ async function shared() {
     .select()
     .from(orderServices)
     .where(eq(orderServices.id, services.services[0].id))
+  const [place] = await db
+    .insert(bannerPools)
+    .values({ place: `Место ${mark}`, device: 'mobile', updatedBy: 'тест' })
+    .returning()
+  const [show] = await db
+    .insert(orderServices)
+    .values({
+      orderItemId: services.items[0].id,
+      formatId: work.id,
+      name: 'Баннер',
+      quantity: 1,
+      startDate: today,
+      dueDate: today,
+      poolId: place.id,
+      poolLoad: 1000,
+    })
+    .returning()
+  const [shown] = await db
+    .insert(bannerFacts)
+    .values({
+      serviceId: show.id,
+      version: 1,
+      impressions: 10,
+      measuredOn: today,
+      source: 'тест',
+      requestKey: crypto.randomUUID(),
+      createdBy: 'тест',
+    })
+    .returning()
   return {
+    show,
+    shown,
     media,
     client,
     link,
@@ -169,6 +203,15 @@ const client = (c: { id: string; name: string }) =>
 
 type World = Awaited<ReturnType<typeof shared>>
 
+const showsForm = (w: World, requestKey: string = crypto.randomUUID()) =>
+  formData({
+    serviceId: w.show.id,
+    requestKey,
+    impressions: '20',
+    measuredOn: today,
+    source: 'счётчик',
+  })
+
 /** Каждое действие, которое трогает клиента или его деньги. */
 const ACTIONS: Record<string, (w: World) => Promise<FormState>> = {
   'поступление по договору': (w) =>
@@ -207,6 +250,11 @@ const ACTIONS: Record<string, (w: World) => Promise<FormState>> = {
       formData({ bookingId: w.post.id, outcome: 'missed', comment: 'нет' }),
     ),
   'удалить факт': (w) => deleteFact(w.post.id),
+  'внести показы баннера': (w) => saveBannerFact({}, showsForm(w)),
+  // Ответ повтора называет число — чужому не должен.
+  'повтор показов баннера': (w) =>
+    saveBannerFact({}, showsForm(w, w.shown.requestKey)),
+  'удалить показы баннера': (w) => deleteBannerFact(w.show.id, w.shown.id),
   'загрузить материал': (w) =>
     uploadMaterial(
       {},
@@ -308,6 +356,9 @@ const BY_ROLE: Record<string, string[]> = {
   editor: [
     'внести факт',
     'удалить факт',
+    'внести показы баннера',
+    'повтор показов баннера',
+    'удалить показы баннера',
     'загрузить материал',
     'согласовать материал',
   ],

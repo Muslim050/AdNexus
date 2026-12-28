@@ -1,28 +1,8 @@
 import assert from 'node:assert/strict'
-import {
-  cpSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { after, it } from 'node:test'
+import { it } from 'node:test'
+import { migrate, migrationsUpTo } from './db/migrations'
 import { openClient } from './db/neon'
-import { format, person, setupStand, single } from './db/stand'
-
-/** Миграции до `last` включительно — база, какой она была перед следующей. */
-function migrationsUpTo(last: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'adn-sql-'))
-  cpSync('drizzle', dir, { recursive: true })
-  const journal = join(dir, 'meta/_journal.json')
-  const all = JSON.parse(readFileSync(journal, 'utf8'))
-  all.entries = all.entries.filter((e: { idx: number }) => e.idx <= last)
-  writeFileSync(journal, JSON.stringify(all))
-  after(() => rmSync(dir, { recursive: true, force: true }))
-  return dir
-}
+import { person, setupStand, single } from './db/stand'
 
 /** Бренд с договором — запросом: схема кода новее этой базы. */
 async function oldBrand() {
@@ -39,28 +19,24 @@ async function oldBrand() {
   }
 }
 
+/** Формат — тоже запросом. */
+async function format() {
+  const db = await openClient()
+  try {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into placement_formats (name, color)
+       values ('Формат ' || gen_random_uuid(), '#0E7745') returning id`,
+    )
+    return rows[0]
+  } finally {
+    await db.end()
+  }
+}
+
 let client: Awaited<ReturnType<typeof oldBrand>>
 setupStand(async () => {
   client = await oldBrand()
 }, migrationsUpTo(15))
-
-/** Как drizzle-kit: вся миграция — одна транзакция. */
-async function migrate(
-  db: Awaited<ReturnType<typeof openClient>>,
-  name: string,
-) {
-  await db.query('begin')
-  try {
-    const file = readFileSync(`drizzle/${name}.sql`, 'utf8')
-    for (const statement of file.split('--> statement-breakpoint')) {
-      await db.query(statement)
-    }
-    await db.query('commit')
-  } catch (err) {
-    await db.query('rollback')
-    throw err
-  }
-}
 
 it('0016 переносит каждую выплату в поступление с одним зачётом', async () => {
   const db = await openClient()

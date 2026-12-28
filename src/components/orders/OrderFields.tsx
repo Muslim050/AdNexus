@@ -307,6 +307,7 @@ export function OrderFields({
                 key={position.row}
                 index={i}
                 position={position}
+                positions={positions}
                 quote={quotes[i]}
                 hasDiscount={discount > 0}
                 catalog={catalog}

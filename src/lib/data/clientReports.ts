@@ -53,6 +53,7 @@ export async function reportSource(
         quantity: orderServices.quantity,
         unit: orderServices.unit,
         dueDate: orderServices.dueDate,
+        startDate: orderServices.startDate,
         done: sql<boolean>`${orderServices.doneAt} is not null`,
         amount: orderItems.amount,
         paid: itemPaidSql,

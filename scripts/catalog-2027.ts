@@ -7,6 +7,7 @@
  * ни состава пакета: повторный запуск не плодит дублей и не затирает правки
  * в «Справочнике». Надбавка «+30%» (D27-059) сюда не входит.
  */
+import { fileURLToPath } from 'node:url'
 import { max } from 'drizzle-orm'
 import { getDb } from '../src/db'
 import {
@@ -15,6 +16,7 @@ import {
   placementFormats,
   prices,
 } from '../src/db/schema'
+import { bannerUnit, type BannerMeasure } from '../src/lib/banners'
 import { isUniqueViolation } from '../src/lib/forms'
 import { FORMAT_COLORS } from '../src/lib/palette'
 
@@ -28,6 +30,8 @@ interface Item {
   price: number | null
   slotsPerUnit?: number
   minQuantity?: number
+  /** Баннер считается показами: ему нужны место и период. */
+  banner?: BannerMeasure
   /** Отдельно не продаётся, своей цены в прайсе нет. */
   packageOnly?: true
   description?: string
@@ -44,7 +48,12 @@ interface Section {
 
 const SERIES = { unit: '10 выходов', slotsPerUnit: 10 }
 /** Баннеры считаются тысячами показов, минимум — 300 000. */
-const BANNER = { minQuantity: 300, description: 'Минимум 300 000 показов.' }
+const banner = (measure: BannerMeasure) => ({
+  banner: measure,
+  unit: bannerUnit(measure),
+  minQuantity: 300,
+  description: 'Минимум 300 000 показов.',
+})
 const VIDEO = 'Размещение готового видео клиента'
 const POST = 'Post/Reels + Stories'
 const CLIENT_POST = 'Пост на основе материала клиента'
@@ -60,10 +69,10 @@ const CATALOG: Section[] = [
     { sku: 'D27-003', name: 'Статья EN', unit: '1 статья', price: 6_000_000 },
   ] },
   { category: 'Сайт', kind: 'service', items: [
-    { sku: 'D27-004', name: 'Баннер', unit: '1000 vCPM', price: 30_000, ...BANNER },
-    { sku: 'D27-005', name: 'Стандарт баннера', unit: '1000 CPM', price: 24_000, ...BANNER },
-    { sku: 'D27-006', name: 'Видеобаннер', unit: '1000 CPM', price: 50_000, ...BANNER },
-    { sku: 'D27-007', name: 'Full screen баннер', unit: '1000 CPM', price: 55_000, ...BANNER },
+    { sku: 'D27-004', name: 'Баннер', price: 30_000, ...banner('vcpm') },
+    { sku: 'D27-005', name: 'Стандарт баннера', price: 24_000, ...banner('cpm') },
+    { sku: 'D27-006', name: 'Видеобаннер', price: 50_000, ...banner('cpm') },
+    { sku: 'D27-007', name: 'Full screen баннер', price: 55_000, ...banner('cpm') },
   ] },
   { category: 'Telegram', channel: 'Telegram Основной', items: [
     { sku: 'D27-008', name: 'Рекламный пост', unit: '1 пост', price: 11_000_000 },
@@ -262,7 +271,7 @@ const skip = (sku: string, why: string) => {
   process.exitCode = 1
 }
 
-async function main() {
+export async function loadCatalog() {
   await loadFormats()
   await loadPackages()
 }
@@ -357,10 +366,13 @@ async function loadPackages() {
   )
 }
 
-main().then(
-  () => process.exit(),
-  (e) => {
-    console.error(e)
-    process.exit(1)
-  },
-)
+// Тест берёт отсюда функцию, а не запускает скрипт.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  loadCatalog().then(
+    () => process.exit(),
+    (e) => {
+      console.error(e)
+      process.exit(1)
+    },
+  )
+}
