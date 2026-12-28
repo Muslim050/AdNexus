@@ -48,6 +48,7 @@ import { Block, Item } from '@/components/ui/DetailBlock'
 import { FormError } from '@/components/ui/FormError'
 import { Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
+import { showText } from '@/lib/banners'
 import { cn } from '@/lib/cn'
 import type { OrderPlan, PlanItem } from '@/lib/data/plans'
 import { formatDay, formatMoment } from '@/lib/dates'
@@ -684,7 +685,13 @@ function ServiceRow({
           {s.name}
         </span>
         <span className="block text-xs text-ink-muted">
-          {[unitCount(s.quantity, s.unit), s.note].filter(Boolean).join(' · ')}
+          {[
+            unitCount(s.quantity, s.unit),
+            s.note,
+            s.startDate && showText(s.startDate, s.dueDate),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
       </span>
       <span
@@ -695,7 +702,9 @@ function ServiceRow({
       >
         {s.doneAt
           ? `Выполнено ${formatMoment(s.doneAt)}${s.doneBy && `, ${s.doneBy}`}`
-          : `Срок ${formatDay(s.dueDate)}${late ? ' — прошёл' : ''}`}
+          : s.startDate
+            ? late && 'Показ закончился'
+            : `Срок ${formatDay(s.dueDate)}${late ? ' — прошёл' : ''}`}
       </span>
       {canManage && (
         // Одна кнопка на оба состояния: фокус остаётся на месте.

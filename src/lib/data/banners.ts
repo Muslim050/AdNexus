@@ -1,5 +1,5 @@
 import 'server-only'
-import { asc, isNotNull, isNull, sql } from 'drizzle-orm'
+import { asc, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   bannerCapacity,
@@ -132,6 +132,44 @@ export const lockPools = (poolIds: string[]) =>
 export const keepsCapacity = (planned: PlannedBanner[]) =>
   getDb().execute(sql`
     select 1 / (case when exists (select 1 from (${issuesOf(planned)}) i) then 0 else 1 end) as ok`)
+
+/** Чем считали показы продукта, когда собирали заказ; null — не баннер. */
+export interface Measured {
+  id: string
+  banner: BannerMeasure | null
+}
+
+/**
+ * Продукты считаются так же, как при проверке: по старому счёту занятое место
+ * посчитано неверно, а `keepsCapacity` этого не видит. Ставить после
+ * `lockFormat` всех этих продуктов: дальше счёт не сменят до конца транзакции.
+ */
+export const keepsMeasures = (formats: Measured[]) =>
+  getDb().execute(sql`
+    select 1 / (case when exists (
+      select 1
+      from json_to_recordset(${JSON.stringify(formats)}::json) as p(id uuid, banner text)
+      left join placement_formats f on f.id = p.id
+      where f.banner is distinct from p.banner
+    ) then 0 else 1 end) as ok`)
+
+/** Продукты, которые считают уже иначе, — чтобы назвать причину отказа. */
+export async function changedMeasures(formats: Measured[]) {
+  if (!formats.length) return new Set<string>()
+  const rows = await getDb()
+    .select({ id: placementFormats.id, banner: placementFormats.banner })
+    .from(placementFormats)
+    .where(
+      inArray(
+        placementFormats.id,
+        formats.map((f) => f.id),
+      ),
+    )
+  const now = new Map(rows.map((r) => [r.id, r.banner]))
+  return new Set(
+    formats.filter((f) => now.get(f.id) !== f.banner).map((f) => f.id),
+  )
+}
 
 /**
  * Ёмкость `id` ещё действует. Ставить сразу после `lockPools`: иначе две

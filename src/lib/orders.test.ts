@@ -4,10 +4,12 @@ import {
   MAX_PUBLICATIONS,
   amountErrors,
   arrangeSlots,
+  bannersOf,
   fileErrors,
   fitSlots,
   orderRefusal,
   orderTotal,
+  pricedOn,
   publicationsOf,
   quote,
   readPositions,
@@ -18,7 +20,9 @@ import {
   totalRefusal,
   type OrderFormat,
   type OrderPackage,
+  type OrderPool,
   type OrderPosition,
+  type ServiceInput,
   type Target,
 } from './orders'
 
@@ -31,6 +35,7 @@ const format = (id: string, over: Partial<OrderFormat> = {}): OrderFormat => ({
   color: '#000000',
   channel: null,
   kind: 'slot',
+  banner: null,
   slotsPerUnit: 1,
   minQuantity: 1,
   packageOnly: false,
@@ -513,6 +518,7 @@ describe('проверки заказа на сервере', () => {
   const catalog = {
     formats: [article, post, teaser, series, banner],
     packages: [start.kind === 'package' ? start.pkg : pack([])],
+    pools: [],
   }
   const position = (over: Partial<OrderPosition> = {}): OrderPosition => ({
     row: 3,
@@ -566,7 +572,14 @@ describe('проверки заказа на сервере', () => {
 
   it('ни услуга без срока, ни лишний срок не проходят', () => {
     const service = { kind: 'format' as const, id: 'banner', quantity: 300 }
-    const due = { key: 1, formatId: 'banner', due: '2027-01-20' }
+    const due = {
+      key: 1,
+      formatId: 'banner',
+      due: '2027-01-20',
+      banner: '' as const,
+      start: '',
+      poolId: '',
+    }
     assert.deepEqual(errors(position({ ...service, slots: [] })), [
       'positions.3.target',
     ])
@@ -664,5 +677,174 @@ describe('проверки заказа на сервере', () => {
     assert.equal(totalRefusal(orderTotal(q), q), null)
     assert.match(totalRefusal('11000000.00', q) ?? '', /9\s900\s000/)
     assert.ok(totalRefusal('', q))
+  })
+})
+
+describe('баннер в заказе', () => {
+  const JAN = { startDate: '2027-01-01', endDate: '2027-01-31' }
+  const [MOBILE, DESKTOP, OTHER] = ['1', '2', '3'].map(
+    (n) => `${n.repeat(8)}-1111-4111-8111-111111111111`,
+  )
+  const pool = (id: string, over: Partial<OrderPool> = {}): OrderPool => ({
+    id,
+    place: 'Главная',
+    device: 'mobile',
+    viewability: 70,
+    formatIds: ['shows'],
+    capacity: [{ ...JAN, impressions: 1_000_000 }],
+    booked: [],
+    ...over,
+  })
+  const pools = [
+    pool(MOBILE),
+    pool(DESKTOP, { device: 'desktop' }),
+    pool(OTHER, { formatIds: ['other'] }),
+  ]
+  const shows = format('shows', {
+    kind: 'service',
+    banner: 'vcpm',
+    prices: [...at(10), ...at(20, '2027-02-01')],
+  })
+  const plain = format('plain', { kind: 'service' })
+  const boost = pack([
+    [shows, 100, 'Mobile'],
+    [shows, 50, 'Desktop'],
+    [plain, 1],
+  ])
+  const catalog = { formats: [shows, plain], packages: [boost], pools }
+  const service = (over: Partial<ServiceInput> = {}): ServiceInput => ({
+    key: 1,
+    formatId: 'shows',
+    due: '2027-01-31',
+    banner: 'vcpm',
+    start: '2027-01-01',
+    poolId: MOBILE,
+    ...over,
+  })
+  const position = (over: Partial<OrderPosition> = {}): OrderPosition => ({
+    row: 0,
+    kind: 'format',
+    id: 'shows',
+    quantity: 300,
+    amount: null,
+    slots: [],
+    services: [service()],
+    ...over,
+  })
+  const errors = (over: Partial<OrderPosition>) => {
+    const found = resolveTargets([position(over)], catalog)
+    return found.ok ? {} : found.errors
+  }
+
+  const read = (
+    over: object,
+  ): { service?: ServiceInput; errors: Record<string, string> } => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const result = readPositions(
+      JSON.stringify([
+        { row: 0, id, quantity: '1', services: [{ ...service(), ...over }] },
+      ]),
+    )
+    return result.ok
+      ? { service: result.positions[0].services[0], errors: {} }
+      : { errors: result.errors }
+  }
+
+  it('место и оба дня обязательны, период — не наоборот и не длиннее года', () => {
+    assert.deepEqual(read({}).service, service())
+    assert.deepEqual(
+      Object.keys(read({ poolId: '', start: '', due: '' }).errors),
+      ['services.1.pool', 'services.1.start', 'services.1.due'],
+    )
+    const due = (start: string, end: string) =>
+      read({ start, due: end }).errors['services.1.due']
+    assert.match(due('2027-01-31', '2027-01-30') ?? '', /раньше начала/)
+    assert.equal(due('2027-01-31', '2027-01-31'), undefined)
+    assert.equal(due('2027-01-01', '2028-01-01'), undefined)
+    assert.match(due('2027-01-01', '2028-01-02') ?? '', /не длиннее 366/)
+  })
+
+  it('у обычной услуги места и начала не читаем', () => {
+    assert.deepEqual(
+      read({ banner: '' }).service,
+      service({ banner: '', start: '', poolId: '' }),
+    )
+  })
+
+  it('место не из прайса и место другого продукта — отказ у поля', () => {
+    assert.deepEqual(errors({}), {})
+    for (const poolId of [OTHER, crypto.randomUUID()]) {
+      const found = errors({ services: [service({ poolId })] })
+      assert.match(found['services.1.pool'], /выберите его заново/)
+    }
+  })
+
+  it('строка пакета с пометкой берёт только своё устройство', () => {
+    const inPack = (first: string, second: string) =>
+      errors({
+        kind: 'package',
+        id: 'pack',
+        quantity: 1,
+        services: [
+          service({ poolId: first }),
+          service({ key: 2, poolId: second }),
+          service({
+            key: 3,
+            formatId: 'plain',
+            banner: '',
+            start: '',
+            poolId: '',
+          }),
+        ],
+      })
+    assert.deepEqual(inPack(MOBILE, DESKTOP), {})
+    assert.deepEqual(Object.keys(inPack(DESKTOP, MOBILE)), [
+      'services.1.pool',
+      'services.2.pool',
+    ])
+  })
+
+  it('форма считала показы иначе, чем прайс, — просим проверить', () => {
+    for (const banner of ['cpm', ''] as const) {
+      const found = errors({ services: [service({ banner })] })
+      assert.match(found['positions.0.target'], /считать иначе/)
+    }
+    const bannerNow = errors({
+      id: 'plain',
+      services: [service({ formatId: 'plain' })],
+    })
+    assert.match(bannerNow['positions.0.target'], /считать иначе/)
+  })
+
+  it('занимает показы по доле видимых, в пакете — по каждой строке', () => {
+    const load = (target: Target, quantity: number, services: ServiceInput[]) =>
+      bannersOf(target, quantity, services, pools).map((b) => [b.key, b.load])
+    assert.deepEqual(load(one(shows), 300, [service()]), [[1, 428_572]])
+    assert.deepEqual(
+      load({ kind: 'package', pkg: boost }, 2, [
+        service(),
+        service({ key: 2, poolId: DESKTOP }),
+        service({ key: 3, formatId: 'plain', banner: '' }),
+      ]),
+      [
+        [1, 285_715],
+        [2, 142_858],
+      ],
+    )
+    // Период ещё не выбрали — показы не занимаем.
+    assert.deepEqual(load(one(shows), 300, [service({ due: '' })]), [])
+  })
+
+  it('цена — на первый день показа', () => {
+    const period = service({ start: '2027-01-31', due: '2027-02-28' })
+    assert.equal(pricedOn(period), '2027-01-31')
+    assert.equal(
+      quote(one(shows), 300, [], [pricedOn(period)], 0).amount,
+      3_000,
+    )
+    assert.equal(
+      pricedOn(service({ banner: '', due: '2027-02-28' })),
+      '2027-02-28',
+    )
   })
 })

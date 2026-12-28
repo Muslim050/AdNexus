@@ -50,6 +50,7 @@ const service = (over: Partial<Service> = {}): Service => ({
   quantity: 1,
   unit: '',
   dueDate: '2027-01-08',
+  startDate: null,
   done: false,
   amount: '50.00',
   paid: '20.00',
@@ -263,4 +264,13 @@ it('ссылка закрывается ровно в срок, отзыв ва�
   assert.equal(state('2027-01-10T07:00:00.001Z'), 'live')
   assert.equal(state('2027-01-10T07:00:00.000Z'), 'expired')
   assert.equal(state('2028-01-01T00:00:00Z', '2027-01-01T00:00:00Z'), 'revoked')
+})
+
+it('период показа — только у баннера: прежние снимки без него', () => {
+  const r = build([], [service({ startDate: '2027-01-01' }), service()])
+  assert.deepEqual(
+    r.services.map((s) => s.startDate),
+    ['2027-01-01', undefined],
+  )
+  assert.ok(!('startDate' in r.services[1]))
 })

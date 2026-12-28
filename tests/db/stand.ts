@@ -364,7 +364,16 @@ export interface Position {
     time?: string
     file?: AttachedFile
   }[]
-  services?: { formatId: string; due: string }[]
+  services?: {
+    formatId: string
+    due: string
+    /** Баннер: чем считают показы, первый день и место. */
+    banner?: 'cpm' | 'vcpm'
+    start?: string
+    poolId?: string
+  }[]
+  /** По умолчанию одна единица. */
+  quantity?: number
   /** Сумма, вписанная сотрудником. */
   amount: number
 }
@@ -395,7 +404,7 @@ function positionFields(positions: Position[]) {
     row,
     kind: p.kind ?? 'format',
     id: p.id,
-    quantity: '1',
+    quantity: String(p.quantity ?? 1),
     amount: String(p.amount),
     slots: (p.slots ?? []).map(({ file: attached, time = '12:00', ...s }) => {
       if (attached) files[`file-${key}`] = JSON.stringify(attached)

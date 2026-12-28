@@ -295,6 +295,8 @@ const SCREENS = [
   '/directory/banners',
   '/calendar',
   '/orders',
+  '/orders/plans',
+  '/orders/offers',
   '/orders/plans/[id]',
 ]
 const banner = (banner: 'cpm' | 'vcpm' = 'cpm') =>

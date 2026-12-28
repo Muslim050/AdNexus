@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Logo } from '@/components/Logo'
 import { Badge } from '@/components/ui/Badge'
+import { showText } from '@/lib/banners'
 import {
   CLIENT_STATUS,
   reportSubject,
@@ -155,8 +156,10 @@ export function ClientReport({
                     </p>
                   )}
                   <p className="mt-1 text-ink-soft">
-                    {num(s.quantity)} {s.unit || 'шт.'} · срок{' '}
-                    {formatDay(s.dueDate)}
+                    {num(s.quantity)} {s.unit || 'шт.'} ·{' '}
+                    {s.startDate
+                      ? showText(s.startDate, s.dueDate)
+                      : `срок ${formatDay(s.dueDate)}`}
                     {s.pack && ` · пакет «${s.pack}»`}
                   </p>
                   {s.amount !== undefined && (

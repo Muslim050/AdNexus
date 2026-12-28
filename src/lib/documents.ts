@@ -1,3 +1,4 @@
+import { showText } from './banners'
 import { formatDay } from './dates'
 import { unitCount } from './packages'
 
@@ -78,6 +79,8 @@ export interface DocSource {
       quantity: number
       note: string
       dueDate: string
+      /** Первый день показа баннера; null — не баннер. */
+      startDate: string | null
       doneAt: string | null
     }[]
   }[]
@@ -101,7 +104,7 @@ export const orderRows = (
             ),
             ...i.services.map((s) =>
               [
-                `до ${formatDay(s.dueDate)} — ${s.name}, ${unitCount(s.quantity, s.unit)}`,
+                `${s.startDate ? showText(s.startDate, s.dueDate) : `до ${formatDay(s.dueDate)}`} — ${s.name}, ${unitCount(s.quantity, s.unit)}`,
                 s.note,
               ]
                 .filter(Boolean)

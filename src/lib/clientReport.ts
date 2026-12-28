@@ -78,6 +78,8 @@ export interface ReportService {
   quantity: number
   unit: string
   dueDate: string
+  /** Первый день показа — только у баннера; в прежних снимках поля нет. */
+  startDate?: string
   done: boolean
   /** null — своей цены нет: она в цене пакета. */
   amount?: number | null
@@ -128,6 +130,7 @@ export interface ReportSource {
     quantity: number
     unit: string
     dueDate: string
+    startDate: string | null
     done: boolean
     /** Цена и оплата позиции целиком. */
     amount: string
@@ -259,6 +262,7 @@ export function buildReport(
       quantity: s.quantity,
       unit: s.unit,
       dueDate: s.dueDate,
+      ...(s.startDate ? { startDate: s.startDate } : {}),
       done: s.done,
       ...(withMoney ? { amount: s.own ? Number(s.amount) : null } : {}),
     })),

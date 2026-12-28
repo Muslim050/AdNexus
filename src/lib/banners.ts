@@ -38,6 +38,7 @@ export const bannerUnit = (measure: BannerMeasure) =>
   `${BANNER_UNIT} ${MEASURE[measure]}`
 /** Дольше одной строкой не продаём: в дате, скорее всего, опечатка. */
 export const MAX_BANNER_DAYS = 366
+export const PERIOD_TOO_LONG = `Период — не длиннее ${MAX_BANNER_DAYS} дней`
 
 const DAY = 86_400_000
 /** Сколько дней в периоде, вместе с первым и последним. */
@@ -193,8 +194,14 @@ export const periodsText = (periods: Period[]) =>
     .join(', ') +
   (periods.length > MAX_LISTED ? ` и ещё ${periods.length - MAX_LISTED}` : '')
 
+/** «показ 01.01.2027 — 31.01.2027» — период проданного баннера. */
+export const showText = (startDate: string, endDate: string) =>
+  `показ ${periodsText([{ startDate, endDate }])}`
+
 export const missingText = (periods: Period[]) =>
   `Ёмкость не внесена: ${periodsText(periods)}. Вносит её директор или администратор`
+
+export const POOL_GONE = 'Место только что изменили — выберите его заново'
 
 /** Почему баннер не записать. */
 export interface BannerIssue {
@@ -210,7 +217,7 @@ export const issueText = (
   asked: { units: number; measure: BannerMeasure; viewability: number },
 ) =>
   gone
-    ? 'Место только что изменили — выберите его заново'
+    ? POOL_GONE
     : missing.length
       ? missingText(missing)
       : `Свободно ${showsText(inMeasure(free, asked.measure, asked.viewability), asked.measure)}, а нужно ${number(asked.units * BANNER_UNIT)}. Уменьшите количество или возьмите другие дни`

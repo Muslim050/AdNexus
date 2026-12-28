@@ -37,6 +37,16 @@ import {
   overText,
   type ChannelIssue,
 } from '@/lib/channels'
+import { deviceOf, issueText, poolName } from '@/lib/banners'
+import {
+  bannerIssues,
+  changedMeasures,
+  keepsCapacity,
+  keepsMeasures,
+  lockPools,
+  type Measured,
+  type PlannedBanner,
+} from '@/lib/data/banners'
 import {
   RULES_CHANGED,
   channelIssues,
@@ -66,8 +76,11 @@ import {
   type FormState,
 } from '@/lib/forms'
 import {
+  MEASURE_CHANGED,
   amountErrors,
+  bannersOf,
   fileErrors,
+  pricedOn,
   publicationsOf,
   quote,
   readPositions,
@@ -75,6 +88,7 @@ import {
   resolveTargets,
   servicesOf,
   totalRefusal,
+  type OrderBanner,
   type OrderFormat,
   type OrderPosition,
   type Quote,
@@ -97,6 +111,7 @@ function refresh() {
   revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/directory')
   revalidatePath('/directory/channels')
+  revalidatePath('/directory/banners')
   revalidatePath('/facts')
 }
 
@@ -194,6 +209,36 @@ interface NewItem {
   quote: Quote
 }
 
+/** Баннер, готовый к записи: `id` — его услуги. */
+type NewBanner = OrderBanner & { id: string }
+
+const toPlanned = (b: NewBanner): PlannedBanner => ({
+  key: String(b.key),
+  id: b.id,
+  formatId: b.formatId,
+  poolId: b.pool.id,
+  startDate: b.startDate,
+  endDate: b.endDate,
+  load: b.load,
+  viewability: b.pool.viewability,
+})
+
+/** Что записываем: позиции с публикациями и баннерами. */
+interface Contents {
+  items: NewItem[]
+  placements: Placement[]
+  banners: NewBanner[]
+}
+
+/** Услуги заказа с тем, как считали их показы. */
+const measuresOf = (items: NewItem[]): Measured[] => [
+  ...new Map(
+    items
+      .flatMap(({ target, position }) => servicesOf(target, position.quantity))
+      .map(({ format: { id, banner } }) => [id, { id, banner }]),
+  ).values(),
+]
+
 /** Клиент заказа: одинаков у всех его публикаций. */
 interface OrderValues {
   advertiserId: string
@@ -233,14 +278,14 @@ async function placeOrder(
 
   const checked = await checkPositions(user, fd, values, errors)
   if ('state' in checked) return checked.state
-  const { items, placements, reason, overReason } = checked
+  const { reason, overReason } = checked
   const offerId = text(fd, 'offerId', 36) || null
   const refusal = offerId && (await offerRefusal(offerId, values, user))
   if (refusal) return { error: refusal }
 
   const db = getDb()
   const orderId = crypto.randomUUID()
-  const saved = await save(placements, () => {
+  const saved = await save(checked, () => {
     // Вторая отправка той же формы ждёт на самом заказе.
     const order = db.insert(orders).values({
       ...values,
@@ -255,8 +300,7 @@ async function placeOrder(
       values,
       reason,
       user,
-      items,
-      placements,
+      contents: checked,
       overReason,
     })
     // Замок — раньше заказа: иначе КП успеют заменить или аннулировать.
@@ -267,10 +311,10 @@ async function placeOrder(
         : [order, ...rows],
     )
   })
-  // Батч отменило КП, а не занятость канала — называем причину.
+  // Батч отменило КП, а не занятость — называем причину.
   const changed =
     offerId &&
-    saved?.error === RULES_CHANGED &&
+    (saved?.error === RULES_CHANGED || saved?.error === SHOWS_CHANGED) &&
     (await offerRefusal(offerId, values, user))
   return changed ? { error: changed } : saved
 }
@@ -287,13 +331,7 @@ async function checkPositions(
   /** Позиция к готовому заказу: её id и прежний менеджер заказа. */
   added?: { itemId: string; managerId: string },
 ): Promise<
-  | {
-      items: NewItem[]
-      placements: Placement[]
-      reason: string
-      overReason: string
-    }
-  | { state: FormState }
+  (Contents & { reason: string; overReason: string }) | { state: FormState }
 > {
   const reason = text(fd, 'reason', 500)
   const read = readPositions(String(fd.get('positions') ?? ''))
@@ -350,7 +388,7 @@ async function checkPositions(
       target,
       position.quantity,
       position.slots.map((s) => s.date),
-      position.services.map((s) => s.due),
+      position.services.map(pricedOn),
       Number(parties.contract.discount),
       position.amount,
     ),
@@ -379,16 +417,25 @@ async function checkPositions(
       }),
   )
 
+  const banners: NewBanner[] = items.flatMap(({ position, target }) =>
+    bannersOf(target, position.quantity, position.services, catalog.pools).map(
+      (b) => ({ ...b, id: crypto.randomUUID() }),
+    ),
+  )
+
   Object.assign(
     errors,
     amountErrors(items),
     fileErrors(planned, parties.creativeRequired),
   )
-  const [taken, issues] = await Promise.all([
+  const [taken, issues, short] = await Promise.all([
     takenErrors(planned),
     channelIssues(planned.map(toPlaced)),
+    shortErrors(banners),
   ])
-  Object.assign(errors, taken)
+  Object.assign(errors, taken, short)
+  // Остаток заняли под открытой формой — пусть она возьмёт свежий.
+  if (Object.keys(short).length) refresh()
   const placements = planned.map((p) => ({
     ...p,
     over: issues.get(String(p.key)),
@@ -417,18 +464,63 @@ async function checkPositions(
     refresh()
     return { state: { error: stale } }
   }
-  return { items, placements, reason, overReason }
+  return { items, placements, banners, reason, overReason }
 }
+
+/** Каким баннерам не хватает показов — у поля «Место» каждого. */
+async function shortErrors(banners: NewBanner[]): Promise<Errors> {
+  const issues = await bannerIssues(banners.map(toPlanned))
+  return Object.fromEntries(
+    banners.flatMap((b) => {
+      const issue = issues.get(String(b.key))
+      return issue
+        ? [
+            [
+              `services.${b.key}.pool`,
+              issueText(issue, {
+                units: b.units,
+                measure: b.measure,
+                viewability: b.pool.viewability,
+              }),
+            ],
+          ]
+        : []
+    }),
+  )
+}
+
+/** Позиции, услуги которых стали считать иначе, пока мы проверяли. */
+async function measureErrors(items: NewItem[]): Promise<Errors> {
+  const changed = await changedMeasures(measuresOf(items))
+  return Object.fromEntries(
+    items
+      .filter((i) => measuresOf([i]).some((f) => changed.has(f.id)))
+      .map((i) => [`positions.${i.position.row}.target`, MEASURE_CHANGED]),
+  )
+}
+
+const SHOWS_CHANGED =
+  'Остаток показов только что изменился. Отправьте форму ещё раз'
 
 /** Запись одной транзакцией. null — записано, иначе — кто занял место. */
 async function save(
-  placements: Placement[],
+  { items, placements, banners }: Contents,
   write: () => Promise<unknown>,
 ): Promise<FormState | null> {
   try {
     await write()
   } catch (err) {
-    if (isRuleBroken(err)) return { error: RULES_CHANGED }
+    if (isRuleBroken(err)) {
+      // Код у всех проверок один: спрашиваем заново, какая не прошла.
+      const errors = {
+        ...(await measureErrors(items)),
+        ...(await shortErrors(banners)),
+      }
+      refresh()
+      return Object.keys(errors).length
+        ? { errors }
+        : { error: placements.length ? RULES_CHANGED : SHOWS_CHANGED }
+    }
     if (isUniqueViolation(err, ORDER_OFFER_INDEX)) {
       return { error: 'По этому КП заказ уже оформлен' }
     }
@@ -503,32 +595,45 @@ function positionRows({
   reason,
   overReason,
   user,
-  items,
-  placements,
+  contents: { items, placements, banners },
 }: {
   orderId: string
   values: OrderValues
   reason: string
   overReason: string
   user: SessionUser
-  items: NewItem[]
-  placements: Placement[]
+  contents: Contents
 }): BatchItem<'pg'>[] {
   const db = getDb()
   const createdBy = user.name
 
   const services = items.flatMap(({ id, position, target }) =>
     servicesOf(target, position.quantity).map(
-      ({ format, quantity, note }, i) => ({
-        orderItemId: id,
-        formatId: format.id,
-        name: format.name,
-        unit: format.unit,
-        quantity,
-        note,
-        dueDate: position.services[i].due,
-        position: i,
-      }),
+      ({ format, quantity, note }, i) => {
+        const { key, due } = position.services[i]
+        const banner = banners.find((b) => b.key === key)
+        // Без места сюда не доходит: иначе показы продали бы мимо ёмкости.
+        if (format.banner && !banner) throw new Error('Баннер без места')
+        return {
+          id: banner?.id ?? crypto.randomUUID(),
+          orderItemId: id,
+          formatId: format.id,
+          name: format.name,
+          unit: format.unit,
+          quantity,
+          // Место — словами: его могут переименовать, а заказ не изменится.
+          note: banner
+            ? [poolName(banner.pool), deviceOf(note) ? '' : note]
+                .filter(Boolean)
+                .join(', ')
+            : note,
+          dueDate: due,
+          startDate: banner?.startDate,
+          poolId: banner?.pool.id,
+          poolLoad: banner?.load,
+          position: i,
+        }
+      },
     ),
   )
   // Один порядок у всех заказов: два встречных не запрут слоты друг друга.
@@ -567,10 +672,17 @@ function positionRows({
       : [],
   )
   const formatIds = [...new Set(slots.map((p) => p.format.id))].sort()
+  // Услуги — тоже: счёт их показов не должны сменить до конца записи.
+  const measures = measuresOf(items)
+  const locked = [
+    ...new Set([...formatIds, ...measures.map((f) => f.id)]),
+  ].sort()
 
   return [
-    ...formatIds.map((id) => lockFormat(id, 'share')),
+    ...locked.map((id) => lockFormat(id, 'share')),
+    ...(measures.length ? [keepsMeasures(measures)] : []),
     ...(formatIds.length ? [lockChannels(formatIds)] : []),
+    ...(banners.length ? [lockPools(banners.map((b) => b.pool.id))] : []),
     db.insert(orderItems).values(
       items.map(({ id, position, target, quote }, i) => ({
         id,
@@ -623,6 +735,7 @@ function positionRows({
     ...(events.length ? [db.insert(bookingEvents).values(events)] : []),
     ...(overs.length ? [db.insert(bookingEvents).values(overs)] : []),
     ...(slots.length ? [keepsRules(slots.map(toPlaced))] : []),
+    ...(banners.length ? [keepsCapacity(banners.map(toPlanned))] : []),
   ]
 }
 
@@ -728,10 +841,10 @@ async function placeItem(
     { itemId, managerId: values.managerId },
   )
   if ('state' in checked) return checked.state
-  const { items, placements, reason, overReason } = checked
+  const { reason, overReason } = checked
 
   try {
-    return await save(placements, () =>
+    return await save(checked, () =>
       writeAs(user, [
         lockOrder(orderId),
         ...positionRows({
@@ -739,8 +852,7 @@ async function placeItem(
           values,
           reason,
           user,
-          items,
-          placements,
+          contents: checked,
           overReason,
         }),
       ]),

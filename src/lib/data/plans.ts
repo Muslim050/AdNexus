@@ -96,6 +96,7 @@ const servicesOf = (orderIds: string[]) =>
       quantity: orderServices.quantity,
       note: orderServices.note,
       dueDate: orderServices.dueDate,
+      startDate: orderServices.startDate,
       doneAt: orderServices.doneAt,
       doneBy: orderServices.doneBy,
     })
@@ -251,6 +252,8 @@ export async function orderPlan(id: string) {
           quantity: s.quantity,
           note: s.note,
           dueDate: s.dueDate,
+          /** Первый день показа; null — не баннер. */
+          startDate: s.startDate,
           doneAt: s.doneAt?.toISOString() ?? null,
           // Кто отметил — внутренняя кухня площадки.
           doneBy: internal ? s.doneBy : '',

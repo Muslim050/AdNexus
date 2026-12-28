@@ -14,6 +14,7 @@ import {
 import { requireRight } from '@/lib/auth'
 import {
   MAX_BANNER_DAYS,
+  PERIOD_TOO_LONG,
   daysIn,
   isBannerDevice,
   periodsText,
@@ -38,6 +39,8 @@ function refresh() {
   revalidatePath('/directory/banners')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/plans')
+  revalidatePath('/orders/offers')
   revalidatePath('/orders/plans/[id]', 'page')
 }
 
@@ -212,7 +215,7 @@ function readCapacity(fd: FormData) {
   else if (!errors.startDate) {
     if (endDate < startDate) errors.endDate = 'Окончание раньше начала'
     else if (daysIn(startDate, endDate) > MAX_BANNER_DAYS) {
-      errors.endDate = `Период — не длиннее ${MAX_BANNER_DAYS} дней`
+      errors.endDate = PERIOD_TOO_LONG
     }
   }
   // Ноль вписывают сами: пустое поле — это «не знаем», а не «показов нет».

@@ -9,8 +9,10 @@ import {
   totalRefusal,
   type OrderCatalog,
   type OrderFormat,
+  type OrderPool,
 } from '@/lib/orders'
 import {
+  bannerStock,
   emptyPosition,
   newRequestKey,
   nextDue,
@@ -19,7 +21,9 @@ import {
   shownSlots,
   suggestedDue,
   toRequest,
+  shownServices,
   withQuantity,
+  withStart,
   withTarget,
   type PositionState,
 } from './orderForm'
@@ -36,6 +40,7 @@ const format = (id: string, over: Partial<OrderFormat>): OrderFormat => ({
   color: '#000000',
   channel: null,
   kind: 'slot',
+  banner: null,
   slotsPerUnit: 1,
   minQuantity: 1,
   packageOnly: false,
@@ -61,6 +66,7 @@ const catalog: OrderCatalog = {
       ],
     },
   ],
+  pools: [],
 }
 
 /** Позиция с назначенными датами: 1-й выход — 1 января, 2-й — 2-го… */
@@ -215,4 +221,167 @@ it('другой договор меняет срок, только если е�
   // Своя дата и убранная дата остаются.
   assert.equal(next('2027-02-15', first, second), '2027-02-15')
   assert.equal(next('', first, second), '')
+})
+
+describe('баннер в форме', () => {
+  const JAN = { startDate: '2027-01-01', endDate: '2027-01-31' }
+  const [CPM, VCPM, BOOST] = ['4', '5', '6'].map(
+    (n) => `${n.repeat(8)}-4444-4444-8444-444444444444`,
+  )
+  const cpm = format(CPM, { kind: 'service', banner: 'cpm' })
+  const vcpm = format(VCPM, { kind: 'service', banner: 'vcpm' })
+  const pool = (id: string, over: Partial<OrderPool> = {}): OrderPool => ({
+    id,
+    place: id,
+    device: 'mobile',
+    viewability: 70,
+    formatIds: [CPM, VCPM],
+    capacity: [{ ...JAN, impressions: 1_000_000 }],
+    booked: [{ ...JAN, load: 400_000 }],
+    ...over,
+  })
+  const catalog: OrderCatalog = {
+    formats: [cpm, vcpm, banner],
+    packages: [
+      {
+        id: BOOST,
+        name: 'BOOST',
+        isActive: true,
+        prices: [],
+        items: [
+          { format: cpm, quantity: 100, note: 'Mobile' },
+          { format: cpm, quantity: 100, note: 'Desktop' },
+        ],
+      },
+    ],
+    pools: [pool('m'), pool('d', { device: 'desktop' })],
+  }
+  let last = 0
+  const newKey = () => ++last
+  /** Позиция с местом и периодом у каждого баннера. */
+  const chosen = (
+    value: string,
+    quantity: string,
+    poolId = 'm',
+    period = JAN,
+  ): PositionState => {
+    const p = withTarget(emptyPosition(newKey()), value, catalog, newKey)
+    return {
+      ...withQuantity(p, quantity, catalog, newKey),
+      services: p.services.map((s) => ({
+        ...s,
+        poolId,
+        start: period.startDate,
+        due: period.endDate,
+      })),
+    }
+  }
+  const stock = (p: PositionState, all = [p]) =>
+    bannerStock(p.services[0].key, all, catalog)
+
+  it('ровно остаток помещается, на тысячу больше — нет', () => {
+    assert.deepEqual(stock(chosen(`format:${CPM}`, '600')), {
+      text: `Свободно на эти дни: ${(600_000).toLocaleString('ru-RU')} показов`,
+      short: false,
+    })
+    const over = stock(chosen(`format:${CPM}`, '601'))
+    assert.equal(over?.short, true)
+    assert.match(over?.text ?? '', /а нужно 601.000$/)
+  })
+
+  it('vCPM: остаток — в видимых показах', () => {
+    // 600 000 × 70 % = 420 000 видимых.
+    assert.equal(stock(chosen(`format:${VCPM}`, '420'))?.short, false)
+    const over = stock(chosen(`format:${VCPM}`, '421'))
+    assert.equal(over?.short, true)
+    assert.match(over?.text ?? '', /420.000 видимых показов/)
+  })
+
+  it('другая позиция этой же формы тратит то же место, соседнее — нет', () => {
+    const [a, b] = ['m', 'm'].map((id) => chosen(`format:${CPM}`, '400', id))
+    const aside = chosen(`format:${CPM}`, '400', 'd')
+    assert.match(stock(a, [a, b])?.text ?? '', /: 200.000 показов/)
+    assert.equal(stock(a, [a, b])?.short, true)
+    assert.equal(stock(a, [a, aside])?.short, false)
+  })
+
+  it('дни без ёмкости — не ноль, а отдельные слова', () => {
+    const late = stock(
+      chosen(`format:${CPM}`, '1', 'm', {
+        startDate: '2027-01-31',
+        endDate: '2027-02-02',
+      }),
+    )
+    assert.match(late?.text ?? '', /не внесена: 01.02.2027 — 02.02.2027/)
+    assert.equal(late?.short, true)
+  })
+
+  it('период длиннее года — говорим сразу, а не после отправки', () => {
+    const on = (endDate: string) =>
+      stock(
+        chosen(`format:${CPM}`, '1', 'm', { startDate: '2027-01-01', endDate }),
+      )?.text ?? ''
+    assert.match(on('2028-01-02'), /не длиннее 366/)
+    assert.match(on('2028-01-01'), /Ёмкость не внесена/)
+  })
+
+  it('пока не выбрано всё, об остатке молчим', () => {
+    const p = chosen(`format:${CPM}`, '1')
+    const but = (over: object) =>
+      stock({ ...p, services: p.services.map((s) => ({ ...s, ...over })) })
+    assert.equal(but({ poolId: '' }), null)
+    assert.equal(but({ start: '' }), null)
+    assert.equal(but({ due: '' }), null)
+    assert.equal(stock({ ...p, quantity: '' }), null)
+  })
+
+  it('другой продукт сбрасывает место и период, даже если баннер тот же', () => {
+    const p = chosen(`format:${CPM}`, '600')
+    for (const value of [`format:${VCPM}`, `package:${BOOST}`]) {
+      const next = withTarget(p, value, catalog, newKey)
+      assert.ok(next.services.length)
+      for (const s of next.services) {
+        assert.deepEqual([s.poolId, s.start, s.due], ['', '', ''])
+      }
+    }
+  })
+
+  it('«С» позже «По» очищает «По», раньше и в тот же день — нет', () => {
+    const [s] = chosen(`format:${CPM}`, '1').services
+    assert.equal(withStart(s, '2027-02-01').due, '')
+    assert.equal(withStart(s, '2027-01-31').due, '2027-01-31')
+    assert.equal(withStart(s, '2027-02-01').start, '2027-02-01')
+  })
+
+  it('место пропало из прайса или не того устройства — выбор снова пустой', () => {
+    const p = chosen(`format:${CPM}`, '1')
+    const ids = (over: Partial<OrderCatalog>, position = p) =>
+      shownServices(position, { ...catalog, ...over }).map((s) => s.poolId)
+    assert.deepEqual(ids({}), ['m'])
+    assert.deepEqual(ids({ pools: [pool('d')] }), [''])
+    assert.deepEqual(ids({}, chosen(`package:${BOOST}`, '1')), ['m', ''])
+  })
+
+  it('чем считает показы, решает прайс: он мог обновиться', () => {
+    const p = chosen(`format:${CPM}`, '1')
+    const sent = (now: OrderFormat['banner']) => {
+      const [s] = toRequest(p, {
+        ...catalog,
+        formats: [{ ...cpm, banner: now }],
+      }).services
+      return [s.banner, s.poolId, s.start, s.due]
+    }
+    assert.deepEqual(sent('vcpm'), ['vcpm', 'm', '2027-01-01', '2027-01-31'])
+    assert.deepEqual(sent(null), ['', '', '', '2027-01-31'])
+  })
+
+  it('цена — на первый день показа; без него её ещё нет', () => {
+    const p = chosen(`format:${CPM}`, '1')
+    assert.equal(positionQuote(p, catalog, 0)?.date, '2027-01-01')
+    const open = {
+      ...p,
+      services: p.services.map((s) => ({ ...s, start: '' })),
+    }
+    assert.equal(positionQuote(open, catalog, 0)?.date, null)
+  })
 })
