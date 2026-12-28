@@ -59,6 +59,11 @@ it('ячейка на краю листа — нет, как бы её ни за
     '<c r="A1" x:r="A1048576"/>',
     '<c axmlns:r="A1048576"/>',
     `<c x=' r="A1' r="A1048576"/>`,
+    '<row éxmlns:r="1048576"/>',
+    '<row xmlns:a:r="1048576"/>',
+    '<row\u00a0r="1048576"/>',
+    '<row\f/>',
+    '<row \fr="1048576"/>',
   ]) {
     assert.equal(checkXlsx(sheet(xml)), 'huge', xml)
   }
@@ -71,6 +76,23 @@ it('строки и ячейки без адреса считает по тег�
   assert.equal(checkXlsx(sheet('<x:row></x:row>'.repeat(5001))), 'huge')
   assert.equal(checkXlsx(sheet(cells(200) + cells(200))), 'ok')
   assert.equal(checkXlsx(sheet(cells(201))), 'huge')
+  assert.equal(checkXlsx(sheet('<à:row/>'.repeat(5001))), 'huge')
+  assert.equal(checkXlsx(sheet(`<row>${'<à:c/>'.repeat(201)}</row>`)), 'huge')
+  // Счёт столбцов не сбросить ни комментарием, ни незакрытой строкой.
+  const part = '<c/>'.repeat(150)
+  for (const reset of ['<!--<row>-->', '<![CDATA[</row>]]>', '<row>']) {
+    const xml = `<row>${part}${reset}${part}</row>`
+    assert.equal(checkXlsx(sheet(xml)), 'huge', reset)
+  }
+  assert.equal(checkXlsx(sheet('</sheetData><sheetData>')), 'huge')
+})
+
+it('обычные комментарии, префиксы и объявления не мешают', () => {
+  const xml =
+    '<?xml version="1.0"?><!-- банк --><x:worksheet xmlns:x="u" xmlns:r="http://a/b">' +
+    '<x:sheetData><x:row r=\'1\'><x:c r="A1" t="inlineStr"><x:is><x:t>r="1e9" &lt;</x:t></x:is></x:c></x:row></x:sheetData>' +
+    '</x:worksheet>'
+  assert.equal(checkXlsx(zip(xml)), 'ok')
 })
 
 it('текст, похожий на адрес, в общих строках не мешает', () => {

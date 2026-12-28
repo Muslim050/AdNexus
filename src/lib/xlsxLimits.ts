@@ -30,35 +30,67 @@ const column = (letters: string) =>
   [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0)
 
 /*
-  Библиотека отбрасывает префиксы («x:row» для неё «row»), а строкам и ячейкам
-  без адреса даёт следующий по порядку. Поэтому считаем и адреса, и сами теги.
-  Объявление «xmlns:r» есть в каждом файле, его и она адресом не считает.
+  Лист принимаем, только если он весь из простых тегов, которые любой разборщик
+  прочтёт одинаково: угадывать, как библиотека поймёт кривой XML, ненадёжно.
 */
-const ADDRESS =
-  /(?<![\w.-])(?<!(?<![\w:.-])xmlns:)(?:r|ref)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
-const TAG = /<(?:[^\s<>/:]*:)?(row|c)(?=[\s/>])/g
+const NAME = `[^\\s<>/="'!?]+`
+const VALUE = `"[^"<>]*"|'[^'<>]*'`
+const TOKEN = new RegExp(
+  [
+    '[^<]+',
+    '<\\?[^<>]*\\?>',
+    '<!--[^<>]*-->',
+    '<!\\[CDATA\\[[^<>]*\\]\\]>',
+    `<(/?)(${NAME})((?:[ \\t\\r\\n]+${NAME}=(?:${VALUE}))*)[ \\t\\r\\n]*(/?)>`,
+  ].join('|'),
+  'y',
+)
+const ATTRIBUTES = new RegExp(`(${NAME})=(${VALUE})`, 'g')
 
-/** Лист, который займёт больше разумного; непонятный адрес — тоже отказ. */
+/** Имя без префикса — так же, как его обрезает библиотека. */
+function plainName(name: string, attribute = false) {
+  let colon = name.indexOf(':')
+  if (attribute && name.startsWith('xmlns:')) colon = name.indexOf(':', 6)
+  return colon < 0 ? name : name.slice(colon + 1)
+}
+
+/** «B12», «12» или «B» в разумных пределах; «1e9» и «&#49;» — нет. */
+function nearAddress(value: string) {
+  return value.split(':').every((cell) => {
+    const found = /^([A-Z]{0,3})(\d{0,7})$/.exec(cell)
+    return (
+      !!found && Number(found[2]) <= MAX_ROW && column(found[1]) <= MAX_COLUMN
+    )
+  })
+}
+
+/** Лист, который займёт больше разумного или записан непонятно. */
 function hugeSheet(xml: string) {
   // Строки раскладываются только внутри sheetData; в прочих частях — тексты.
   if (!xml.includes('sheetData')) return false
+  let tables = 0
   let rows = 0
   let cells = 0
-  for (const [, tag] of xml.matchAll(TAG)) {
-    if (tag === 'row') {
-      rows++
-      cells = 0
-    } else cells++
-    if (rows > MAX_ROW || cells > MAX_COLUMN) return true
-  }
-  for (const [, double, single] of xml.matchAll(ADDRESS)) {
-    for (const cell of (double ?? single).split(':')) {
-      // Только «B12», «12» и «B»: «1e9» и «&#49;» библиотека тоже прочтёт.
-      const found = /^([A-Z]{0,3})(\d{0,7})$/.exec(cell)
-      if (!found) return true
-      if (Number(found[2]) > MAX_ROW || column(found[1]) > MAX_COLUMN) {
-        return true
-      }
+  TOKEN.lastIndex = 0
+  while (TOKEN.lastIndex < xml.length) {
+    const token = TOKEN.exec(xml)
+    if (!token) return true
+    const [, closing, name, attributes, empty] = token
+    if (!name) continue
+    const tag = plainName(name)
+    // Строкам и ячейкам без адреса библиотека даёт следующий по порядку.
+    if (!closing) {
+      if (tag === 'sheetData') tables++
+      if (tag === 'row') rows++
+      if (tag === 'c') cells++
+    }
+    // Счёт столбцов она начинает заново, только когда строка закрыта.
+    if (tag === 'row' && (closing || empty)) cells = 0
+    if (tables > 1 || rows > MAX_ROW || cells > MAX_COLUMN) return true
+    for (const [, key, quoted] of attributes.matchAll(ATTRIBUTES)) {
+      const plain = plainName(key, true)
+      if (plain !== 'r' && plain !== 'ref') continue
+      if (!nearAddress(quoted.slice(1, -1))) return true
     }
   }
   return false
@@ -95,7 +127,7 @@ export function checkXlsx(data: Buffer): 'ok' | 'huge' | 'broken' {
         ? inflateRawSync(body, { maxOutputLength: left + 1 })
         : body
       left -= Math.max(xml.length, promised)
-      if (left < 0 || hugeSheet(xml.toString('latin1'))) return 'huge'
+      if (left < 0 || hugeSheet(new TextDecoder().decode(xml))) return 'huge'
       at +=
         46 +
         data.readUInt16LE(at + 28) +
