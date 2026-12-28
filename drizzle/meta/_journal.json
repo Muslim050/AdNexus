@@ -232,6 +232,13 @@
       "when": 1798287816075,
       "tag": "0032_bookings_contract_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798447717730,
+      "tag": "0033_bank_statements",
+      "breakpoints": true
     }
   ]
 }

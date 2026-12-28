@@ -5,10 +5,10 @@ import type { FormState } from './forms'
  * Вызов серверного действия из интерфейса: сбой (нет сети, 5xx) возвращает
  * ошибкой, иначе исключение закрыло бы весь раздел вместе с введённым.
  */
-export async function safeAction(
-  call: Promise<FormState>,
+export async function safeAction<T extends FormState>(
+  call: Promise<T>,
   error: string,
-): Promise<FormState> {
+): Promise<T | FormState> {
   try {
     return await call
   } catch (err) {

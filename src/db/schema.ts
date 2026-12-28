@@ -25,6 +25,7 @@ import type { FactOutcome } from '../lib/facts'
 import type { AttachedFile } from '../lib/files'
 import type { FormatKind } from '../lib/formats'
 import type { MaterialStatus } from '../lib/materials'
+import type { SavedColumns, StatementResult } from '../lib/statement'
 import type { StatStatus } from '../lib/stats'
 import type { OfferData } from '../lib/offers'
 import type { Role } from '../lib/roles'
@@ -671,6 +672,69 @@ export const payments = pgTable(
     uniqueIndex(PAYMENT_REQUEST_INDEX).on(t.requestKey),
     index('payments_contract_idx').on(t.contractId, t.paidAt),
     check('payments_amount_check', sql`${t.amount} > 0`),
+  ],
+)
+
+export const STATEMENT_REQUEST_INDEX = 'statement_imports_request_key_unique'
+export const STATEMENT_OPERATION_INDEX = 'statement_rows_operation_unique'
+
+/** Загруженная банковская выписка. Записи не правят и не удаляют. */
+export const statementImports = pgTable(
+  'statement_imports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fileName: text('file_name').notNull(),
+    /** SHA-256 файла: узнать, что его уже загружали. */
+    checksum: text('checksum').notNull(),
+    /** Счёт получателя: номера операций уникальны внутри него. */
+    account: text('account').notNull(),
+    /** Какие столбцы выбрали — подставить для этого счёта в следующий раз. */
+    columns: jsonb('columns').$type<SavedColumns>().notNull(),
+    /** Ключ открытой формы: повтор отправки ничего не вносит. */
+    requestKey: uuid('request_key').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex(STATEMENT_REQUEST_INDEX).on(t.requestKey),
+    index('statement_imports_account_idx').on(t.account, t.createdAt),
+  ],
+)
+
+/** Каждая строка выписки и что с ней стало. */
+export const statementRows = pgTable(
+  'statement_rows',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    importId: uuid('import_id')
+      .notNull()
+      .references(() => statementImports.id),
+    /** Номер строки в файле. */
+    line: integer('line').notNull(),
+    account: text('account').notNull(),
+    /** Номер операции банка; пусто — в файле его нет. */
+    ref: text('ref').notNull().default(''),
+    day: date('day', { mode: 'string' }),
+    amount: numeric('amount', { precision: 16, scale: 2 }),
+    payer: text('payer').notNull().default(''),
+    purpose: text('purpose').notNull().default(''),
+    result: text('result').$type<StatementResult>().notNull(),
+    /** Почему не готова: ошибка, повтор, договор не найден. */
+    note: text('note').notNull().default(''),
+    contractId: uuid('contract_id').references(() => contracts.id),
+    /** Внесённое поступление. Удалили его — строку можно внести снова. */
+    paymentId: uuid('payment_id').references(() => payments.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (t) => [
+    uniqueIndex('statement_rows_line_unique').on(t.importId, t.line),
+    // Номер платёжки у разных плательщиков совпадает: день и сумма — в ключе.
+    uniqueIndex(STATEMENT_OPERATION_INDEX)
+      .on(t.account, t.ref, t.day, t.amount)
+      .where(sql`${t.paymentId} is not null and ${t.ref} <> ''`),
+    index('statement_rows_payment_idx').on(t.paymentId),
+    index('statement_rows_day_idx').on(t.account, t.day),
   ],
 )
 
