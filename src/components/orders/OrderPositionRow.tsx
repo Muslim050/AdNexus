@@ -500,7 +500,7 @@ function Banner({
           onChange={(poolId) => onChange((s) => ({ ...s, poolId }))}
           options={pools.map((p) => ({ value: p.id, label: poolName(p) }))}
           placeholder="Где показывать"
-          emptyText="Мест для этого баннера нет — их заводят в «Справочнике»"
+          emptyText="Мест для этого баннера нет — их заводят в «Каталоге»"
         />
       </Field>
       <Field

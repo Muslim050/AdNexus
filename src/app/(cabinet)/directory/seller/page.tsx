@@ -17,7 +17,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог"
         subtitle="Реквизиты продавца для счетов, актов и спецификаций. Уже выданные документы не изменятся."
       />
       <SubTabs tabs={DIRECTORY_TABS} />

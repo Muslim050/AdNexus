@@ -93,7 +93,7 @@ export function AppShell({
       >
         <div className="eyebrow mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 text-ink-muted">
           <span>AdNexus · CRM Platform</span>
-          <span>Календарь · заказы · справочник</span>
+          <span>Календарь · заказы · каталог</span>
         </div>
       </footer>
     </div>

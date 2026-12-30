@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Copy, ExternalLink, FileChartColumn } from 'lucide-react'
 import { revokeReport } from '@/app/actions/clientReports'
@@ -103,7 +103,7 @@ export function ReportsBlock({
           className="divide-y divide-line border border-line bg-surface"
         >
           {reports.map((r) => (
-            <Report
+            <ReportItem
               key={r.id}
               report={r}
               canEdit={canEdit}
@@ -118,14 +118,18 @@ export function ReportsBlock({
   )
 }
 
-function Report({
+/** Строка отчёта: что в нём, ссылка и отзыв. */
+export function ReportItem({
   report: r,
   canEdit,
   onRevoked,
+  source,
 }: {
   report: ReportRow
   canEdit: boolean
   onRevoked: () => void
+  /** Чей отчёт и откуда — в списке по всем клиентам. */
+  source?: ReactNode
 }) {
   const toast = useToast()
   const confirm = useConfirm()
@@ -169,6 +173,7 @@ function Report({
             {r.subject}, версия {r.version}
             <Badge tone={state.tone}>{state.label}</Badge>
           </p>
+          {source}
           <p className="mt-1 text-xs text-ink-muted [overflow-wrap:anywhere]">
             {[
               r.period,

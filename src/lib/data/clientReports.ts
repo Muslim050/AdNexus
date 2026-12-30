@@ -1,10 +1,11 @@
 import 'server-only'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import {
   advertisers,
   bookings,
   clientReports,
+  contracts,
   orderItems,
   orderServices,
   orders,
@@ -89,14 +90,9 @@ export async function reportSource(
   }
 }
 
-/** Отчёты договора (вместе с отчётами его заказов) или одного заказа. */
-export async function reportsOf(target: ReportTarget) {
-  const user = await requireRight('reports.read')
-  const where: SQL =
-    'orderId' in target
-      ? eq(clientReports.orderId, target.orderId)
-      : eq(clientReports.contractId, target.contractId)
-  const rows = await getDb()
+/** Отчёты с клиентом — другой стороной договора. Новые сверху. */
+const reportsQuery = (where: SQL | undefined) =>
+  getDb()
     .select({
       id: clientReports.id,
       version: clientReports.version,
@@ -112,13 +108,20 @@ export async function reportsOf(target: ReportTarget) {
       expiresAt: clientReports.expiresAt,
       revokedAt: clientReports.revokedAt,
       revokedBy: clientReports.revokedBy,
+      contractId: clientReports.contractId,
+      orderId: clientReports.orderId,
+      clientName: advertisers.name,
     })
     .from(clientReports)
-    // По ссылке на отчёт видны суммы: чужому не показываем и её.
-    .where(and(where, ownContract(clientReports.contractId, user)))
+    .innerJoin(contracts, eq(contracts.id, clientReports.contractId))
+    .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+    .where(where)
     .orderBy(desc(clientReports.createdAt), desc(clientReports.id))
-  const now = new Date()
-  return rows.map((r) => ({
+
+type FoundReport = Awaited<ReturnType<typeof reportsQuery>>[number]
+
+function reportRow(r: FoundReport, now: Date) {
+  return {
     id: r.id,
     version: r.version,
     href: reportHref(r.id),
@@ -131,10 +134,72 @@ export async function reportsOf(target: ReportTarget) {
     createdAt: r.createdAt.toISOString(),
     expiresAt: r.expiresAt.toISOString(),
     revokedBy: r.revokedBy,
-  }))
+    contractId: r.contractId,
+    /** Заказ отменили — null, отчёт остаётся у договора. */
+    orderId: r.orderId,
+    clientName: r.clientName,
+  }
 }
 
-export type ReportRow = Awaited<ReturnType<typeof reportsOf>>[number]
+export type ReportRow = ReturnType<typeof reportRow>
+
+/** Отчёты договора (вместе с отчётами его заказов) или одного заказа. */
+export async function reportsOf(target: ReportTarget): Promise<ReportRow[]> {
+  const user = await requireRight('reports.read')
+  const where =
+    'orderId' in target
+      ? eq(clientReports.orderId, target.orderId)
+      : eq(clientReports.contractId, target.contractId)
+  // По ссылке на отчёт видны суммы: чужому не показываем и её.
+  const rows = await reportsQuery(
+    and(where, ownContract(clientReports.contractId, user)),
+  )
+  const now = new Date()
+  return rows.map((r) => reportRow(r, now))
+}
+
+export const REPORTS_PAGE_SIZE = 30
+
+/** Раздел «Отчёты»: по всем клиентам, до которых достаёт право. */
+export async function listReports({
+  q,
+  page: asked,
+}: {
+  q?: string
+  page: number
+}): Promise<{ rows: ReportRow[]; total: number; page: number }> {
+  const user = await requireRight('reports.read')
+  const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`
+  const where = and(
+    ownContract(clientReports.contractId, user),
+    like
+      ? or(
+          // «№ 12» и «12» — номер заказа целиком, а не всё, где есть 12.
+          sql`${clientReports.data}->>'order' = ${q.replace(/^№\s*/, '')}`,
+          ilike(advertisers.name, like),
+          ilike(contracts.number, like),
+          // Договор могли перенумеровать, а в строке — номер из снимка.
+          sql`${clientReports.data}->>'contract' ilike ${like}`,
+        )
+      : undefined,
+  )
+  const [found, [counted]] = await Promise.all([
+    reportsQuery(where)
+      .limit(REPORTS_PAGE_SIZE)
+      .offset((asked - 1) * REPORTS_PAGE_SIZE),
+    getDb()
+      .select({ n: count() })
+      .from(clientReports)
+      .innerJoin(contracts, eq(contracts.id, clientReports.contractId))
+      .innerJoin(advertisers, eq(advertisers.id, contracts.advertiserId))
+      .where(where),
+  ])
+  const total = counted?.n ?? 0
+  const last = Math.max(1, Math.ceil(total / REPORTS_PAGE_SIZE))
+  if (!found.length && asked > last) return listReports({ q, page: last })
+  const now = new Date()
+  return { rows: found.map((r) => reportRow(r, now)), total, page: asked }
+}
 
 /**
  * Отчёт по ссылке — без входа. null — ключ не тот, срок вышел или ссылку

@@ -114,6 +114,7 @@ function refresh() {
   revalidatePath('/directory/channels')
   revalidatePath('/directory/banners')
   revalidatePath('/facts')
+  revalidatePath('/reports')
 }
 
 /** Заказ, который уже записан этой формой, — для ответа и для повтора. */

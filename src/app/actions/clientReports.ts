@@ -34,6 +34,7 @@ import { isIsoDate } from '@/lib/week'
 const TARGET_GONE = 'Договор или заказ не найден — обновите страницу'
 
 function refresh() {
+  revalidatePath('/reports')
   revalidatePath('/orders/plans/[id]', 'page')
   revalidatePath('/orders/finance/[contractId]', 'page')
 }

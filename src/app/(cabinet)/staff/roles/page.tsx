@@ -6,8 +6,8 @@ import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
 import { Table, Td, Th, Tr } from '@/components/ui/Table'
 import { requireSection } from '@/lib/auth'
+import { SETTINGS_TABS } from '@/lib/nav'
 import { RIGHTS, ROLES, ROLE_INFO, grantOf, type Right } from '@/lib/roles'
-import { STAFF_TABS } from '../tabs'
 
 export const metadata: Metadata = { title: 'Роли и права' }
 
@@ -15,10 +15,10 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Сотрудники и роли"
+        title="Настройки"
         subtitle="Что можно каждой роли. Роль сотруднику назначают на соседней вкладке."
       />
-      <SubTabs tabs={STAFF_TABS} />
+      <SubTabs tabs={SETTINGS_TABS} />
       <Suspense fallback={<Loader />}>
         <Roles />
       </Suspense>

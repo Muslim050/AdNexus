@@ -20,7 +20,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Рекламодатели и бренды"
+        title="Клиенты"
         subtitle="Договоры брендов и агентств: номер, срок, сроки оплаты и статус."
       >
         <Suspense>

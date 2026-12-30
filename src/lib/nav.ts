@@ -3,98 +3,135 @@ import {
   Building2,
   CalendarDays,
   ClipboardList,
-  GitCompareArrows,
-  History,
-  ListTodo,
-  Users,
+  FileChartColumn,
+  Home,
+  Send,
+  Settings,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import { can, type Right, type Role } from './roles'
 
 export { HOME } from './routes'
 
-export interface NavItem {
+export interface NavTab {
   href: string
   label: string
+  right: Right
+}
+
+export interface NavItem extends NavTab {
   /** Пояснение раздела — подзаголовок страницы. */
   description: string
   icon: LucideIcon
-  right: Right
-  /** Пункт меню профиля, а не строки разделов. */
-  inProfile?: boolean
+  /** Страницы раздела с разными правами: пункт ведёт на первую доступную. */
+  tabs?: NavTab[]
 }
 
+export const SETTINGS_TABS: NavTab[] = [
+  { href: '/staff', label: 'Сотрудники', right: 'staff.write' },
+  { href: '/staff/roles', label: 'Роли и права', right: 'staff.write' },
+  { href: '/journal', label: 'Журнал изменений', right: 'journal.read' },
+]
+
+/** Разделы — названия и порядок как в прототипе MEDIA ADS. */
 export const NAV: NavItem[] = [
   {
     href: '/today',
-    label: 'Рабочий день',
+    label: 'Главная',
     description: 'Публикации на сегодня и что требует внимания',
-    icon: ListTodo,
+    icon: Home,
     right: 'facts.read',
   },
   {
-    href: '/calendar',
-    label: 'Календарь публикаций',
-    description: 'Бронирование временных слотов',
-    icon: CalendarDays,
-    right: 'bookings.read',
-  },
-  {
     href: '/orders',
-    label: 'Заказы и медиапланы',
+    label: 'Заказы',
     description: 'Публикации брендов: оплаты и статусы',
     icon: ClipboardList,
     right: 'money.read',
   },
   {
+    href: '/calendar',
+    label: 'Календарь',
+    description: 'Бронирование временных слотов',
+    icon: CalendarDays,
+    right: 'bookings.read',
+  },
+  {
     href: '/facts',
-    label: 'Стыковка публикаций',
+    label: 'Размещения',
     description: 'План публикаций и что вышло на самом деле',
-    icon: GitCompareArrows,
+    icon: Send,
     right: 'facts.read',
   },
   {
     href: '/advertisers',
-    label: 'Рекламодатели и бренды',
-    description: 'Бренды, их договоры и реквизиты',
+    label: 'Клиенты',
+    description: 'Рекламодатели и агентства, их договоры и реквизиты',
     icon: Building2,
     right: 'clients.read',
   },
   {
     href: '/directory',
-    label: 'Справочник',
+    label: 'Каталог',
     description: 'Форматы публикаций, услуги, пакеты и цены',
     icon: BookOpen,
     right: 'catalog.read',
   },
   {
-    href: '/staff',
-    label: 'Сотрудники и роли',
-    description: 'Кто работает на площадке и что ему можно',
-    icon: Users,
-    right: 'staff.write',
-    inProfile: true,
+    href: '/orders/finance',
+    label: 'Финансы',
+    description: 'Начислено, оплачено и осталось по договорам',
+    icon: Wallet,
+    right: 'money.read',
   },
   {
-    href: '/journal',
-    label: 'Журнал изменений',
-    description: 'Кто и когда менял цены, договоры, заказы, оплаты и права',
-    icon: History,
-    right: 'journal.read',
-    inProfile: true,
+    href: '/reports',
+    label: 'Отчёты',
+    description: 'Отчёты клиентам и ссылки на них',
+    icon: FileChartColumn,
+    right: 'reports.read',
+  },
+  {
+    ...SETTINGS_TABS[0],
+    label: 'Настройки',
+    description: 'Сотрудники, роли и журнал изменений',
+    icon: Settings,
+    tabs: SETTINGS_TABS,
   },
 ]
 
-const allowed = (role: Role | undefined, inProfile: boolean) =>
-  NAV.filter(
-    (item) =>
-      !!role && can({ role }, item.right) && !!item.inProfile === inProfile,
-  )
-
 /** Разделы в шапке. */
-export const navFor = (role: Role | undefined) => allowed(role, false)
-/** Пункты меню профиля — под именем пользователя. */
-export const profileNavFor = (role: Role | undefined) => allowed(role, true)
+export const navFor = (role: Role | undefined): NavItem[] =>
+  NAV.flatMap((item) => {
+    const open = (item.tabs ?? [item]).find(
+      (t) => role && can({ role }, t.right),
+    )
+    return open ? [{ ...item, href: open.href, right: open.right }] : []
+  })
+
+/** Право, с которым открывают страницу раздела. */
+export const sectionRight = (href: string): Right | undefined =>
+  NAV.flatMap((item) => item.tabs ?? [item]).find((t) => t.href === href)?.right
+
+/**
+ * Раздел, в котором открыт адрес. «Финансы» лежат внутри адреса «Заказов»,
+ * поэтому подходит самое длинное совпадение, а не первое.
+ */
+export function activeSection(items: NavItem[], pathname: string) {
+  let best: NavItem | undefined
+  let length = 0
+  for (const item of items) {
+    for (const { href } of item.tabs ?? [item]) {
+      const inside = pathname === href || pathname.startsWith(`${href}/`)
+      if (inside && href.length > length) {
+        best = item
+        length = href.length
+      }
+    }
+  }
+  return best
+}
 
 /** Номер раздела на «указателе»: 01, 02… */
 export const sectionNo = (index: number) => String(index + 1).padStart(2, '0')

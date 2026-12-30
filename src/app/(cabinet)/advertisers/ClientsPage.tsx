@@ -37,7 +37,7 @@ const TEXT = {
 export function ClientsPage({ kind }: { kind: AdvertiserKind }) {
   return (
     <>
-      <PageHeader title="Рекламодатели и бренды" subtitle={TEXT[kind].subtitle}>
+      <PageHeader title="Клиенты" subtitle={TEXT[kind].subtitle}>
         <Suspense>
           <CreateAction kind={kind} />
         </Suspense>

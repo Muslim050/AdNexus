@@ -64,10 +64,7 @@ const Header = ({ banners = false }) =>
       subtitle="Занятость мест и показы по факту."
     />
   ) : (
-    <PageHeader
-      title="Календарь публикаций"
-      subtitle="Бронирование временных слотов."
-    />
+    <PageHeader title="Календарь" subtitle="Бронирование временных слотов." />
   )
 
 async function AskedHeader({

@@ -157,7 +157,7 @@ export async function buildFactsReport({
     [
       {
         type: String,
-        value: 'Стыковка публикаций',
+        value: 'Размещения',
         fontWeight: 'bold',
         fontSize: 16,
         textColor: INK,
@@ -238,7 +238,7 @@ export async function buildFactsReport({
   return writeExcelFile(
     sheet,
     {
-      sheet: 'Стыковка',
+      sheet: 'Размещения',
       columns: COLUMNS.map(({ width }) => ({ width })),
       orientation: 'landscape',
       showGridLines: false,

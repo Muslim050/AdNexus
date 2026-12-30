@@ -177,7 +177,7 @@ export function CalendarView({
   const createHint =
     contracts.length === 0
       ? `Для брони нужен договор${role === 'advertiser' ? ' — обратитесь к менеджеру' : ''}`
-      : 'Сначала добавьте формат в «Справочнике»'
+      : 'Сначала добавьте формат в «Каталоге»'
   const book = (date: string, time: string, formatId = '') =>
     setCreate((c) => ({
       open: true,
@@ -401,7 +401,7 @@ export function CalendarView({
               href="/directory"
               className="font-semibold text-indigo-600 underline-offset-2 hover:underline"
             >
-              «Справочник»
+              «Каталог»
             </Link>
             , затем бронируйте слоты.
           </p>

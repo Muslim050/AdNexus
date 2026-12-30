@@ -21,7 +21,7 @@ import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { DIRECTORY_TABS } from './tabs'
 
-export const metadata: Metadata = { title: 'Справочник' }
+export const metadata: Metadata = { title: 'Каталог' }
 
 const lines = (text: string) =>
   text
@@ -37,7 +37,7 @@ export default function Page({ searchParams }: PageProps<'/directory'>) {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог"
         subtitle="Прайс: форматы публикаций и услуги, их каналы, состав и цены."
       >
         <Suspense>

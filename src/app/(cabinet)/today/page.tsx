@@ -12,13 +12,13 @@ import { formatOptions } from '@/lib/data/formats'
 import { workday } from '@/lib/data/today'
 import { can } from '@/lib/roles'
 
-export const metadata: Metadata = { title: 'Рабочий день' }
+export const metadata: Metadata = { title: 'Главная' }
 
 export default function Page() {
   return (
     <>
       <PageHeader
-        title="Рабочий день"
+        title="Главная"
         subtitle="Публикации на сегодня и то, что нужно сделать до выхода."
       />
       <Suspense fallback={<Loader />}>

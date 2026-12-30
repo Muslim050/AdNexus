@@ -260,7 +260,7 @@ export async function attentionItems(): Promise<AttentionItem[]> {
   if (!hasAttention(user)) return []
   const today = todayTashkent()
   const now = new Date()
-  // Тот же срок, что на «Рабочем дне».
+  // Тот же срок, что на «Главной».
   const soon = and(
     between(bookings.date, today, addDays(today, AHEAD_DAYS)),
     sql`${planned} > now()`,

@@ -9,6 +9,8 @@ import { cancelOrder } from '@/app/actions/orders'
 import { GET } from '@/app/api/report/[id]/[key]/[file]/route'
 import { MAX_REPORT_ROWS } from '@/lib/clientReport'
 import {
+  REPORTS_PAGE_SIZE,
+  listReports,
   publicReport,
   reportsOf,
   type ReportTarget,
@@ -37,6 +39,7 @@ import {
   succeeded,
 } from './db/stand'
 import { deleted } from './stubs/blob'
+import { revalidated } from './stubs/cache'
 
 type Brand = Awaited<ReturnType<typeof brand>>
 let manager: Awaited<ReturnType<typeof person>>
@@ -472,5 +475,85 @@ describe('снимок и скриншоты', () => {
     assert.equal(typeof (await read(open.href, '0')), 'string')
     succeeded(await as(manager, () => revokeReport(open.id)))
     assert.equal(await read(open.href, '0'), 404)
+  })
+})
+
+describe('listReports', () => {
+  const find = (q: string, page = 1, who = manager) =>
+    as(who, () => listReports({ q, page }))
+
+  it('ищет по клиенту, договору и номеру заказа', async () => {
+    const { own, report } = await reported()
+    const { rows, total } = await find(own.name)
+    assert.deepEqual([rows.map((r) => r.id), total], [[report.id], 1])
+    assert.equal(rows[0].clientName, own.name)
+    assert.equal(rows[0].contractId, own.contract.id)
+    assert.equal(rows[0].orderId, null)
+    assert.ok(
+      (await find(own.contract.number)).rows.some((r) => r.id === report.id),
+    )
+    // «%» — обычный знак, а не «что угодно».
+    assert.equal((await find('%')).total, 0)
+
+    const plan = await placed(own, manager, [slot(await format(), day(0))])
+    succeeded(await create(form({ orderId: plan.id })))
+    const [byOrder] = (await find(own.name)).rows
+    assert.equal(byOrder.orderId, plan.id)
+    const number = byOrder.subject.replace('Заказ ', '')
+    assert.ok((await find(number)).rows.some((r) => r.id === byOrder.id))
+  })
+
+  it('менеджеру — только его клиенты, наблюдателю — все', async () => {
+    const { own, report } = await reported()
+    const other = await person('manager')
+    assert.deepEqual(await find(own.name, 1, other), {
+      rows: [],
+      total: 0,
+      page: 1,
+    })
+    assert.equal((await find(own.name, 1, viewer)).rows[0].id, report.id)
+  })
+
+  it('без права на отчёты список не открыть', async () => {
+    await forbidden(await person('editor'), () => listReports({ page: 1 }))
+    await forbidden(client.user, () => listReports({ page: 1 }))
+  })
+
+  it('страницы: ровно одна, одна и ещё отчёт, номер за краем', async () => {
+    const { own, report } = await reported()
+    const [row] = await getDb()
+      .select()
+      .from(clientReports)
+      .where(eq(clientReports.id, report.id))
+    const more = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => ({
+        ...row,
+        id: crypto.randomUUID(),
+        requestKey: crypto.randomUUID(),
+        version: from + i + 1,
+      }))
+    await getDb().insert(clientReports).values(more(1, REPORTS_PAGE_SIZE))
+    const full = await find(own.name, 2)
+    assert.deepEqual(
+      [full.rows.length, full.total, full.page],
+      [REPORTS_PAGE_SIZE, REPORTS_PAGE_SIZE, 1],
+    )
+    await getDb()
+      .insert(clientReports)
+      .values(more(REPORTS_PAGE_SIZE, REPORTS_PAGE_SIZE + 1))
+    const [first, second] = [await find(own.name, 1), await find(own.name, 9)]
+    assert.deepEqual([second.rows.length, second.page], [1, 2])
+    const seen = new Set([...first.rows, ...second.rows].map((r) => r.id))
+    assert.equal(seen.size, REPORTS_PAGE_SIZE + 1)
+  })
+
+  it('создание и отзыв обновляют раздел', async () => {
+    revalidated.clear()
+    const { own, report } = await reported()
+    assert.ok(revalidated.has('/reports'))
+    revalidated.clear()
+    succeeded(await as(manager, () => revokeReport(report.id)))
+    assert.ok(revalidated.has('/reports'))
+    assert.equal((await find(own.name)).rows[0].state, 'revoked')
   })
 })

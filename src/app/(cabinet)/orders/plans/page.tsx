@@ -22,7 +22,7 @@ export default function Page({ searchParams }: PageProps<'/orders/plans'>) {
   return (
     <>
       <PageHeader
-        title="Заказы и медиапланы"
+        title="Заказы"
         subtitle="Заказы из нескольких позиций: состав, сколько вышло и оплачено."
       >
         <Suspense>

@@ -2,7 +2,7 @@
 
 import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
-import { navFor, sectionNo } from '@/lib/nav'
+import { activeSection, navFor, sectionNo } from '@/lib/nav'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { cn } from '@/lib/cn'
 
@@ -11,22 +11,19 @@ export function useNavItems() {
   return navFor(useSessionUser()?.role)
 }
 
-const isActive = (pathname: string, href: string) =>
-  pathname === href || pathname.startsWith(`${href}/`)
-
 /**
  * Разделы в строку, на тёмной шапке. Выбранный — светлый текст
- * с мятной планкой по нижнему краю шапки. Без номеров: шесть разделов с ними
+ * с мятной планкой по нижнему краю шапки. Без номеров: девять разделов с ними
  * шире самой шапки.
  */
 export function DesktopNav() {
   const items = useNavItems()
-  const pathname = usePathname()
+  const current = activeSection(items, usePathname())
 
   return (
     <nav className="hidden h-full items-stretch xl:flex">
       {items.map((it) => {
-        const active = isActive(pathname, it.href)
+        const active = it === current
         return (
           <Link
             key={it.href}
@@ -66,12 +63,12 @@ function NavBar({ active }: { active: boolean }) {
 /** Мобильное меню: крупные строки-указатели на тёмном фоне. */
 export function MobileNav({ onNavigate }: { onNavigate: () => void }) {
   const items = useNavItems()
-  const pathname = usePathname()
+  const current = activeSection(items, usePathname())
 
   return (
     <nav className="border-b border-forest-line bg-forest px-5 pb-6 pt-2 shadow-lift">
       {items.map((it, index) => {
-        const active = isActive(pathname, it.href)
+        const active = it === current
         const Icon = it.icon
         return (
           <Link

@@ -9,7 +9,7 @@ import {
 } from './materials'
 import type { Right } from './roles'
 
-/** На сколько дней вперёд «Рабочий день» показывает, что требует внимания. */
+/** На сколько дней вперёд «Главная» показывает, что требует внимания. */
 export const AHEAD_DAYS = 3
 
 export interface AttentionReason {

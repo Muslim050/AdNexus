@@ -21,7 +21,7 @@ import { todayTashkent } from '@/lib/week'
 import { can, isBooker } from '@/lib/roles'
 import { ORDERS_TABS } from './tabs'
 
-export const metadata: Metadata = { title: 'Заказы и медиапланы' }
+export const metadata: Metadata = { title: 'Заказы' }
 
 /**
  * Список публикаций. Фильтры живут в адресе:
@@ -31,7 +31,7 @@ export default function Page({ searchParams }: PageProps<'/orders'>) {
   return (
     <>
       <PageHeader
-        title="Заказы и медиапланы"
+        title="Заказы"
         subtitle="Публикации брендов: оплаты и статусы. Нажмите на строку, чтобы открыть карточку."
       />
       <SubTabs tabs={ORDERS_TABS} />

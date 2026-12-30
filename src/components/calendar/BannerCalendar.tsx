@@ -111,7 +111,7 @@ export function BannerCalendar({
         <EmptyState
           icon={PanelsTopLeft}
           title="Действующих мест для баннеров нет"
-          description="Места и их ёмкость заводит директор или администратор в «Справочнике»."
+          description="Места и их ёмкость заводит директор или администратор в «Каталоге»."
           action={
             canSetUp && (
               <Link href="/directory/banners" className={linkButton(true)}>

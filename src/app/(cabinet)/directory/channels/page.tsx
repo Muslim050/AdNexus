@@ -22,7 +22,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог"
         subtitle="Каналы публикаций: лимит в день, интервал и закрытые дни."
       />
       <SubTabs tabs={DIRECTORY_TABS} />

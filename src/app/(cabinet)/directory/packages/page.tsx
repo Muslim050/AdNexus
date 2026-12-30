@@ -26,7 +26,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог"
         subtitle="Пакеты прайса: состав, цена и выгода против позиций по отдельности."
       >
         <Suspense>

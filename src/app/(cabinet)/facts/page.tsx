@@ -9,14 +9,14 @@ import { contractOptions } from '@/lib/data/contracts'
 import { FACTS_PAGE_SIZE, listFacts } from '@/lib/data/facts'
 import { parseFactsQuery } from '@/lib/factsQuery'
 
-export const metadata: Metadata = { title: 'Стыковка публикаций' }
+export const metadata: Metadata = { title: 'Размещения' }
 
 /** Фильтры живут в адресе: ?month=2026-11&verdict=waiting&stat=pending&brand=…&contract=…&page=2 */
 export default function Page({ searchParams }: PageProps<'/facts'>) {
   return (
     <>
       <PageHeader
-        title="Стыковка публикаций"
+        title="Размещения"
         subtitle="План публикаций и что вышло на самом деле. Нажмите на строку, чтобы открыть сверку."
       />
       <Suspense fallback={<Loader />}>

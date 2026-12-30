@@ -5,11 +5,9 @@ import { FileSpreadsheet } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { FinanceView } from '@/components/finance/FinanceView'
 import { Loader } from '@/components/ui/Loader'
-import { SubTabs } from '@/components/ui/SubTabs'
 import { getCurrentUser, requireSection } from '@/lib/auth'
 import { financeRows } from '@/lib/data/finance'
 import { can } from '@/lib/roles'
-import { ORDERS_TABS } from '../tabs'
 
 export const metadata: Metadata = { title: 'Финансы' }
 
@@ -17,14 +15,13 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Заказы и медиапланы"
-        subtitle="Финансы: сколько начислено, оплачено и осталось по каждому договору."
+        title="Финансы"
+        subtitle="Сколько начислено, оплачено и осталось по каждому договору."
       >
         <Suspense>
           <ImportLink />
         </Suspense>
       </PageHeader>
-      <SubTabs tabs={ORDERS_TABS} />
       <Suspense fallback={<Loader />}>
         <Finance />
       </Suspense>
@@ -33,7 +30,7 @@ export default function Page() {
 }
 
 async function Finance() {
-  await requireSection('/orders')
+  await requireSection('/orders/finance')
   return <FinanceView rows={await financeRows()} />
 }
 

@@ -118,7 +118,7 @@ export async function createOffer(
   if (!from) {
     return {
       error:
-        'Сначала заполните реквизиты продавца: «Справочник» → «Реквизиты». Без них КП не собрать',
+        'Сначала заполните реквизиты продавца: «Каталог» → «Реквизиты». Без них КП не собрать',
     }
   }
   const priced = offerRows(read.positions, catalog, start, discount)

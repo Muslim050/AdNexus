@@ -28,7 +28,7 @@ export default function Page({
 async function Contract({
   params,
 }: Pick<PageProps<'/orders/finance/[contractId]'>, 'params'>) {
-  const user = await requireSection('/orders')
+  const user = await requireSection('/orders/finance')
   const { contractId } = await params
   const [finance, reports, costs, documents] = await Promise.all([
     contractFinance(contractId),

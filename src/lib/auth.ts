@@ -1,7 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { redirect } from 'next/navigation'
-import { HOME, NAV } from './nav'
+import { HOME, sectionRight } from './nav'
 import { can, type Right, type SessionUser } from './roles'
 import { getSession } from './session'
 import { getUserById } from './users'
@@ -40,7 +40,7 @@ export async function requireRight(right: Right) {
 
 /** Доступ к разделу меню — по праву из NAV. */
 export async function requireSection(href: string) {
-  const item = NAV.find((n) => n.href === href)
-  if (!item) throw new Error(`Раздел ${href} не описан в NAV`)
-  return requireRight(item.right)
+  const right = sectionRight(href)
+  if (!right) throw new Error(`Раздел ${href} не описан в NAV`)
+  return requireRight(right)
 }

@@ -13,7 +13,7 @@ import { addTotals, groupByClient, type ContractRow } from '@/lib/finance'
 import { MoneyCells } from './MoneyCells'
 import { MoneyTiles } from './MoneyTiles'
 
-/** Вкладка «Финансы»: итоги, клиенты и их договоры. */
+/** Раздел «Финансы»: итоги, клиенты и их договоры. */
 export function FinanceView({ rows }: { rows: ContractRow[] }) {
   const [q, setQ] = useState('')
   const [lateOnly, setLateOnly] = useState(false)

@@ -25,7 +25,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог"
         subtitle="Места баннеров: продукты, ёмкость по периодам и остаток показов."
       />
       <SubTabs tabs={DIRECTORY_TABS} />
