@@ -107,6 +107,7 @@ async function readBooking(
     time: string
     amount: string
     file: AttachedFile | null
+    hasMaterial: boolean
     /** Позиция заказа: у его публикации условия не меняются. */
     orderItemId: string | null
   },
@@ -272,7 +273,8 @@ async function readBooking(
   }
   // Материалы принадлежат бренду: с бронью их увидел бы другой рекламодатель.
   if (
-    current?.file &&
+    current &&
+    (current.file || current.hasMaterial) &&
     current.advertiserId &&
     current.advertiserId !== values.advertiserId
   ) {
@@ -408,6 +410,7 @@ function refresh() {
   revalidatePath('/directory')
   revalidatePath('/directory/channels')
   revalidatePath('/facts')
+  revalidatePath('/facts/list')
 }
 
 /**
@@ -432,6 +435,8 @@ async function editableBooking(id: string, user: SessionUser) {
       contractClientId: contracts.advertiserId,
       clientManagerId,
       hasFact: sql<boolean>`exists (select 1 from booking_facts f where f.booking_id = bookings.id)`,
+      /** Материал бывает и текстом: в `file` его не видно. */
+      hasMaterial: sql<boolean>`exists (select 1 from booking_materials m where m.booking_id = bookings.id)`,
       holdsDebt: holdsDebt(id),
     })
     .from(bookings)
@@ -728,7 +733,10 @@ export async function updateBooking(
             sql`${bookings.advertiserId} is not distinct from ${existing.advertiserId}::uuid`,
             existing.advertiserId &&
               existing.advertiserId !== values.advertiserId
-              ? isNull(bookings.file)
+              ? and(
+                  isNull(bookings.file),
+                  sql`not exists (select 1 from ${bookingMaterials} m where m.booking_id = ${bookings.id})`,
+                )
               : undefined,
             existing.orderItemId ? undefined : keepsPaid(values, keepAmount),
             // Заявка рекламодателя в долг не входит.

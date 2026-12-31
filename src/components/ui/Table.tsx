@@ -9,7 +9,7 @@ export function Table({
 }: HTMLAttributes<HTMLTableElement>) {
   return (
     // relative — иначе sr-only подписи в ячейках растягивают всю страницу.
-    <div className="relative overflow-x-auto border border-line bg-surface">
+    <div className="relative overflow-x-auto rounded-xl border border-line bg-surface">
       <table
         className={cn(
           'w-full min-w-[640px] border-collapse text-sm',

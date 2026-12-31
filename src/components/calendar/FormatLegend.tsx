@@ -177,7 +177,7 @@ function Check({
         className="peer sr-only"
       />
       <span
-        className="flex h-[18px] w-[18px] shrink-0 items-center justify-center border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-1"
+        className="flex h-[18px] w-[18px] shrink-0 rounded-sm items-center justify-center border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-1"
         style={{
           borderColor: color,
           background: checked ? color : 'transparent',
@@ -216,7 +216,7 @@ export function StatusLegend() {
         {BOOKING_STATUSES.map((status) => (
           <li key={status} className="flex items-center gap-2.5 px-1">
             <span
-              className="h-2.5 w-2.5 shrink-0"
+              className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
               style={{ background: BOOKING_STATUS[status].dot }}
             />
             <span className="text-[13px] text-ink-soft">

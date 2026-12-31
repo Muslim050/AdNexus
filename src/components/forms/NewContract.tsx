@@ -115,7 +115,7 @@ function ContractFields({
             value={initial.advertiserId}
           />
           <input type="hidden" name="id" value={initial.id} />
-          <p className="flex h-11 items-center border border-line bg-paper/70 px-3.5 text-sm font-semibold text-ink">
+          <p className="flex h-11 items-center rounded-md border border-line bg-paper/70 px-3.5 text-sm font-semibold text-ink">
             {initial.advertiserName}
           </p>
         </Field>

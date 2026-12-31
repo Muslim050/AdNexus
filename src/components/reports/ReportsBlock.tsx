@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Copy, ExternalLink, FileChartColumn } from 'lucide-react'
 import { revokeReport } from '@/app/actions/clientReports'
@@ -27,12 +27,14 @@ export function ReportsBlock({
   agencyName,
   reports,
   canEdit,
+  createLabel = 'Создать отчёт',
 }: {
   target: ReportTarget
   /** Заказ оформлен по договору этого агентства. */
   agencyName?: string | null
   reports: ReportRow[]
   canEdit: boolean
+  createLabel?: string
 }) {
   const [creating, setCreating] = useState(false)
   const createButton = useRef<HTMLButtonElement>(null)
@@ -76,7 +78,7 @@ export function ReportsBlock({
             onClick={open}
           >
             <FileChartColumn size={15} />
-            Создать отчёт
+            {createLabel}
           </Button>
         )}
       </div>
@@ -100,10 +102,10 @@ export function ReportsBlock({
       ) : (
         <ul
           ref={list}
-          className="divide-y divide-line border border-line bg-surface"
+          className="divide-y divide-line rounded-xl border border-line bg-surface"
         >
           {reports.map((r) => (
-            <Report
+            <ReportItem
               key={r.id}
               report={r}
               canEdit={canEdit}
@@ -118,14 +120,18 @@ export function ReportsBlock({
   )
 }
 
-function Report({
+/** Строка отчёта: что в нём, ссылка и отзыв. */
+export function ReportItem({
   report: r,
   canEdit,
   onRevoked,
+  source,
 }: {
   report: ReportRow
   canEdit: boolean
   onRevoked: () => void
+  /** Чей отчёт и откуда — в списке по всем клиентам. */
+  source?: ReactNode
 }) {
   const toast = useToast()
   const confirm = useConfirm()
@@ -169,6 +175,7 @@ function Report({
             {r.subject}, версия {r.version}
             <Badge tone={state.tone}>{state.label}</Badge>
           </p>
+          {source}
           <p className="mt-1 text-xs text-ink-muted [overflow-wrap:anywhere]">
             {[
               r.period,
@@ -193,7 +200,7 @@ function Report({
               href={r.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ink/20 bg-surface px-3.5 text-[12.5px] font-bold text-ink hover:border-ink focus-ring"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-surface px-3.5 text-[12.5px] font-bold text-ink hover:border-ink focus-ring"
             >
               <ExternalLink size={15} aria-hidden="true" />
               Открыть

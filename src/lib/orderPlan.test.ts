@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { orderSummary, termErrors } from './orderPlan'
+import { orderSummary, paymentState, planFilter, termErrors } from './orderPlan'
 
 const TODAY = '2027-01-10'
 
@@ -211,4 +211,59 @@ describe('условия публикации заказа', () => {
     assert.deepEqual(errors({ amount: '' }), ['amount'])
     assert.deepEqual(errors({ amount: 'x' }), ['amount'])
   })
+})
+
+describe('оплата заказа', () => {
+  const state = (
+    publications: ReturnType<typeof pub>[],
+    paymentDue: string | null = null,
+  ) => {
+    const s = orderSummary(
+      { items, publications, services: [], paymentDue },
+      TODAY,
+    )
+    const { label, tone } = paymentState(s)
+    return [label, tone]
+  }
+  const paid = (amount: string) => pub('2027-01-20', null, { paid: amount })
+
+  it('ничего, часть и всё до последнего тийина', () => {
+    assert.deepEqual(state([paid('0')]), ['Не оплачен', 'warning'])
+    assert.deepEqual(state([paid('0.01')]), ['Частично оплачен', 'warning'])
+    assert.deepEqual(state([paid('99.99')]), ['Частично оплачен', 'warning'])
+    assert.deepEqual(state([paid('100.00')]), ['Оплачен', 'success'])
+  })
+
+  it('переплата одной публикации долг другой не гасит', () => {
+    assert.deepEqual(state([paid('200.00'), paid('0')]), [
+      'Частично оплачен',
+      'warning',
+    ])
+  })
+
+  it('просроченный остаток — красным, погашенный — нет', () => {
+    assert.deepEqual(state([paid('0')], '2027-01-09'), ['Не оплачен', 'danger'])
+    assert.deepEqual(state([paid('50')], '2027-01-09'), [
+      'Частично оплачен',
+      'danger',
+    ])
+    assert.deepEqual(state([paid('0')], TODAY), ['Не оплачен', 'warning'])
+    assert.deepEqual(state([paid('100')], '2027-01-09'), ['Оплачен', 'success'])
+  })
+
+  it('заказ без суммы не выдаём за оплаченный', () => {
+    assert.equal(
+      paymentState({ total: 0, paid: 0, left: 0, late: 0 }).label,
+      'Без суммы',
+    )
+  })
+})
+
+it('фильтр реестра: незнакомый из адреса — «Все»', () => {
+  for (const value of ['all', 'open', 'done'] as const) {
+    assert.equal(planFilter(value), value)
+  }
+  for (const value of ['', 'completed', 'DONE', '__proto__']) {
+    assert.equal(planFilter(value), 'all')
+  }
 })

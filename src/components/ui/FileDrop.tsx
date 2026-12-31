@@ -166,7 +166,7 @@ export function FileDrop({
           tabIndex={-1}
           data-invalid={flagged || undefined}
           className={cn(
-            'flex flex-wrap items-center gap-x-3 gap-y-1.5 border bg-surface px-3 py-2.5 focus-ring',
+            'flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border bg-surface px-3 py-2.5 focus-ring',
             flagged ? 'border-danger/60' : 'border-line',
           )}
         >
@@ -178,7 +178,7 @@ export function FileDrop({
               <img
                 src={local?.inline ? (localUrl ?? undefined) : fileHref(file)}
                 alt=""
-                className="h-11 w-11 shrink-0 border border-line bg-white object-contain p-0.5"
+                className="h-11 w-11 shrink-0 rounded-md border border-line bg-white object-contain p-0.5"
               />
             ) : (
               <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-indigo-50 text-indigo-600">
@@ -249,7 +249,7 @@ export function FileDrop({
             uploading
               ? 'cursor-default border-indigo-300 bg-indigo-50/50'
               : 'cursor-pointer bg-hatch hover:border-indigo-400 hover:bg-indigo-50/40',
-            dragging ? 'border-indigo-500 bg-indigo-50' : 'border-ink/18',
+            dragging ? 'border-indigo-500 bg-indigo-50' : 'border-input',
             (flagged || error) && !dragging && 'border-danger/60',
           )}
         >
@@ -328,7 +328,7 @@ export function FileCard({
   file: AttachedFile
 }) {
   return (
-    <div className="flex items-center gap-3 border border-line bg-surface px-3 py-2.5">
+    <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-indigo-50 text-indigo-600">
         <FileText size={19} />
       </span>
@@ -349,7 +349,7 @@ export function FileCard({
         href={fileHref(file, true)}
         aria-label={`Скачать ${file.name}`}
         title="Скачать"
-        className="flex h-9 w-9 shrink-0 items-center justify-center border border-line text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
       >
         <Download size={16} />
       </a>

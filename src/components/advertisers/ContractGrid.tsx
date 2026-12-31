@@ -29,7 +29,7 @@ export function ContractGrid({
           <article
             key={c.id}
             onClick={(e) => opensCard(e) && onOpen(c.id)}
-            className="flex min-w-0 cursor-pointer flex-col border border-line bg-surface transition-colors hover:border-indigo-500"
+            className="flex min-w-0 cursor-pointer flex-col rounded-xl border border-line bg-surface transition-colors hover:border-indigo-500"
           >
             <div className="flex items-center gap-3 border-b border-line p-4">
               <BrandAvatar

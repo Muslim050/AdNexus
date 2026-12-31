@@ -2,10 +2,12 @@
 
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { HOME } from '@/lib/nav'
+import { canSwitchRole, getAccount } from '@/lib/auth'
+import { HOME, navFor } from '@/lib/nav'
 import { settleLoginAttempt, takeLoginAttempt } from '@/lib/rateLimit'
-import { clearSession, setSession } from '@/lib/session'
-import { verifyUser } from '@/lib/users'
+import { isRole } from '@/lib/roles'
+import { clearSession, setSession, setViewRole } from '@/lib/session'
+import { demoBrand, verifyUser } from '@/lib/users'
 
 export interface LoginState {
   error?: string
@@ -61,4 +63,24 @@ export async function login(
 export async function logout() {
   await clearSession()
   redirect('/login')
+}
+
+/**
+ * «Роль (демо)»: смотреть кабинет с правами другой роли. href — куда перейти.
+ * Спрашиваем вошедшего, а не право: из чужой роли к своей тоже надо вернуться.
+ */
+export async function switchRole(
+  role: string,
+): Promise<{ href?: string; error?: string }> {
+  const account = await getAccount()
+  if (!account || !canSwitchRole(account)) {
+    return { error: 'Менять роль может только администратор' }
+  }
+  if (!isRole(role)) return { error: 'Такой роли нет' }
+  const brandId = role === 'advertiser' ? await demoBrand() : null
+  if (role === 'advertiser' && !brandId) {
+    return { error: 'Нет ни одного действующего бренда — смотреть не от кого' }
+  }
+  await setViewRole(role === account.role ? null : role, brandId)
+  return { href: navFor(role).at(0)?.href ?? HOME }
 }

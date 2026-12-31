@@ -1,8 +1,8 @@
 import type { HTMLAttributes } from 'react'
 import { cn } from '@/lib/cn'
 
-// Карточка — «стенд» на плане: белый прямоугольник в тонкой рамке, без тени.
-// Кликабельная при наведении получает тёмную рамку и зелёную кромку сверху.
+// Карточка: белая, со скруглением и тонкой рамкой, без тени. Кликабельная при
+// наведении получает синюю рамку.
 export function Card({
   className,
   hover = false,
@@ -12,8 +12,7 @@ export function Card({
     <div
       className={cn(
         'rounded-xl border border-line bg-surface overflow-auto',
-        hover &&
-          'transition-[border-color,box-shadow] duration-200 hover:border-ink/35 hover:shadow-[inset_0_3px_0_var(--color-indigo-500)]',
+        hover && 'transition-colors duration-200 hover:border-indigo-500',
         className,
       )}
       {...props}

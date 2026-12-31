@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { ExternalLink, FileText, Handshake } from 'lucide-react'
 import { acceptOffer, createOffer, voidOffer } from '@/app/actions/offers'
 import { CreateDrawer, FormDrawer } from '@/components/forms/CreateDrawer'
-import { NewOrder } from '@/components/orders/NewOrder'
-import type { OrderFieldsProps } from '@/components/orders/OrderFields'
+import { linkButton } from '@/components/errors/ErrorScreen'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { useConfirm } from '@/components/ui/Confirm'
@@ -14,6 +13,7 @@ import { CopyLink } from '@/components/ui/CopyLink'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Field, Textarea } from '@/components/ui/Field'
 import { useToast } from '@/components/ui/Toast'
+import { cn } from '@/lib/cn'
 import type { OfferListRow } from '@/lib/data/offers'
 import { formatDay, formatMoment } from '@/lib/dates'
 import { formatSum } from '@/lib/forms'
@@ -42,8 +42,6 @@ export function NewOffer(props: OfferFieldsProps) {
   )
 }
 
-type Ordering = Omit<OrderFieldsProps, 'state' | 'offer'>
-
 /** Список КП: версии, согласие клиента и переход к заказу. */
 export function OffersView({
   offers,
@@ -54,7 +52,7 @@ export function OffersView({
   /** Больше в списке не бывает. */
   limit: number
   /** Справочники для правки; null — КП только смотрят. */
-  editing: { fields: OfferFieldsProps; ordering: Ordering } | null
+  editing: OfferFieldsProps | null
 }) {
   const [form, setForm] = useState<{
     open: boolean
@@ -99,13 +97,13 @@ export function OffersView({
           if (e.currentTarget.contains(e.target)) focused.current = e.target
         }}
         aria-label="Коммерческие предложения"
-        className="divide-y divide-line border border-line bg-surface outline-none"
+        className="divide-y divide-line rounded-xl border border-line bg-surface outline-none"
       >
         {offers.map((o) => (
           <Offer
             key={o.id}
             offer={o}
-            ordering={editing?.ordering ?? null}
+            canEdit={!!editing}
             onVersion={() => show('version', o)}
             onAccept={() => show('accept', o)}
           />
@@ -126,9 +124,7 @@ export function OffersView({
           submitLabel="Создать версию"
           panel="xl"
         >
-          {(state) => (
-            <OfferFields state={state} {...editing.fields} base={offer} />
-          )}
+          {(state) => <OfferFields state={state} {...editing} base={offer} />}
         </FormDrawer>
       )}
       {editing && offer && form.kind === 'accept' && (
@@ -164,12 +160,12 @@ export function OffersView({
 
 function Offer({
   offer: o,
-  ordering,
+  canEdit,
   onVersion,
   onAccept,
 }: {
   offer: OfferListRow
-  ordering: Ordering | null
+  canEdit: boolean
   onVersion: () => void
   onAccept: () => void
 }) {
@@ -177,7 +173,7 @@ function Offer({
   const confirm = useConfirm()
   const [pending, setPending] = useState(false)
   const state = OFFER_STATE[o.state]
-  const free = !!ordering && o.state !== 'void' && !o.orderId
+  const free = canEdit && o.state !== 'void' && !o.orderId
 
   const annul = async () => {
     const sure = await confirm({
@@ -232,8 +228,13 @@ function Offer({
         )}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
-        {ordering && o.state === 'accepted' && !o.orderId && (
-          <NewOrder {...ordering} offer={o} />
+        {canEdit && o.state === 'accepted' && !o.orderId && (
+          <Link
+            href={`/orders/new?offer=${o.id}`}
+            className={cn(linkButton(true), 'h-9 px-3.5 text-[12.5px]')}
+          >
+            Оформить заказ
+          </Link>
         )}
         {free && o.state === 'open' && (
           <Button size="sm" onClick={onAccept} disabled={pending}>
@@ -245,7 +246,7 @@ function Offer({
           href={o.href}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ink/20 bg-surface px-3.5 text-[12.5px] font-bold text-ink hover:border-ink focus-ring"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-surface px-3.5 text-[12.5px] font-bold text-ink hover:border-ink focus-ring"
         >
           <ExternalLink size={15} aria-hidden="true" />
           Открыть

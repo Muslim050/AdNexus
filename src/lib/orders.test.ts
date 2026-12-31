@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   MAX_PUBLICATIONS,
+  draftPositions,
+  publicationsRefusal,
   amountErrors,
   arrangeSlots,
   bannersOf,
@@ -422,6 +424,65 @@ describe('fitSlots', () => {
       { formatId: 'c', date: '' },
       { formatId: 'b', date: '2' },
     ])
+  })
+})
+
+describe('draftPositions', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const row = (n: number, more: object = {}) => ({
+    row: n,
+    kind: 'format',
+    id,
+    quantity: '1',
+    amount: '',
+    slots: [{ key: n, formatId: id, date: '', time: '10:00' }],
+    services: [],
+    ...more,
+  })
+  const read = (rows: unknown[]) => draftPositions(JSON.stringify(rows))
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => row(i))
+
+  it('пустые даты — не ошибка, а `readPositions` о них скажет', () => {
+    const draft = read([row(0)])
+    assert.ok(draft.ok)
+    assert.equal(draft.positions[0].slots[0].date, '')
+    assert.deepEqual(draft.errors, {})
+    assert.equal(readPositions(JSON.stringify([row(0)])).ok, false)
+  })
+
+  it('без продукта позицию пропускает, без количества — называет', () => {
+    const draft = read([row(0, { id: '' }), row(1, { quantity: '0' }), row(2)])
+    assert.ok(draft.ok)
+    assert.deepEqual(
+      draft.positions.map((p) => p.row),
+      [2],
+    )
+    assert.deepEqual(Object.keys(draft.errors), ['positions.1.quantity'])
+  })
+
+  it('0, 1, 20 и 21 позиция', () => {
+    assert.deepEqual(
+      [0, 1, 20, 21].map((n) => read(rows(n)).ok),
+      [false, true, true, false],
+    )
+  })
+
+  it('мусор и повтор ключей — отказ', () => {
+    assert.equal(draftPositions('{').ok, false)
+    assert.equal(read([row(0), row(0)]).ok, false)
+  })
+})
+
+describe('publicationsRefusal', () => {
+  const of = (...counts: number[]) =>
+    publicationsRefusal(
+      counts.map((n) => ({ slots: Array.from({ length: n }) })) as never,
+    )
+  it('100 выходов помещаются, 101 — нет, сколько бы ни было позиций', () => {
+    assert.equal(of(), null)
+    assert.equal(of(MAX_PUBLICATIONS), null)
+    assert.equal(of(60, 40), null)
+    assert.match(of(60, 41) ?? '', /101/)
   })
 })
 

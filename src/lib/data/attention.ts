@@ -260,7 +260,7 @@ export async function attentionItems(): Promise<AttentionItem[]> {
   if (!hasAttention(user)) return []
   const today = todayTashkent()
   const now = new Date()
-  // Тот же срок, что на «Рабочем дне».
+  // Тот же срок, что на «Главной».
   const soon = and(
     between(bookings.date, today, addDays(today, AHEAD_DAYS)),
     sql`${planned} > now()`,
@@ -379,21 +379,21 @@ export async function attentionItems(): Promise<AttentionItem[]> {
     group(
       'fact',
       'Вышли, а факт не внесён',
-      '/facts?month=all&verdict=waiting',
+      '/facts/list?month=all&verdict=waiting',
       fact,
       fact.map((r) => task(r, [], true)),
     ),
     group(
       'stat',
       'Показы ждут проверки',
-      '/facts?month=all&stat=pending',
+      '/facts/list?month=all&stat=pending',
       stat,
       stat.map((r) => task(r)),
     ),
     group(
       'statReturned',
       'Показы вернули на исправление',
-      '/facts?month=all&stat=returned',
+      '/facts/list?month=all&stat=returned',
       statReturned,
       statReturned.map((r) => task(r)),
     ),

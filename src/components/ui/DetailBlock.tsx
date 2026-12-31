@@ -13,9 +13,8 @@ export function Block({
   children: ReactNode
 }) {
   return (
-    <section className="border border-line">
-      <h3 className="eyebrow flex items-center gap-2 border-b border-line bg-paper/70 px-4 py-2.5 font-mono text-ink-muted">
-        <span className="h-1.5 w-1.5 bg-indigo-500" />
+    <section className="rounded-xl border border-line">
+      <h3 className="eyebrow flex items-center gap-2 rounded-t-xl border-b border-line bg-paper/70 px-4 py-2.5 font-mono text-ink-muted">
         {title}
       </h3>
       {plain ? (

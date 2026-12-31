@@ -9,7 +9,7 @@ import { acceptOffer, createOffer, voidOffer } from '@/app/actions/offers'
 import { cancelOrder, createOrder } from '@/app/actions/orders'
 import { OfferPage } from '@/components/offers/OfferPage'
 import { offerPositions, toRequest } from '@/components/orders/orderForm'
-import { listOffers, openedOffer } from '@/lib/data/offers'
+import { listOffers, offerToOrder, openedOffer } from '@/lib/data/offers'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { readPercent } from '@/lib/forms'
 import { offerQuote } from '@/lib/offers'
@@ -503,6 +503,39 @@ describe('заказ из КП', () => {
       .map((x) => x.key)
     assert.equal(new Set(keys).size, 4)
     assert.ok(Math.max(...keys) <= lastKey)
+  })
+
+  it('страница заказа открывает только принятое, своё и ещё не оформленное', async () => {
+    const client = await mine()
+    const offer = await made({ advertiserId: client.id })
+    const page = (id = offer.id, who = staff.manager) =>
+      as(who, () => offerToOrder(id))
+    const refused = async (reason: RegExp, id?: string, who?: Person) => {
+      const answer = await page(id, who)
+      assert.equal(answer.offer, undefined)
+      assert.match(answer.refusal ?? '', reason)
+    }
+    await refused(/не принял/)
+    succeeded(await accept(offer.id))
+    assert.deepEqual((await page()).offer, {
+      id: offer.id,
+      number: offer.number,
+      advertiserId: client.id,
+      campaign: 'Весна',
+      rows: [{ kind: 'format', id: post.id, units: 2, amount: 1_800_000 }],
+    })
+    await refused(/не найдено/, offer.id, other)
+    for (const id of ['', '1', "' or 1=1 --", crypto.randomUUID()]) {
+      await refused(/не найдено/, id)
+    }
+    succeeded(await place(client, offer.id))
+    await refused(/уже оформлен/)
+
+    const old = await made({ advertiserId: client.id })
+    succeeded(await create(staff.manager, { replaces: old.id }))
+    await refused(/заменили/, old.id)
+    // Без права оформлять заказы КП сюда не попадает.
+    await forbidden(staff.viewer, () => offerToOrder(offer.id))
   })
 
   it('обычный заказ с КП не связан', async () => {

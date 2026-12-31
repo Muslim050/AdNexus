@@ -388,7 +388,7 @@ export function BookingFields({
 
           {isAdvertiser ? (
             <Field label="Рекламодатель" error={errors?.advertiserId}>
-              <p className="flex h-11 items-center border border-line bg-paper/70 px-3.5 text-sm font-semibold text-ink">
+              <p className="flex h-11 items-center rounded-md border border-line bg-paper/70 px-3.5 text-sm font-semibold text-ink">
                 {advertisers[0]?.name ?? 'Бренд не привязан'}
               </p>
             </Field>
@@ -432,7 +432,7 @@ export function BookingFields({
 
           {/* Что подтянулось из договора. */}
           {contract && (
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border border-line bg-paper/70 px-4 py-3.5">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-line bg-paper/70 px-4 py-3.5">
               <Info
                 label="Номер договора"
                 value={`№ ${contract.number}`}
@@ -483,7 +483,7 @@ export function BookingFields({
 
           {/* Сумма: admin вводит или берёт расчёт; рекламодателю — расчёт. */}
           {isAdvertiser ? (
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-line bg-paper/70 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-line bg-paper/70 px-4 py-3">
               <span>
                 <span className="eyebrow block text-ink-muted">Сумма</span>
                 <span className="text-xs text-ink-muted">
@@ -544,7 +544,7 @@ export function BookingFields({
                         setAmountTouched(false)
                         setAmount('')
                       }}
-                      className="h-11 shrink-0 border border-ink/20 px-3 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
+                      className="h-11 shrink-0 rounded-md border border-input px-3 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
                     >
                       По расчёту
                     </button>
@@ -591,7 +591,7 @@ function OrderTerms({
     .map((key) => errors?.[key])
     .find(Boolean)
   return (
-    <div className="space-y-3 border border-line bg-paper/70 px-4 py-3.5">
+    <div className="space-y-3 rounded-lg border border-line bg-paper/70 px-4 py-3.5">
       <p className="text-[13px] leading-relaxed text-ink-soft">
         Публикация из <b>заказа № {initial.orderNumber}</b>. Формат, клиент,
         договор и сумма здесь не меняются: из них сложилась цена позиции.

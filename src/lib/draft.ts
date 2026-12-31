@@ -16,7 +16,8 @@ export function useDraftRef() {
   const ref = useRef<HTMLFormElement>(null)
   useEffect(() => {
     const form = ref.current
-    if (!form) return
+    // «Назад» показывает ту же форму с введённым: исходное у неё уже есть.
+    if (!form || initial.has(form)) return
     // Следующим тиком: скрытые поля списков заполняются в своих эффектах.
     const id = setTimeout(() => initial.set(form, serialize(form)))
     return () => clearTimeout(id)
@@ -33,6 +34,19 @@ export function hasDraft(form: HTMLFormElement) {
     before !== serialize(form)
   )
 }
+
+/** Форма сохранена и осталась на экране: введённое больше не черновик. */
+export const markSaved = (form: HTMLFormElement | null) => {
+  if (form) initial.set(form, serialize(form))
+}
+
+/** Несохранённое в самой форме или в любой форме внутри блока. */
+export const draftWithin = (root: HTMLElement | null) =>
+  !!root &&
+  (root.matches('form')
+    ? [root as HTMLFormElement]
+    : [...root.querySelectorAll('form')]
+  ).some(hasDraft)
 
 /**
  * После ответа с ошибками — фокус на первое неверное поле, а без него — на

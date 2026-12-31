@@ -152,6 +152,33 @@ export function orderSummary(
 
 export type OrderSummary = ReturnType<typeof orderSummary>
 
+/** Оплата заказа. Просроченный остаток — красным, что бы ни было оплачено. */
+export function paymentState(
+  s: Pick<OrderSummary, 'total' | 'paid' | 'left' | 'late'>,
+): { label: string; tone: BadgeTone } {
+  if (s.total === 0) return { label: 'Без суммы', tone: 'muted' }
+  // По остатку, а не `paid >= total`: переплата одной строки долг другой не гасит.
+  if (s.left === 0) return { label: 'Оплачен', tone: 'success' }
+  return {
+    label: s.paid > 0 ? 'Частично оплачен' : 'Не оплачен',
+    tone: s.late > 0 ? 'danger' : 'warning',
+  }
+}
+
+/* ----------------------------- фильтр реестра ---------------------------- */
+
+/** «Исполнено» — всё вышло и сделано, остальное ещё в работе. */
+export const PLAN_FILTERS = [
+  { value: 'all', label: 'Все' },
+  { value: 'open', label: 'В работе' },
+  { value: 'done', label: 'Исполнено' },
+] as const
+export type PlanFilter = (typeof PLAN_FILTERS)[number]['value']
+
+/** Фильтр из адреса; незнакомый — «Все». */
+export const planFilter = (value: string): PlanFilter =>
+  PLAN_FILTERS.find((f) => f.value === value)?.value ?? 'all'
+
 /** Зачёты этих позиций: вернутся в аванс, если их снять. */
 export function moneyOf<
   P extends { bookingId: string | null; itemId: string | null },

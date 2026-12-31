@@ -25,7 +25,7 @@ const logoPadding: Record<AvatarSize, string> = {
  */
 export function Avatar({
   name = '',
-  color = '#0E7745',
+  color = '#126BA5',
   size = 'md',
   className,
   children,

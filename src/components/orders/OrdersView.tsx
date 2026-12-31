@@ -2,15 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import {
-  CalendarDays,
-  Coins,
-  Hourglass,
-  Pencil,
-  Plus,
-  Search,
-  Wallet,
-} from 'lucide-react'
+import { CalendarDays, Pencil, Plus, Search, Wallet } from 'lucide-react'
 import { createBooking, updateBooking } from '@/app/actions/bookings'
 import {
   BookingFields,
@@ -27,17 +19,17 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { SelectField } from '@/components/ui/SelectField'
+import { tabLook } from '@/components/ui/tabLook'
 import { cn } from '@/lib/cn'
 import { isSingleSlot } from '@/lib/formats'
 import { formatSum } from '@/lib/forms'
-import type { OrderCatalog } from '@/lib/orders'
 import { can, isBooker, type Role } from '@/lib/roles'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
 import type { OrdersFilter } from '@/lib/data/orders'
 import { Kpi } from './Kpi'
-import { NewOrder } from './NewOrder'
+import { NewOrderLink } from './NewOrderLink'
 import { OrderCards } from './OrderCards'
 import { OrdersTable } from './OrdersTable'
 import { Pager } from './Pager'
@@ -96,14 +88,12 @@ interface Props {
   managers: ManagerChoice[]
   advertisers: AdvertiserChoice[]
   contracts: ContractChoice[]
-  /** Прайс для нового заказа; null — заказы оформлять нельзя. */
-  catalog: OrderCatalog | null
   role: Role
   currentUserId: string
 }
 
 /**
- * «Заказы и медиапланы» — список публикаций по образцу броней yakasaroy:
+ * «Заказы → Публикации» — список публикаций по образцу броней yakasaroy:
  * период, итоги, вкладки статусов, поиск и формат, таблица с оплатой.
  */
 export function OrdersView({
@@ -120,7 +110,6 @@ export function OrdersView({
   managers,
   advertisers,
   contracts,
-  catalog,
   role,
   currentUserId,
 }: Props) {
@@ -221,15 +210,7 @@ export function OrdersView({
         action={
           canBook && (
             <div className="flex flex-wrap gap-2">
-              {catalog && (
-                <NewOrder
-                  catalog={catalog}
-                  managers={managers}
-                  advertisers={advertisers}
-                  contracts={contracts}
-                  currentUserId={currentUserId}
-                />
-              )}
+              {can({ role }, 'orders.write') && <NewOrderLink />}
               <Button
                 onClick={() =>
                   setCreate((c) => ({
@@ -257,7 +238,6 @@ export function OrdersView({
 
       <div className="mb-6 grid gap-2 sm:gap-3 md:grid-cols-3">
         <Kpi
-          icon={CalendarDays}
           label={
             searching
               ? 'Найдено публикаций'
@@ -269,7 +249,6 @@ export function OrdersView({
           note={formatName ? `формат «${formatName}»` : 'во всех форматах'}
         />
         <Kpi
-          icon={Coins}
           label={
             searching
               ? 'Оплачено по найденным'
@@ -281,7 +260,6 @@ export function OrdersView({
           note={`из ${formatSum(stats.total)} по сумме броней${role === 'manager' ? ' ваших клиентов' : ''}`}
         />
         <Kpi
-          icon={Hourglass}
           label={
             searching
               ? 'Остаток по найденным'
@@ -300,7 +278,7 @@ export function OrdersView({
       </div>
 
       {/* Вкладки статусов со счётчиками. */}
-      <div className="no-scrollbar -mx-5 mb-5 flex gap-1 overflow-x-auto border-b border-line px-5 sm:mx-0 sm:px-0">
+      <div className="no-scrollbar -mx-4 mb-5 flex gap-1.5 overflow-x-auto px-4 py-1 sm:-mx-1 sm:px-1">
         {FILTERS.map((f) => {
           const on = query.status === f.id
           const fresh = f.id === 'sent' && counts.sent > 0 && !on
@@ -309,17 +287,14 @@ export function OrdersView({
               key={f.id}
               type="button"
               onClick={() => go({ status: f.id === 'upcoming' ? null : f.id })}
-              className={cn(
-                'relative flex shrink-0 items-center gap-2 px-3 pb-3 pt-1 text-[13.5px] font-semibold transition-colors focus-ring',
-                on ? 'text-ink' : 'text-ink-muted hover:text-ink',
-              )}
+              className={tabLook(on)}
             >
               {f.label}
               <span
                 className={cn(
-                  'min-w-5 px-1.5 py-px text-center font-mono text-[11px] tnum',
+                  'min-w-5 rounded-sm px-1.5 py-px text-center font-mono text-[11px] tnum',
                   on
-                    ? 'bg-forest text-white'
+                    ? 'bg-indigo-500 text-white'
                     : fresh
                       ? 'bg-lime-300 text-forest'
                       : 'bg-ink/6 text-ink-soft',
@@ -327,12 +302,6 @@ export function OrdersView({
               >
                 {counts[f.id]}
               </span>
-              <span
-                className={cn(
-                  'absolute inset-x-2 -bottom-px h-[3px] bg-indigo-500',
-                  on ? 'opacity-100' : 'opacity-0',
-                )}
-              />
             </button>
           )
         })}
@@ -377,7 +346,7 @@ export function OrdersView({
       </div>
 
       {rows.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 border border-line bg-hatch px-5 py-14 text-center">
+        <div className="flex flex-col items-center gap-4 rounded-xl border border-line bg-hatch px-5 py-14 text-center">
           <p className="text-sm text-ink-muted">
             {filtered
               ? 'Под эти условия публикаций нет.'

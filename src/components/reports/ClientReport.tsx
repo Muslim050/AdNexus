@@ -16,7 +16,7 @@ const num = (n: number) => n.toLocaleString('ru-RU')
 
 /** Страница отчёта для клиента; она же уходит в PDF через печать. */
 export function ClientReport({
-  data: d,
+  data,
   version,
   filesHref,
 }: {
@@ -25,6 +25,35 @@ export function ClientReport({
   /** Адрес скриншотов; дальше — номер публикации. */
   filesHref: string
 }) {
+  return (
+    <main className="min-h-dvh bg-paper px-4 py-6 [print-color-adjust:exact] sm:py-10 print:bg-white print:p-0">
+      <ReportSheet
+        data={data}
+        version={version}
+        shotHref={(_, i) => `${filesHref}/${i}`}
+        action={<PrintButton />}
+      />
+    </main>
+  )
+}
+
+/** Сам отчёт: на странице клиента и в предпросмотре кабинета. */
+export function ReportSheet({
+  data: d,
+  version,
+  shotHref,
+  action,
+}: {
+  data: ReportData
+  /** null — предпросмотр: версии ещё нет, а заголовок страницы уже есть. */
+  version: number | null
+  shotHref: (
+    shot: NonNullable<ReportPublication['screenshot']>,
+    index: number,
+  ) => string
+  action?: ReactNode
+}) {
+  const Title = version === null ? 'h2' : 'h1'
   const t = d.totals
   const left = [
     t.waiting > 0 && `публикаций впереди или без подтверждения: ${t.waiting}`,
@@ -35,150 +64,146 @@ export function ClientReport({
   ].filter(Boolean)
 
   return (
-    <main className="min-h-dvh bg-paper px-4 py-6 [print-color-adjust:exact] sm:py-10 print:bg-white print:p-0">
-      <div className="mx-auto max-w-[900px] space-y-6 print:max-w-none">
-        <header className="space-y-5 border border-line bg-surface p-5 sm:p-7 print:border-0 print:p-0">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Logo size={36} />
-            <PrintButton />
-          </div>
-          <div>
-            <p className="eyebrow text-ink-muted">Отчёт о размещениях</p>
-            <h1 className="mt-1 font-display text-2xl font-bold text-ink [overflow-wrap:anywhere] sm:text-3xl">
-              {d.advertiser}
-            </h1>
-            <p className="mt-2">
-              <Badge tone={d.final ? 'success' : 'info'}>
-                {d.final ? 'Итоговый' : 'Промежуточный'}
-              </Badge>
-            </p>
-          </div>
-          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-            <Fact label="Основание">
-              {reportSubject(d)}
-              {d.order !== null && `, договор № ${d.contract}`}
-            </Fact>
-            {d.agency && <Fact label="Агентство">{d.agency}</Fact>}
-            {d.campaign && <Fact label="Кампания">{d.campaign}</Fact>}
-            {(d.from || d.to) && (
-              <Fact label="Период">{formatPeriod(d.from, d.to)}</Fact>
-            )}
-            <Fact label="Данные на">
-              {formatMoment(d.takenAt)} по Ташкенту, версия {version}
-            </Fact>
-          </dl>
-          {d.note && (
-            <p className="whitespace-pre-line border-l-2 border-indigo-500 pl-3 text-sm text-ink-soft [overflow-wrap:anywhere]">
-              {d.note}
-            </p>
+    <div className="mx-auto max-w-[900px] space-y-6 [print-color-adjust:exact] print:max-w-none">
+      <header className="space-y-5 rounded-xl border border-line bg-surface p-5 sm:p-7 print:border-0 print:p-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Logo />
+          {action}
+        </div>
+        <div>
+          <p className="eyebrow text-ink-muted">Отчёт о размещениях</p>
+          <Title className="mt-1 font-display text-2xl font-bold text-ink [overflow-wrap:anywhere] sm:text-3xl">
+            {d.advertiser}
+          </Title>
+          <p className="mt-2">
+            <Badge tone={d.final ? 'success' : 'info'}>
+              {d.final ? 'Итоговый' : 'Промежуточный'}
+            </Badge>
+          </p>
+        </div>
+        <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+          <Fact label="Основание">
+            {reportSubject(d)}
+            {d.order !== null && `, договор № ${d.contract}`}
+          </Fact>
+          {d.agency && <Fact label="Агентство">{d.agency}</Fact>}
+          {d.campaign && <Fact label="Кампания">{d.campaign}</Fact>}
+          {(d.from || d.to) && (
+            <Fact label="Период">{formatPeriod(d.from, d.to)}</Fact>
           )}
-        </header>
-
-        <section className="grid break-inside-avoid gap-2 sm:grid-cols-3 sm:gap-4">
-          {d.publications.length > 0 && (
-            <Total
-              label="Публикации вышли"
-              value={`${t.released} из ${d.publications.length}`}
-              note={t.missed > 0 ? `не вышло: ${t.missed}` : ''}
-            />
-          )}
-          {(t.planImpressions > 0 || t.impressions > 0 || !!t.unverified) && (
-            <Total
-              label="Показы"
-              value={
-                // Ни одного проверенного числа: ноль здесь читался бы как итог.
-                t.unverified &&
-                d.publications.every((p) => p.impressions === null)
-                  ? 'на проверке'
-                  : num(t.impressions)
-              }
-              note={[
-                t.planImpressions > 0 && `по плану ${num(t.planImpressions)}`,
-                t.noImpressions > 0 && `нет данных у ${t.noImpressions}`,
-                !!t.unverified && `на проверке у ${t.unverified}`,
-              ]
-                .filter(Boolean)
-                .join(', ')}
-            />
-          )}
-          {d.services.length > 0 && (
-            <Total
-              label="Услуги выполнены"
-              value={`${t.servicesDone} из ${d.services.length}`}
-            />
-          )}
-          {d.money && (
-            <>
-              <Total label="Стоимость" value={formatSum(d.money.total)} />
-              <Total label="Оплачено" value={formatSum(d.money.paid)} />
-              <Total
-                label="Осталось оплатить"
-                value={formatSum(d.money.left)}
-              />
-            </>
-          )}
-        </section>
-        {left.length > 0 && (
-          <p className="text-sm text-ink-soft">
-            Отчёт промежуточный: {left.join('; ')}.
+          <Fact label="Данные на">
+            {formatMoment(d.takenAt)} по Ташкенту
+            {version !== null && `, версия ${version}`}
+          </Fact>
+        </dl>
+        {d.note && (
+          <p className="whitespace-pre-line border-l-2 border-indigo-500 pl-3 text-sm text-ink-soft [overflow-wrap:anywhere]">
+            {d.note}
           </p>
         )}
+      </header>
 
+      <section className="grid break-inside-avoid gap-2 sm:grid-cols-3 sm:gap-4">
         {d.publications.length > 0 && (
-          <Section title="Публикации">
-            {d.publications.map((p, i) => (
-              <Publication
-                key={i}
-                p={p}
-                shot={p.screenshot && `${filesHref}/${i}`}
-                about={[p.brand, p.campaign !== d.campaign && p.campaign]
-                  .filter(Boolean)
-                  .join(' · ')}
-              />
-            ))}
-          </Section>
+          <Total
+            label="Публикации вышли"
+            value={`${t.released} из ${d.publications.length}`}
+            note={t.missed > 0 ? `не вышло: ${t.missed}` : ''}
+          />
         )}
-
+        {(t.planImpressions > 0 || t.impressions > 0 || !!t.unverified) && (
+          <Total
+            label="Показы"
+            value={
+              // Ни одного проверенного числа: ноль здесь читался бы как итог.
+              t.unverified &&
+              d.publications.every((p) => p.impressions === null)
+                ? 'на проверке'
+                : num(t.impressions)
+            }
+            note={[
+              t.planImpressions > 0 && `по плану ${num(t.planImpressions)}`,
+              t.noImpressions > 0 && `нет данных у ${t.noImpressions}`,
+              !!t.unverified && `на проверке у ${t.unverified}`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+          />
+        )}
         {d.services.length > 0 && (
-          <Section title="Услуги">
-            {d.services.map((s, i) => (
-              <li
-                key={i}
-                className="flex break-inside-avoid flex-wrap items-start justify-between gap-x-6 gap-y-2 p-4"
-              >
-                <div className="min-w-0 text-sm">
-                  <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">
-                    {s.name}
-                  </h3>
-                  {s.brand && (
-                    <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">
-                      {s.brand}
-                    </p>
-                  )}
-                  <p className="mt-1 text-ink-soft">
-                    {num(s.quantity)} {s.unit || 'шт.'} ·{' '}
-                    {s.startDate
-                      ? showText(s.startDate, s.dueDate)
-                      : `срок ${formatDay(s.dueDate)}`}
-                    {s.pack && ` · пакет «${s.pack}»`}
-                  </p>
-                  {s.amount !== undefined && (
-                    <p className="mt-1 text-ink-soft">
-                      {s.amount === null
-                        ? 'Входит в цену пакета'
-                        : `Стоимость ${formatSum(s.amount)}`}
-                    </p>
-                  )}
-                </div>
-                <Badge tone={s.done ? 'success' : 'muted'}>
-                  {s.done ? 'Выполнена' : 'В работе'}
-                </Badge>
-              </li>
-            ))}
-          </Section>
+          <Total
+            label="Услуги выполнены"
+            value={`${t.servicesDone} из ${d.services.length}`}
+          />
         )}
-      </div>
-    </main>
+        {d.money && (
+          <>
+            <Total label="Стоимость" value={formatSum(d.money.total)} />
+            <Total label="Оплачено" value={formatSum(d.money.paid)} />
+            <Total label="Осталось оплатить" value={formatSum(d.money.left)} />
+          </>
+        )}
+      </section>
+      {left.length > 0 && (
+        <p className="text-sm text-ink-soft">
+          Отчёт промежуточный: {left.join('; ')}.
+        </p>
+      )}
+
+      {d.publications.length > 0 && (
+        <Section title="Публикации">
+          {d.publications.map((p, i) => (
+            <Publication
+              key={i}
+              p={p}
+              shot={p.screenshot && shotHref(p.screenshot, i)}
+              about={[p.brand, p.campaign !== d.campaign && p.campaign]
+                .filter(Boolean)
+                .join(' · ')}
+            />
+          ))}
+        </Section>
+      )}
+
+      {d.services.length > 0 && (
+        <Section title="Услуги">
+          {d.services.map((s, i) => (
+            <li
+              key={i}
+              className="flex break-inside-avoid flex-wrap items-start justify-between gap-x-6 gap-y-2 p-4"
+            >
+              <div className="min-w-0 text-sm">
+                <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">
+                  {s.name}
+                </h3>
+                {s.brand && (
+                  <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">
+                    {s.brand}
+                  </p>
+                )}
+                <p className="mt-1 text-ink-soft">
+                  {num(s.quantity)} {s.unit || 'шт.'} ·{' '}
+                  {s.startDate
+                    ? showText(s.startDate, s.dueDate)
+                    : `срок ${formatDay(s.dueDate)}`}
+                  {s.pack && ` · пакет «${s.pack}»`}
+                </p>
+                {s.amount !== undefined && (
+                  <p className="mt-1 text-ink-soft">
+                    {s.amount === null
+                      ? 'Входит в цену пакета'
+                      : `Стоимость ${formatSum(s.amount)}`}
+                  </p>
+                )}
+              </div>
+              <Badge tone={s.done ? 'success' : 'muted'}>
+                {s.done ? 'Выполнена' : 'В работе'}
+              </Badge>
+            </li>
+          ))}
+        </Section>
+      )}
+    </div>
   )
 }
 
@@ -258,7 +283,7 @@ function Publication({
             <img
               src={shot}
               alt={`Скриншот публикации «${p.name}» от ${formatDay(p.date)}`}
-              className="max-h-64 max-w-full border border-line object-contain sm:max-w-56"
+              className="max-h-64 max-w-full rounded-xl border border-line object-contain sm:max-w-56"
             />
           </a>
         )}
@@ -283,7 +308,7 @@ const Total = ({
   value: string
   note?: string
 }) => (
-  <div className="border border-line bg-surface px-4 py-3">
+  <div className="rounded-xl border border-line bg-surface px-4 py-3">
     <p className="text-xs text-ink-muted">{label}</p>
     <p className="mt-0.5 font-display text-lg font-bold text-ink tnum">
       {value}
@@ -305,7 +330,7 @@ const Section = ({
     </h2>
     {/* В печати рамка у каждой строки: общая осталась бы пустой, когда карточка
         уходит на следующую страницу. */}
-    <ul className="divide-y divide-line border border-line bg-surface print:space-y-3 print:divide-y-0 print:border-0 print:[&>li]:border print:[&>li]:border-line">
+    <ul className="divide-y divide-line rounded-xl border border-line bg-surface print:space-y-3 print:divide-y-0 print:border-0 print:[&>li]:border print:[&>li]:border-line">
       {children}
     </ul>
   </section>

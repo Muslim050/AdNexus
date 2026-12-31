@@ -49,11 +49,11 @@ export function GroupedDays({
   const cols = { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }
 
   return (
-    <div className="relative h-[calc(100vh-300px)] min-h-[460px] overflow-auto wide:h-auto wide:min-h-0 wide:flex-1">
+    <div className="relative h-[calc(100vh-300px)] min-h-[460px] overflow-auto rounded-b-[11px] wide:h-auto wide:min-h-0 wide:flex-1">
       <div
         className={cn(
           'flex min-h-full flex-col',
-          days.length > 1 && 'min-w-[760px]',
+          days.length > 1 && 'min-w-[700px]',
         )}
       >
         <div
@@ -101,7 +101,7 @@ export function GroupedDays({
                         >
                           <span
                             aria-hidden="true"
-                            className="flex h-4 w-4 shrink-0 items-center justify-center"
+                            className="flex h-4 w-4 shrink-0 rounded-sm items-center justify-center"
                             style={{
                               background: format.color,
                               color: textOn(format.color),
@@ -160,7 +160,7 @@ export function GroupedDays({
                     onClick={() => onBook(day)}
                     aria-label={`Забронировать слот: ${longDay(day)}`}
                     title="Забронировать слот"
-                    className="flex min-h-9 shrink-0 items-center justify-center border border-dashed border-ink/15 text-ink-muted transition-colors hover:border-indigo-500 hover:bg-indigo-50/70 hover:text-indigo-600 focus-ring"
+                    className="flex min-h-9 shrink-0 items-center justify-center rounded-md border border-dashed border-ink/15 text-ink-muted transition-colors hover:border-indigo-500 hover:bg-indigo-50/70 hover:text-indigo-600 focus-ring"
                   >
                     <Plus size={15} />
                   </button>

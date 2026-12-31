@@ -17,7 +17,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог и цены"
         subtitle="Реквизиты продавца для счетов, актов и спецификаций. Уже выданные документы не изменятся."
       />
       <SubTabs tabs={DIRECTORY_TABS} />
@@ -42,7 +42,7 @@ async function Seller() {
     )
   }
   return (
-    <div className="max-w-2xl space-y-2 border border-line bg-surface p-5 text-sm text-ink [overflow-wrap:anywhere]">
+    <div className="max-w-2xl space-y-2 rounded-xl border border-line bg-surface p-5 text-sm text-ink [overflow-wrap:anywhere]">
       <p className="font-semibold">{seller.legalName}</p>
       <p className="whitespace-pre-line text-ink-soft">{seller.requisites}</p>
       <p className="text-ink-soft">

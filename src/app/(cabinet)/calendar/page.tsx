@@ -1,14 +1,11 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
-import { headers } from 'next/headers'
-import { userAgent } from 'next/server'
 import { BannerCalendar } from '@/components/calendar/BannerCalendar'
 import { CalendarView } from '@/components/calendar/CalendarView'
 import {
   BANNERS_VIEW,
   CALENDAR_VIEWS,
   FEED_MAX_PAGES,
-  type CalendarView as View,
   type ListPeriod,
 } from '@/components/calendar/types'
 import { PageHeader } from '@/components/PageHeader'
@@ -26,6 +23,7 @@ import {
 import { blocksBetween } from '@/lib/data/channels'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
+import { slotDay } from '@/lib/data/slots'
 import {
   addDays,
   isIsoDate,
@@ -33,13 +31,16 @@ import {
   startOfWeek,
   todayTashkent,
 } from '@/lib/week'
-import { can, isBooker } from '@/lib/roles'
+import { can, isBooker, isStaffRole } from '@/lib/roles'
+import { chosenPlace, placesOf } from '@/lib/slots'
+import { NewOrderAction } from '../orders/NewOrderAction'
 
 export const metadata: Metadata = { title: 'Календарь' }
 
 /**
  * Режим и дата задаются адресом: /calendar?view=week&d=2026-11-19 — неделя,
- * view=day — день, view=month — месяц; без view — неделя, а на телефоне день. Период списка справа — отдельно:
+ * view=day — день, view=month — месяц; без view — «Слоты»: время одной площадки
+ * на день, её выбирает format=<id>. Период списка справа — отдельно:
  * list=day|week и from=2026-11-19; без list — все публикации лентой, up и
  * down — сколько её порций загружено до сегодня и после. view=banners —
  * занятость мест баннеров за месяц, только сотрудникам.
@@ -65,9 +66,13 @@ const Header = ({ banners = false }) =>
     />
   ) : (
     <PageHeader
-      title="Календарь публикаций"
-      subtitle="Бронирование временных слотов."
-    />
+      title="Рекламный календарь"
+      subtitle="Доступность, занятость и дедлайн"
+    >
+      <Suspense>
+        <NewOrderAction />
+      </Suspense>
+    </PageHeader>
   )
 
 async function AskedHeader({
@@ -77,34 +82,31 @@ async function AskedHeader({
   return <Header banners={view === BANNERS_VIEW} />
 }
 
-/** Режим из адреса; без него телефону — день: неделя шире его экрана. */
-function calendarView(
-  raw: string | string[] | undefined,
-  headerList: Headers,
-): View {
-  const asked = CALENDAR_VIEWS.find((v) => v === raw)
-  if (asked) return asked
-  const { device } = userAgent({ headers: headerList })
-  return device.type === 'mobile' ? 'day' : 'week'
-}
-
 const feedPages = (raw: string | string[] | undefined) =>
   Math.min(Math.max(Math.trunc(Number(raw)) || 1, 1), FEED_MAX_PAGES)
+
+/** Баннеры месяца, в котором лежит день. */
+function monthSales(anchor: string) {
+  const days = monthDays(anchor)
+  return bannerSales(days[0], days[days.length - 1])
+}
+
+const monthDays = (anchor: string) =>
+  monthWeeks(anchor)
+    .flat()
+    .filter((day) => day.slice(0, 7) === anchor.slice(0, 7))
 
 /** Прямая ссылка рекламодателя сюда не ведёт: занятость — внутренние числа. */
 async function Banners({ asked }: { asked: string | string[] | undefined }) {
   const user = await requireRight('banners.read')
   const today = todayTashkent()
   const anchor = isIsoDate(asked) ? asked : today
-  const days = monthWeeks(anchor)
-    .flat()
-    .filter((day) => day.slice(0, 7) === anchor.slice(0, 7))
   return (
     <BannerCalendar
       anchor={anchor}
       today={today}
-      days={days}
-      places={await bannerSales(days[0], days[days.length - 1])}
+      days={monthDays(anchor)}
+      places={await monthSales(anchor)}
       canSetUp={can(user, 'banners.write')}
     />
   )
@@ -114,14 +116,72 @@ async function Calendar({
   searchParams,
 }: Pick<PageProps<'/calendar'>, 'searchParams'>) {
   const user = await requireSection('/calendar')
-  const { d, view: rawView, list, from: rawFrom, up, down } = await searchParams
+  const {
+    d,
+    view: rawView,
+    list,
+    from: rawFrom,
+    up,
+    down,
+    format: rawFormat,
+  } = await searchParams
   if (rawView === BANNERS_VIEW) return <Banners asked={d} />
-  const view = calendarView(rawView, await headers())
+  const view = CALENDAR_VIEWS.find((v) => v === rawView) ?? 'slots'
   const today = todayTashkent()
   const anchor = isIsoDate(d) ? d : today
   const weekStart = startOfWeek(anchor)
   const canManage = can(user, 'bookings.status')
   const canBook = isBooker(user)
+  const people = () =>
+    Promise.all([
+      canManage ? managerOptions() : Promise.resolve([]),
+      canBook ? advertiserOptions() : Promise.resolve([]),
+      canBook ? contractOptions() : Promise.resolve([]),
+    ])
+
+  if (view === 'slots') {
+    const byFormat = async () => {
+      const formats = await formatOptions()
+      const places = placesOf(formats, !isStaffRole(user.role))
+      const chosen = chosenPlace(places, rawFormat)
+      const day = chosen
+        ? await slotDay(chosen.format, anchor)
+        : { slots: [], checks: {} }
+      return { formats, places, chosen, ...day }
+    }
+    const [
+      { formats, places, chosen, slots, checks },
+      volume,
+      [managers, advertisers, contracts],
+    ] = await Promise.all([
+      byFormat(),
+      can(user, 'banners.read') ? monthSales(anchor) : null,
+      people(),
+    ])
+    return (
+      <CalendarView
+        view={view}
+        board={{ places, chosen, checks, now: new Date().toISOString() }}
+        volume={volume}
+        anchor={anchor}
+        weekStart={weekStart}
+        today={today}
+        slots={slots.map((s) => ({ ...s, createdAt: undefined }))}
+        blocks={[]}
+        period={{ mode: 'all', from: today, up: 1, down: 1 }}
+        listed={[]}
+        moreBefore={false}
+        moreAfter={false}
+        formats={formats}
+        managers={managers}
+        advertisers={placeable(advertisers, contracts)}
+        contracts={contracts}
+        role={user.role}
+        currentUserId={user.id}
+      />
+    )
+  }
+
   const [from, to] = {
     day: () => [anchor, anchor],
     week: () => [weekStart, addDays(weekStart, 6)],
@@ -138,7 +198,7 @@ async function Calendar({
     down: feedPages(down),
   }
 
-  const [slots, blocks, listed, formats, managers, advertisers, contracts] =
+  const [slots, blocks, listed, formats, [managers, advertisers, contracts]] =
     await Promise.all([
       bookingsBetween(from, to),
       blocksBetween(from, to),
@@ -149,14 +209,14 @@ async function Calendar({
             period.mode === 'week' ? addDays(period.from, 6) : period.from,
           ),
       formatOptions(),
-      canManage ? managerOptions() : Promise.resolve([]),
-      canBook ? advertiserOptions() : Promise.resolve([]),
-      canBook ? contractOptions() : Promise.resolve([]),
+      people(),
     ])
 
   return (
     <CalendarView
       view={view}
+      board={null}
+      volume={null}
       anchor={anchor}
       weekStart={weekStart}
       today={today}

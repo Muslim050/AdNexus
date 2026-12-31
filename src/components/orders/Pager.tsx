@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 const button =
-  'flex h-9 w-9 items-center justify-center border border-line bg-surface hover:border-ink disabled:opacity-40 focus-ring'
+  'flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface hover:border-ink disabled:opacity-40 focus-ring'
 
 /** Какие записи показаны и листание страниц. */
 export function Pager({

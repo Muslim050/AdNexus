@@ -116,6 +116,8 @@ describe('proxy', () => {
 describe('серверные действия', () => {
   // proxy их пропускает, поэтому доступ держится только на первой строке.
   const PUBLIC = ['login', 'logout']
+  /** Проверяет вошедшего, а не право: иначе из чужой роли не вернуться. */
+  const SWITCH = 'switchRole'
   const dir = new URL('./app/actions/', import.meta.url)
   const actions = readdirSync(dir).flatMap((file) =>
     readFileSync(new URL(file, dir), 'utf8')
@@ -137,7 +139,15 @@ describe('серверные действия', () => {
     const open = actions
       .filter((a) => !/^(const \w+ = )?await requireRight\('/.test(a.first))
       .map((a) => a.name)
-    assert.deepEqual(open.sort(), PUBLIC)
+    assert.deepEqual(open.sort(), [...PUBLIC, SWITCH])
+  })
+
+  it('роль меняет только администратор: проверка раньше всего остального', () => {
+    const { code } = actions.find((a) => a.name === SWITCH)!
+    assert.match(
+      code,
+      /> \{\n {2}const account = await getAccount\(\)\n {2}if \(!account \|\| !canSwitchRole\(account\)\) \{\n {4}return \{ error/,
+    )
   })
 
   it('право у каждого — своё; новое действие без записи здесь не пройдёт', () => {
@@ -148,8 +158,10 @@ describe('серверные действия', () => {
       setBookingStatus: 'bookings.status',
       readMoves: 'bookings.status',
       uploadMaterial: 'materials.upload',
+      saveMaterialText: 'materials.upload',
       reviewMaterial: 'materials.review',
       saveFact: 'facts.write',
+      saveImpressions: 'facts.write',
       deleteFact: 'facts.write',
       reviewStat: 'stats.review',
       revokePermit: 'clearance.grant',
@@ -208,7 +220,7 @@ describe('серверные действия', () => {
     }
     const rights = Object.fromEntries(
       actions
-        .filter((a) => !PUBLIC.includes(a.name))
+        .filter((a) => ![...PUBLIC, SWITCH].includes(a.name))
         .map((a) => [a.name, a.first.match(/requireRight\('([\w.]+)'\)/)?.[1]]),
     )
     assert.deepEqual(rights, EXPECTED)

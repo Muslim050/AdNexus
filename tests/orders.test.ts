@@ -134,9 +134,16 @@ describe('createOrder', () => {
 
   it('повтор той же формы второй заказ не создаёт', async () => {
     const fd = orderForm(client, manager, [slot(await format(), day(0))])
-    succeeded(await create(fd))
+    const first = succeeded(await create(fd))
     const again = await changesNothing(() => create(fd))
     assert.match(succeeded(again).message ?? '', /уже сохранён/)
+    // По id форма открывает карточку — и после потерянного ответа тоже.
+    const [order] = await getDb()
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.requestKey, String(fd.get('requestKey'))))
+    assert.equal(first.id, order.id)
+    assert.equal(again.id, order.id)
   })
 
   it('две одновременные отправки — один заказ, обе отвечают успехом', async () => {

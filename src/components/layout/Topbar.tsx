@@ -1,44 +1,49 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { ChevronDown, LogOut, Menu, X } from 'lucide-react'
-import { Logo } from '@/components/Logo'
-import { Avatar } from '@/components/ui/Avatar'
+import { ChevronDown, LogOut } from 'lucide-react'
 import { useSessionUser } from '@/components/session/SessionProvider'
-import { HOME, profileNavFor } from '@/lib/nav'
 import { logout } from '@/app/actions/auth'
 import { cn } from '@/lib/cn'
+import { initials } from '@/lib/format'
 import { ROLE_INFO } from '@/lib/roles'
-import { DesktopNav } from './Navigation'
 
-/**
- * Тёмная шапка-«вывеска»: логотип, разделы в строку, профиль. Держится
- * сверху при прокрутке — это единственная навигация приложения.
- */
+/** Площадка, на которой работает кабинет. */
+const WORKSPACE = 'Daryo.uz'
+
+/** Белая полоса над страницей: площадка, колокольчик и профиль. */
 export function Topbar({
-  onBurger,
-  mobileNavOpen,
   bell,
+  roleSwitch,
 }: {
-  onBurger: () => void
-  mobileNavOpen: boolean
   /** Колокольчик — только у тех, кому есть что разбирать. */
   bell?: ReactNode
+  /** «Роль (демо)» — только у администратора. */
+  roleSwitch?: ReactNode
 }) {
   const user = useSessionUser()
-  const pathname = usePathname()
   const [menu, setMenu] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    const close = (e: MouseEvent) => {
+    if (!menu) return
+    const outside = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setMenu(false)
     }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [])
+    // На документе: после клика по тексту меню фокус уже не внутри него.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenu(false)
+      trigger.current?.focus()
+    }
+    document.addEventListener('mousedown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [menu])
 
   const title = user?.name ?? ''
   const subtitle = user
@@ -46,60 +51,58 @@ export function Topbar({
     : ''
 
   return (
-    <header className="sticky top-0 z-30 border-b border-forest-line bg-forest text-white">
-      <div className="mx-auto flex h-16 max-w-[1344px] items-stretch gap-2 px-4 sm:px-6 xl:gap-3">
-        <button
-          onClick={onBurger}
-          aria-label={mobileNavOpen ? 'Закрыть меню' : 'Открыть меню'}
-          aria-expanded={mobileNavOpen}
-          className="-ml-1 flex w-10 items-center justify-center text-white/70 transition-colors hover:text-white xl:hidden focus-ring"
-        >
-          {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
-
-        <Link
-          href={HOME}
-          className="flex shrink-0 items-center pr-2 focus-ring xl:border-r xl:border-forest-line xl:pr-5"
-        >
-          <Logo size={36} inverted />
-        </Link>
-
-        <DesktopNav />
+    <header className="sticky top-0 z-40 border-b border-line bg-surface text-ink print:hidden">
+      <div className="flex h-[59px] items-stretch gap-3 px-4 sm:px-7 side:h-[67px]">
+        <strong className="shrink-0 self-center text-sm font-bold">
+          {WORKSPACE}
+        </strong>
 
         {/* Не хватило места — сжимается имя, а не вылезает вся шапка. */}
         <div className="ml-auto flex min-w-0 items-center gap-1">
+          {roleSwitch}
           {bell}
 
-          <div className="relative min-w-0" ref={ref}>
+          <div
+            className="relative min-w-0"
+            ref={ref}
+            // Ушли клавишей Tab — закрываем. Клик мимо фокуса не даёт: null.
+            onBlur={(e) => {
+              const to = e.relatedTarget
+              if (to && !e.currentTarget.contains(to)) setMenu(false)
+            }}
+          >
             <button
+              ref={trigger}
               onClick={() => setMenu((v) => !v)}
               aria-expanded={menu}
+              aria-label={`Профиль: ${title}`}
               className={cn(
-                'flex max-w-full items-center gap-2.5 py-1 pl-1 pr-2 transition-colors hover:bg-white/5 focus-ring',
-                menu && 'bg-white/5',
+                'flex max-w-full items-center gap-2.5 rounded-md py-1 pl-1 pr-2 transition-colors hover:bg-paper focus-ring',
+                menu && 'bg-paper',
               )}
             >
-              <Avatar name={title} color="#0E7745" size="sm" />
-              <span className="hidden min-w-0 max-w-[140px] text-left 2xl:block">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#dbe9f4] text-sm font-bold text-[#215781]">
+                {initials(title)}
+              </span>
+              <span className="hidden min-w-0 max-w-[220px] text-left side:block">
                 <span className="block truncate text-[12.5px] font-semibold leading-tight">
                   {title}
                 </span>
-                <span className="block truncate text-[11px] leading-tight text-white/60">
+                <span className="block truncate text-[11px] leading-tight text-ink-muted">
                   {subtitle}
                 </span>
               </span>
               <ChevronDown
                 size={15}
                 className={cn(
-                  'shrink-0 text-white/50 transition-transform',
+                  'shrink-0 text-ink-muted transition-transform',
                   menu && 'rotate-180',
                 )}
               />
             </button>
 
             {menu && (
-              <div className="absolute right-0 top-[calc(100%+10px)] w-64 border border-line bg-surface text-ink shadow-lift">
-                <div className="h-[3px] bg-indigo-500" />
+              <div className="absolute right-0 top-[calc(100%+10px)] w-64 overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-lift">
                 <div className="px-4 py-3.5">
                   <p className="eyebrow text-ink-muted">Учётная запись</p>
                   <p className="mt-1.5 truncate text-sm font-semibold text-ink">
@@ -107,28 +110,10 @@ export function Topbar({
                   </p>
                   <p className="truncate text-xs text-ink-muted">{subtitle}</p>
                 </div>
-                {profileNavFor(user?.role).map((it) => {
-                  const active = pathname.startsWith(it.href)
-                  return (
-                    <Link
-                      key={it.href}
-                      href={it.href}
-                      onClick={() => setMenu(false)}
-                      aria-current={active ? 'page' : undefined}
-                      className={cn(
-                        'flex items-center gap-2 border-t border-line px-4 py-3 text-sm font-semibold transition-colors hover:bg-ink/4 focus-ring',
-                        active ? 'text-indigo-600' : 'text-ink',
-                      )}
-                    >
-                      <it.icon size={15} aria-hidden="true" />
-                      {it.label}
-                    </Link>
-                  )
-                })}
                 <form action={logout}>
                   <button
                     type="submit"
-                    className="flex w-full items-center gap-2 border-t border-line px-4 py-3 text-sm font-semibold text-danger transition-colors hover:bg-danger/6"
+                    className="flex w-full items-center gap-2 border-t border-line px-4 py-3 text-sm font-semibold text-danger transition-colors outline-none hover:bg-danger/6 focus-visible:shadow-[inset_0_0_0_2px_var(--color-indigo-500)]"
                   >
                     <LogOut size={15} />
                     Выйти

@@ -663,6 +663,7 @@ describe('заказы и брони', () => {
           date: b.date,
           time: b.time,
           link: 'https://t.me/daryo/1',
+          conditionsMet: 'on',
           amount: '',
         }),
       ),

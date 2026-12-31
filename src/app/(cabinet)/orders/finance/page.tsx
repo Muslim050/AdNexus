@@ -4,37 +4,53 @@ import Link from 'next/link'
 import { FileSpreadsheet } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { FinanceView } from '@/components/finance/FinanceView'
+import { OrderMoney, Settlements } from '@/components/finance/Settlements'
 import { Loader } from '@/components/ui/Loader'
-import { SubTabs } from '@/components/ui/SubTabs'
 import { getCurrentUser, requireSection } from '@/lib/auth'
+import { costsTotal } from '@/lib/data/costs'
 import { financeRows } from '@/lib/data/finance'
+import { PLANS_PAGE_SIZE, listPlans, ordersMoney } from '@/lib/data/plans'
 import { can } from '@/lib/roles'
-import { ORDERS_TABS } from '../tabs'
 
 export const metadata: Metadata = { title: 'Финансы' }
 
-export default function Page() {
+/** Страница взаиморасчётов живёт в адресе: ?page=2 */
+export default function Page({ searchParams }: PageProps<'/orders/finance'>) {
   return (
     <>
       <PageHeader
-        title="Заказы и медиапланы"
-        subtitle="Финансы: сколько начислено, оплачено и осталось по каждому договору."
+        title="Финансы"
+        subtitle="Продажи, оплаты и неоплаченная часть — отдельно."
       >
         <Suspense>
           <ImportLink />
         </Suspense>
       </PageHeader>
-      <SubTabs tabs={ORDERS_TABS} />
       <Suspense fallback={<Loader />}>
-        <Finance />
+        <Finance searchParams={searchParams} />
       </Suspense>
     </>
   )
 }
 
-async function Finance() {
-  await requireSection('/orders')
-  return <FinanceView rows={await financeRows()} />
+async function Finance({
+  searchParams,
+}: Pick<PageProps<'/orders/finance'>, 'searchParams'>) {
+  const user = await requireSection('/orders/finance')
+  const asked = Number((await searchParams).page)
+  const [money, costs, plans, rows] = await Promise.all([
+    ordersMoney(),
+    can(user, 'costs.read') ? costsTotal() : null,
+    listPlans({ page: Number.isSafeInteger(asked) && asked > 0 ? asked : 1 }),
+    financeRows(),
+  ])
+  return (
+    <div className="space-y-7">
+      <OrderMoney money={money} costs={costs} />
+      <Settlements {...plans} pageSize={PLANS_PAGE_SIZE} />
+      <FinanceView rows={rows} />
+    </div>
+  )
 }
 
 /** Кнопка — тем, кому открыта сама страница импорта. */
@@ -43,7 +59,7 @@ async function ImportLink() {
   return (
     <Link
       href="/orders/finance/import"
-      className="flex h-9 items-center gap-2 border border-ink/20 px-3.5 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
+      className="flex h-9 items-center gap-2 rounded-md border border-input px-3.5 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
     >
       <FileSpreadsheet size={15} aria-hidden="true" />
       Импорт выписки

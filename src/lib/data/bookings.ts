@@ -72,6 +72,7 @@ export const bookingFields = {
     createdBy: bookingFacts.createdBy,
     materialApproved: bookingFacts.materialApproved,
     paymentCleared: bookingFacts.paymentCleared,
+    conditionsMet: bookingFacts.conditionsMet,
   },
   /** Последняя версия показов: проверены ли они. */
   stat: statNow,
@@ -205,6 +206,7 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           id: m.id,
           version: m.version,
           file: m.file,
+          text: m.text,
           status: m.status,
           reviewComment: m.reviewComment,
           reviewedBy: m.reviewedBy,
@@ -226,7 +228,15 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           reviewedAt: s.reviewedAt?.toISOString() ?? null,
           createdBy: s.createdBy,
           createdAt: s.createdAt.toISOString(),
-          mine: s.createdById === user.id,
+          // Как в reviewStat: то же число могло перейти в версию коллеги.
+          mine: stats.some(
+            (own) =>
+              own.createdById === user.id &&
+              own.bookingId === s.bookingId &&
+              own.value === s.value &&
+              own.measuredOn === s.measuredOn &&
+              own.source === s.source,
+          ),
         })),
       events: visibleEvents(
         events

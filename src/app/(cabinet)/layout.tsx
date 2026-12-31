@@ -2,9 +2,10 @@ import { Suspense } from 'react'
 import { unstable_rethrow } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { Bell } from '@/components/layout/Bell'
+import { RoleSwitch } from '@/components/layout/RoleSwitch'
 import { SessionProvider } from '@/components/session/SessionProvider'
 import { Loader } from '@/components/ui/Loader'
-import { requireUser } from '@/lib/auth'
+import { canSwitchRole, getAccount, requireUser } from '@/lib/auth'
 import { attentionItems, hasAttention } from '@/lib/data/attention'
 
 /**
@@ -25,6 +26,9 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider user={user}>
       <AppShell
+        roleSwitch={
+          canSwitchRole(await getAccount()) && <RoleSwitch role={user.role} />
+        }
         bell={
           hasAttention(user) && (
             // Дела не держат шапку: она приходит сразу, они — следом.

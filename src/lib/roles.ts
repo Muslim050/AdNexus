@@ -122,7 +122,7 @@ export const RIGHTS = {
     own: ['manager'],
   },
   'facts.read': {
-    label: 'Смотреть «Рабочий день» и стыковку публикаций',
+    label: 'Смотреть «Главную» и «Размещения»',
     all: STAFF,
   },
   'facts.write': {
@@ -243,11 +243,11 @@ export const RIGHTS = {
     all: ['admin'],
   },
   'catalog.read': {
-    label: 'Смотреть справочник и цены',
+    label: 'Смотреть каталог и цены',
     all: [...MONEY, 'manager'],
   },
   'catalog.write': {
-    label: 'Менять форматы, пакеты и цены в справочнике',
+    label: 'Менять форматы, пакеты и цены в каталоге',
     all: [...COMMERCE, 'manager'],
   },
   'channels.write': {
@@ -264,7 +264,7 @@ export const RIGHTS = {
     all: COMMERCE,
   },
   'journal.read': {
-    label: 'Смотреть журнал изменений',
+    label: 'Смотреть правила площадки и журнал изменений',
     all: COMMERCE,
   },
   'staff.write': {

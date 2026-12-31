@@ -31,9 +31,9 @@ export function DocumentPage({ doc }: { doc: OpenedDocument }) {
   const { data: d, state } = doc
   return (
     <main className="min-h-dvh bg-paper px-4 py-6 [print-color-adjust:exact] sm:py-10 print:bg-white print:p-0">
-      <div className="mx-auto max-w-[900px] space-y-6 border border-line bg-surface p-5 text-sm text-ink sm:p-8 print:max-w-none print:border-0 print:p-0">
+      <div className="mx-auto max-w-[900px] space-y-6 rounded-xl border border-line bg-surface p-5 text-sm text-ink sm:p-8 print:max-w-none print:border-0 print:p-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Logo size={36} />
+          <Logo />
           <PrintButton />
         </div>
         <header className="space-y-2">

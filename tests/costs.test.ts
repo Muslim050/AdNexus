@@ -5,7 +5,7 @@ import { getDb } from '@/db'
 import { orderCosts, orders } from '@/db/schema'
 import { addCost, deleteCost, setCostApproved } from '@/app/actions/costs'
 import { cancelOrder, removeOrderItem } from '@/app/actions/orders'
-import { costsOf } from '@/lib/data/costs'
+import { costsOf, costsTotal } from '@/lib/data/costs'
 import { contractFinance } from '@/lib/data/finance'
 import { orderPlan } from '@/lib/data/plans'
 import type { Role } from '@/lib/roles'
@@ -122,6 +122,23 @@ describe('кто видит затраты', () => {
       )
       assert.ok(json.includes(plan.order.id))
       assert.ok(!/СЕКРЕТ|271828|costs\//.test(json), user.role)
+    }
+  })
+
+  it('итог по всем заказам — им же, неподтверждённые отдельно', async () => {
+    const before = await as(staff.finance, costsTotal)
+    const [one, two] = [await deal(), await deal()]
+    const cost = await spend(one.plan.order.id, { amount: '100,50' })
+    await spend(two.plan.order.id, { amount: '200' })
+    succeeded(await as(staff.director, () => setCostApproved(cost.id, true)))
+    for (const role of ['admin', 'director', 'finance'] as const) {
+      const after = await as(staff[role], costsTotal)
+      assert.equal(after.total - before.total, 300.5, role)
+      assert.equal(after.pending - before.pending, 200, role)
+    }
+    const buyer = await person('advertiser', one.client.id)
+    for (const user of [staff.manager, staff.editor, staff.viewer, buyer]) {
+      await forbidden(user, costsTotal)
     }
   })
 

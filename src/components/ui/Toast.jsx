@@ -78,7 +78,7 @@ export function ToastProvider({ children }) {
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 24 }}
                     transition={{ duration: 0.22, ease: [0.2, 0.9, 0.3, 1] }}
-                    className="pointer-events-auto relative flex items-center gap-3 overflow-hidden bg-forest py-3 pl-4 pr-3.5 text-white shadow-lift"
+                    className="pointer-events-auto relative flex items-center gap-3 overflow-hidden rounded-lg bg-forest py-3 pl-4 pr-3.5 text-white shadow-lift"
                   >
                     <span
                       className={cn(

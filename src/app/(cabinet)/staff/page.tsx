@@ -10,11 +10,11 @@ import { Table, Td, Th, Tr } from '@/components/ui/Table'
 import { requireSection } from '@/lib/auth'
 import { listStaff } from '@/lib/data/staff'
 import { formatMoment } from '@/lib/dates'
+import { SETTINGS_TABS } from '@/lib/nav'
 import { formatPhone } from '@/lib/phone'
 import { ROLE_INFO, type StaffRole } from '@/lib/roles'
-import { STAFF_TABS } from './tabs'
 
-export const metadata: Metadata = { title: 'Сотрудники и роли' }
+export const metadata: Metadata = { title: 'Сотрудники' }
 
 const ROLE_TONE: Record<StaffRole, BadgeTone> = {
   admin: 'success',
@@ -30,14 +30,14 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Сотрудники и роли"
+        title="Настройки"
         subtitle="Кто работает на площадке и что ему можно."
       >
         <Suspense>
           <CreateAction />
         </Suspense>
       </PageHeader>
-      <SubTabs tabs={STAFF_TABS} />
+      <SubTabs tabs={SETTINGS_TABS} />
       <Suspense fallback={<Loader />}>
         <Staff />
       </Suspense>

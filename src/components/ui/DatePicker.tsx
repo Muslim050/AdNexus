@@ -81,7 +81,7 @@ export function DatePicker({
             baseControl,
             'flex h-11 cursor-pointer items-center justify-between gap-2 text-left',
             open &&
-              'border-indigo-500 shadow-[inset_0_-2px_0_var(--color-indigo-500)]',
+              'border-indigo-500 shadow-[inset_0_0_0_1px_var(--color-indigo-500)]',
             aria['aria-invalid'] && 'border-danger',
           )}
         >
@@ -94,7 +94,7 @@ export function DatePicker({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-auto gap-0 rounded-none border border-line p-0 shadow-lift ring-0"
+          className="w-auto gap-0 overflow-hidden rounded-xl border border-line p-0 shadow-lift ring-0"
         >
           <Calendar
             mode="single"

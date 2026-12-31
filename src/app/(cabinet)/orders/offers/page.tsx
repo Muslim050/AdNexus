@@ -4,11 +4,8 @@ import { PageHeader } from '@/components/PageHeader'
 import { NewOffer, OffersView } from '@/components/offers/OffersView'
 import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
-import { placeable } from '@/lib/agencies'
 import { requireRight } from '@/lib/auth'
 import { advertiserOptions } from '@/lib/data/advertisers'
-import { managerOptions } from '@/lib/data/bookings'
-import { contractOptions } from '@/lib/data/contracts'
 import { OFFERS_LIMIT, listOffers } from '@/lib/data/offers'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { can, type SessionUser } from '@/lib/roles'
@@ -62,26 +59,11 @@ async function Offers() {
   const offers = await listOffers()
   if (!canEdit(user))
     return <OffersView offers={offers} limit={OFFERS_LIMIT} editing={null} />
-  const [fields, managers, advertisers, contracts] = await Promise.all([
-    offerFields(),
-    managerOptions(),
-    advertiserOptions(),
-    contractOptions(),
-  ])
   return (
     <OffersView
       offers={offers}
       limit={OFFERS_LIMIT}
-      editing={{
-        fields,
-        ordering: {
-          catalog: fields.catalog,
-          managers,
-          advertisers: placeable(advertisers, contracts),
-          contracts,
-          currentUserId: user.id,
-        },
-      }}
+      editing={await offerFields()}
     />
   )
 }

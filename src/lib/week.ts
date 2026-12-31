@@ -66,12 +66,13 @@ export function isIsoDate(value: unknown): value is string {
   )
 }
 
+/** Часовой пояс площадки: в нём все даты и время кабинета. */
+export const TIME_ZONE = 'Asia/Tashkent'
+
 /** «Сегодня» по Ташкенту или день другого момента. */
 export function todayTashkent(at = new Date()): string {
   // en-CA даёт ровно YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(
-    at,
-  )
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(at)
 }
 
 export function addDays(iso: string, days: number): string {

@@ -4,16 +4,7 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import {
-  ArrowLeft,
-  CalendarDays,
-  Check,
-  Coins,
-  Pencil,
-  Send,
-  Trash2,
-  Wallet,
-} from 'lucide-react'
+import { ArrowLeft, Check, Pencil, Trash2, Wallet } from 'lucide-react'
 import { updateBooking } from '@/app/actions/bookings'
 import {
   cancelOrder,
@@ -159,7 +150,6 @@ export function PlanDetails({
       <div className="space-y-5">
         <div className="grid gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
           <Kpi
-            icon={Send}
             label="Вышло"
             value={
               s.publications
@@ -177,7 +167,6 @@ export function PlanDetails({
             alert={s.missed > 0}
           />
           <Kpi
-            icon={CalendarDays}
             label="Ближайшая дата"
             value={s.nextDate ? shortDay(s.nextDate) : '—'}
             note={
@@ -192,7 +181,6 @@ export function PlanDetails({
             alert={s.overdue}
           />
           <Kpi
-            icon={Coins}
             label="Сумма заказа"
             value={formatSum(s.total)}
             note={
@@ -202,7 +190,6 @@ export function PlanDetails({
             }
           />
           <Kpi
-            icon={Wallet}
             label="Оплачено"
             value={formatSum(s.paid)}
             note={
@@ -483,7 +470,7 @@ function OrderPayments({
           Поступлений пока нет
         </p>
       ) : (
-        <ol className="divide-y divide-line border border-line bg-surface">
+        <ol className="divide-y divide-line rounded-xl border border-line bg-surface">
           {payments.map((p, i) => (
             <PaymentRow
               key={p.id}
@@ -535,7 +522,7 @@ function Position({
   onPay: () => void
 }) {
   return (
-    <li className="border border-line bg-surface">
+    <li className="rounded-xl border border-line bg-surface *:first:rounded-t-[11px]">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-line bg-paper/70 px-4 py-3">
         <div className="min-w-0 flex-1 basis-60">
           <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">
@@ -613,7 +600,7 @@ function Position({
                 </span>
                 <span className="order-last col-span-2 flex min-w-0 items-center gap-2 text-ink-soft sm:order-none sm:col-span-1">
                   <span
-                    className="h-2.5 w-2.5 shrink-0"
+                    className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
                     style={{ background: slot.color }}
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">

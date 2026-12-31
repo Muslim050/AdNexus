@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { asc, eq } from 'drizzle-orm'
+import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { deleteBannerFact, saveBannerFact } from '@/app/actions/bannerFacts'
@@ -151,12 +152,13 @@ const insertFact = (id: string, version: number, impressions: number) =>
    values ('${id}', ${version}, ${impressions}, '${today}', 'чужое', gen_random_uuid(), 'чужой')`
 
 describe('внести факт', () => {
-  it('новое число — новая версия, прежняя остаётся; обновляются оба экрана', async () => {
+  it('новое число — новая версия, прежняя остаётся; обновляются все экраны', async () => {
     const { id } = await sold()
     revalidated.clear()
     succeeded(await save(form(id)))
     assert.deepEqual([...revalidated].sort(), [
       '/calendar',
+      '/facts',
       '/orders/plans/[id]',
     ])
     succeeded(await save(form(id, { impressions: '35000' }), editor))
@@ -486,14 +488,30 @@ describe('календарь «Баннеры»', () => {
     .filter((d) => d.slice(0, 7) === today.slice(0, 7))
   const html = (places: Awaited<ReturnType<typeof read>>, canSetUp = false) =>
     renderToStaticMarkup(
-      createElement(BannerCalendar, {
-        anchor: today,
-        today,
-        days,
-        places,
-        canSetUp,
-      }),
+      createElement(
+        SearchParamsContext.Provider,
+        { value: new URLSearchParams({ format: 'площадка' }) },
+        createElement(BannerCalendar, {
+          anchor: today,
+          today,
+          days,
+          places,
+          canSetUp,
+        }),
+      ),
     ).replace(/\u00a0|\u202f/g, ' ')
+
+  it('площадка «Слотов» остаётся в ссылках экрана', () => {
+    const links = [...html([]).matchAll(/href="(\/calendar[^"]*)"/g)]
+    assert.equal(links.length, 4)
+    for (const [, href] of links) {
+      const { searchParams } = new URL(
+        href.replaceAll('&amp;', '&'),
+        'http://x',
+      )
+      assert.equal(searchParams.get('format'), 'площадка')
+    }
+  })
 
   it('экран: пустые состояния — словами, перепродажа видна', async () => {
     assert.match(html([]), /Действующих мест для баннеров нет/)

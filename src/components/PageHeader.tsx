@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 
 /**
- * Заголовок раздела: крупное название и линия во всю ширину с изумрудным
- * отрезком. Номера раздела здесь нет: он только в мобильном меню.
+ * Заголовок раздела, как в прототипе: служебная строка, название, пояснение и
+ * действия справа.
  */
 export function PageHeader({
   title,
@@ -14,16 +14,19 @@ export function PageHeader({
   children?: ReactNode
 }) {
   return (
-    <div className="mb-8 shrink-0">
-      <div className="flex flex-col gap-4 pb-5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 shrink-0">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
+          <p className="eyebrow mb-1.5 text-ink-muted">
+            Операционное пространство
+          </p>
           {title && (
             <h1 className="font-display text-display-md font-bold text-ink sm:text-display-lg">
               {title}
             </h1>
           )}
           {subtitle && (
-            <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-ink-muted">
+            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-muted">
               {subtitle}
             </p>
           )}
@@ -33,9 +36,6 @@ export function PageHeader({
             {children}
           </div>
         )}
-      </div>
-      <div className="relative h-px bg-ink/15">
-        <span className="absolute left-0 top-[-1px] h-[3px] w-16 bg-indigo-500" />
       </div>
     </div>
   )

@@ -62,7 +62,7 @@ export async function GET(request: Request) {
   })
 
   const name = [
-    'Стыковка',
+    'Размещения',
     periodLabel,
     brand,
     contract && `договор ${contract}`,

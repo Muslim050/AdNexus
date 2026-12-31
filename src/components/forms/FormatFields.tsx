@@ -320,7 +320,7 @@ export function FormatFields({
           />
         </Field>
       </div>
-      <div className="flex items-center justify-between gap-4 border border-line bg-paper/70 px-4 py-3">
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-paper/70 px-4 py-3">
         <span>
           <span className="eyebrow block text-ink-muted">
             Стоимость по показам
@@ -371,7 +371,7 @@ export function FormatFields({
       <Field
         group
         label="Превью: фото и видео"
-        hint="До 10 файлов. Первый — обложка в справочнике."
+        hint="До 10 файлов. Первый — обложка в каталоге."
       >
         <MediaUpload
           name="media"
@@ -411,7 +411,7 @@ function Fixed({
   return (
     <>
       <input type="hidden" name={name} value={value} />
-      <p className="flex min-h-11 items-center border border-line bg-paper/70 px-3.5 py-2 text-sm font-semibold text-ink">
+      <p className="flex min-h-11 items-center rounded-md border border-line bg-paper/70 px-3.5 py-2 text-sm font-semibold text-ink">
         {text}
       </p>
     </>

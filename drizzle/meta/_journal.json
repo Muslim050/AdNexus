@@ -253,6 +253,13 @@
       "when": 1798453908141,
       "tag": "0035_banners",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798710250166,
+      "tag": "0036_delivery",
+      "breakpoints": true
     }
   ]
 }

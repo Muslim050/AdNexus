@@ -21,6 +21,7 @@ export function AdvertisersView({
   brands,
   today,
   contracts,
+  orders,
   canEdit,
   managers,
 }: {
@@ -30,6 +31,8 @@ export function AdvertisersView({
   brands: BrandOption[]
   today: string
   contracts: BrandContract[]
+  /** Кого подставит «Заказ» — по id клиента; нет в списке — нет и кнопки. */
+  orders: Record<string, string>
   canEdit: boolean
   managers: ManagerChoices
 }) {
@@ -52,6 +55,8 @@ export function AdvertisersView({
   const list = {
     kind,
     rows: found,
+    contracts,
+    orders,
     today,
     canEdit,
     managers,
@@ -82,6 +87,7 @@ export function AdvertisersView({
         advertiser={rows.find((a) => a.id === openId) ?? null}
         contracts={contracts.filter((c) => c.advertiserId === openId)}
         brands={brands}
+        order={openId ? orders[openId] : undefined}
         today={today}
         onClose={() => setOpenId(null)}
         onEdit={

@@ -1,3 +1,5 @@
+import type { AdvertiserKind, AdvertiserStatus } from './advertisers'
+
 /** Период, в который агентство ведёт бренд. */
 export interface AgencyLink {
   agencyId: string
@@ -78,3 +80,20 @@ export const contractsFor = <
   )
   return [...own, ...others]
 }
+
+/**
+ * Кого можно выбрать в заказе: без договора его не оформить, отключённым не
+ * продаём, а агентство — сторона договора, не бренд.
+ */
+export const orderBrands = <
+  A extends { id: string; kind: AdvertiserKind; status: AdvertiserStatus },
+>(
+  advertisers: A[],
+  contracts: { id: string; advertiserId: string; brandIds: string[] }[],
+) =>
+  advertisers.filter(
+    (a) =>
+      a.kind === 'brand' &&
+      a.status === 'active' &&
+      contractsFor(a.id, contracts).length > 0,
+  )

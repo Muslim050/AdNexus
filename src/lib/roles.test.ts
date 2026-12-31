@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { navFor, profileNavFor } from './nav'
+import { activeSection, bottomNav, navFor, sectionRight } from './nav'
 import {
   LEADS,
   RIGHTS,
@@ -129,21 +129,94 @@ describe('права ролей', () => {
     assert.deepEqual(LEADS, ['admin', 'director', 'manager'])
   })
 
-  it('разделы меню: редактору закрыты суммы, клиенты и прайс', () => {
+  it('разделы меню: названия и порядок как в прототипе', () => {
+    assert.deepEqual(
+      navFor('admin').map((n) => n.label),
+      [
+        'Главная',
+        'Заказы',
+        'Календарь',
+        'Размещения',
+        'Клиенты',
+        'Каталог',
+        'Финансы',
+        'Отчёты',
+        'Настройки',
+      ],
+    )
+  })
+
+  it('разделы меню: каждой роли — свои', () => {
     const sections = (role: Role) => navFor(role).map((n) => n.href)
     for (const role of ['editor', 'data'] as const) {
       assert.deepEqual(sections(role), ['/today', '/calendar', '/facts'], role)
     }
-    assert.deepEqual(sections('advertiser'), ['/calendar', '/orders'])
-    for (const role of ['director', 'finance', 'viewer'] as const) {
-      assert.deepEqual(sections(role), sections('admin'), role)
+    assert.deepEqual(sections('advertiser'), [
+      '/orders',
+      '/calendar',
+      '/orders/finance',
+    ])
+    const common = [
+      '/today',
+      // Сотруднику первым — реестр заказов, рекламодателю — его публикации.
+      '/orders/plans',
+      '/calendar',
+      '/facts',
+      '/advertisers',
+      '/directory',
+      '/orders/finance',
+      '/reports',
+    ]
+    for (const role of ['manager', 'finance', 'viewer'] as const) {
+      assert.deepEqual(sections(role), common, role)
     }
-    const profile = (role: Role) => profileNavFor(role).map((n) => n.href)
-    assert.deepEqual(profile('admin'), ['/staff', '/journal'])
-    assert.deepEqual(profile('director'), ['/journal'])
-    for (const role of ROLES) {
-      if (role === 'admin' || role === 'director') continue
-      assert.deepEqual(profile(role), [], role)
+    // «Настройки» ведут на первую доступную страницу раздела.
+    for (const role of ['admin', 'director'] as const) {
+      assert.deepEqual(sections(role), [...common, '/settings'], role)
     }
+    assert.deepEqual(navFor(undefined), [])
+  })
+
+  it('выбран один раздел: «Финансы» не подсвечивают «Заказы»', () => {
+    const active = (role: Role, pathname: string) =>
+      activeSection(navFor(role), pathname)?.label
+    for (const [pathname, label] of [
+      ['/orders', 'Заказы'],
+      ['/orders/plans', 'Заказы'],
+      ['/orders/plans/1', 'Заказы'],
+      ['/orders/offers', 'Заказы'],
+      ['/orders/finance', 'Финансы'],
+      ['/orders/finance/import', 'Финансы'],
+      ['/reports', 'Отчёты'],
+      ['/settings', 'Настройки'],
+      ['/staff', 'Настройки'],
+      ['/staff/roles', 'Настройки'],
+      ['/journal', 'Настройки'],
+      ['/ordersx', undefined],
+    ] as const) {
+      assert.equal(active('admin', pathname), label, pathname)
+    }
+    assert.equal(active('director', '/journal'), 'Настройки')
+  })
+
+  it('панель на телефоне: до пяти разделов — все, больше — четыре и «Ещё»', () => {
+    const all = navFor('admin')
+    const split = (n: number) => {
+      const { shown, more } = bottomNav(all.slice(0, n))
+      return [shown.length, more.length]
+    }
+    assert.deepEqual(split(0), [0, 0])
+    assert.deepEqual(split(5), [5, 0])
+    assert.deepEqual(split(6), [4, 2])
+    const { shown, more } = bottomNav(all)
+    assert.deepEqual([...shown, ...more], all)
+  })
+
+  it('страницы «Настроек» открывают по своим правам', () => {
+    assert.equal(sectionRight('/settings'), 'journal.read')
+    assert.equal(sectionRight('/staff'), 'staff.write')
+    assert.equal(sectionRight('/journal'), 'journal.read')
+    assert.equal(sectionRight('/orders/finance'), 'money.read')
+    assert.equal(sectionRight('/nope'), undefined)
   })
 })

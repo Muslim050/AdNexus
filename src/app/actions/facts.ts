@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { and, eq, ne, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { getDb } from '@/db'
 import {
   bookingFacts,
@@ -22,9 +23,11 @@ import { lockBooking } from '@/lib/data/materials'
 import {
   VERDICT,
   checkFact,
+  conditionsAtRelease,
   isFactOutcome,
   plannedAt,
   type BookingFact,
+  type Verdict,
 } from '@/lib/facts'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import {
@@ -35,17 +38,21 @@ import {
   type FormState,
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
-import { can } from '@/lib/roles'
-import { addStat, unsourced } from '@/lib/data/stats'
+import { can, type SessionUser } from '@/lib/roles'
+import { addStat, reproofStat, unsourced } from '@/lib/data/stats'
 import { isUuid } from '@/lib/packages'
 import { isStatStatus } from '@/lib/stats'
 import { todayTashkent } from '@/lib/week'
 
+const NO_RELEASE: FormState = {
+  error: 'Сначала внесите факт: показы считают у вышедшей публикации',
+}
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 function refresh() {
   revalidatePath('/today')
   revalidatePath('/facts')
+  revalidatePath('/facts/list')
   revalidatePath('/calendar')
   revalidatePath('/orders')
   revalidatePath('/orders/plans')
@@ -67,6 +74,38 @@ function linkField(fd: FormData): string | false {
   } catch {
     return false
   }
+}
+
+/** Дата замера и источник: без них число не проверить. */
+function measureErrors(
+  measuredOn: string | null | false,
+  source: string,
+  /** День выхода, если он известен. */
+  released: string | null | false,
+) {
+  const errors: Record<string, string> = {}
+  if (!measuredOn) errors.measuredOn = 'Укажите, когда сняли показы'
+  else if (measuredOn > todayTashkent())
+    errors.measuredOn = 'Этот день ещё не наступил'
+  else if (released && measuredOn < released)
+    errors.measuredOn = 'Замер не бывает раньше выхода'
+  if (!source) errors.source = 'Укажите, откуда число'
+  return errors
+}
+
+/** План и факт сошлись — бронь «Выполнен»; обратно статус сам не возвращаем. */
+async function complete(
+  user: SessionUser,
+  bookingId: string,
+  verdict: Verdict,
+) {
+  if (verdict !== 'matched') return
+  await writeAs(user, [
+    getDb()
+      .update(bookings)
+      .set({ status: 'completed' })
+      .where(and(eq(bookings.id, bookingId), ne(bookings.status, 'completed'))),
+  ])
 }
 
 /** Скриншот из отчёта клиенту оставляем: снимок не меняется. */
@@ -106,6 +145,8 @@ export async function saveFact(
   const source = text(fd, 'source', 200)
   const comment = text(fd, 'comment', 1000)
   const screenshot = parseAttachedFile(fd.get('screenshot'), 'facts')
+  // Показы вносят рядом своей формой: здесь оставляем те, что в базе сейчас.
+  const keepStats = fd.get('keepStats') === '1'
 
   // Показы внесли до правила о замере: пока меняют не их, правило не
   // применяем — иначе правка ссылки сняла бы проверку.
@@ -123,15 +164,10 @@ export async function saveFact(
     if (!date) errors.date = 'Укажите дату'
     if (!TIME.test(time)) errors.time = 'Укажите время'
     if (link === false) errors.link = 'Проверьте ссылку'
-    if (impressions === false)
+    if (!keepStats && impressions === false)
       errors.impressions = 'Целое число, например 25 000'
-    if (rawImpressions && !asBefore) {
-      if (!measuredOn) errors.measuredOn = 'Укажите, когда сняли показы'
-      else if (measuredOn > todayTashkent())
-        errors.measuredOn = 'Этот день ещё не наступил'
-      else if (date && measuredOn < date)
-        errors.measuredOn = 'Замер не бывает раньше выхода'
-      if (!source) errors.source = 'Укажите, откуда число'
+    if (!keepStats && rawImpressions && !asBefore) {
+      Object.assign(errors, measureErrors(measuredOn, source, date))
     }
   } else if (!comment) {
     errors.comment = 'Напишите, почему публикация не вышла'
@@ -145,6 +181,9 @@ export async function saveFact(
       time: bookings.time,
       planImpressions: placementFormats.impressions,
       fact: bookingFacts,
+      measuredOn: sql<
+        string | null
+      >`(select t.measured_on::text from fact_stats t where t.booking_id = ${bookings.id} order by t.version desc limit 1)`,
     })
     .from(bookings)
     .innerJoin(placementFormats, eq(placementFormats.id, bookings.formatId))
@@ -158,6 +197,18 @@ export async function saveFact(
   if (publishedAt && publishedAt.getTime() > now + 60_000) {
     return { errors: { date: 'Это время ещё не наступило' } }
   }
+  if (
+    published &&
+    keepStats &&
+    booking.fact?.impressions != null &&
+    date &&
+    booking.measuredOn &&
+    booking.measuredOn < date
+  ) {
+    return {
+      errors: { date: 'Показы сняты раньше этого дня — поправьте дату замера' },
+    }
+  }
   if (!published && plannedAt(booking.date, booking.time).getTime() > now) {
     return { error: 'Время публикации ещё не пришло' }
   }
@@ -167,7 +218,9 @@ export async function saveFact(
     publishedAt,
     link: published ? link || '' : '',
     impressions:
-      published && rawImpressions && impressions !== false ? impressions : null,
+      published && !keepStats && rawImpressions && impressions !== false
+        ? impressions
+        : null,
     screenshot: published ? screenshot : null,
     comment,
     // План запоминаем один раз — при первом внесении.
@@ -182,9 +235,17 @@ export async function saveFact(
       publishedAt && checksClearance(outcome, booking.fact)
         ? clearedAt(bookingId, publishedAt)
         : null,
+    conditionsMet: conditionsAtRelease(
+      outcome,
+      fd.get('conditionsMet') === 'on',
+      booking.fact,
+    ),
     createdBy: user.name,
   }
-  let saved: Pick<BookingFact, 'materialApproved' | 'paymentCleared'>
+  let saved: Pick<
+    BookingFact,
+    'materialApproved' | 'paymentCleared' | 'impressions'
+  >
   let toReview: boolean
   try {
     const [, , stat, rows] = await db.batch([
@@ -195,14 +256,20 @@ export async function saveFact(
           ? sql`false`
           : sql`c.booking_id = ${bookingId}::uuid`,
       ),
-      addStat({
-        bookingId,
-        value: values.impressions,
-        measuredOn: measuredOn || null,
-        source,
-        proof: values.screenshot?.pathname ?? null,
-        user,
-      }),
+      published && keepStats
+        ? reproofStat({
+            bookingId,
+            proof: values.screenshot?.pathname ?? null,
+            user,
+          })
+        : addStat({
+            bookingId,
+            value: values.impressions,
+            measuredOn: measuredOn || null,
+            source,
+            proof: values.screenshot?.pathname ?? null,
+            user,
+          }),
       db
         .insert(bookingFacts)
         .values({ bookingId, ...values })
@@ -210,6 +277,11 @@ export async function saveFact(
           target: bookingFacts.bookingId,
           set: {
             ...values,
+            ...(published && keepStats
+              ? {
+                  impressions: sql`case when booking_facts.outcome = 'published' then booking_facts.impressions end`,
+                }
+              : {}),
             // Пока время выхода прежнее, ответ уже записан: договор с тех пор
             // мог измениться, а правка показов или ссылки его не пересматривает.
             paymentCleared: sql`case when booking_facts.outcome = 'published' and booking_facts.published_at = excluded.published_at then booking_facts.payment_cleared else excluded.payment_cleared end`,
@@ -219,6 +291,7 @@ export async function saveFact(
         .returning({
           materialApproved: bookingFacts.materialApproved,
           paymentCleared: bookingFacts.paymentCleared,
+          impressions: bookingFacts.impressions,
         }),
     ])
     saved = rows[0]
@@ -242,16 +315,7 @@ export async function saveFact(
   }
 
   const { verdict, notes } = checkFact(booking, { ...values, ...saved })
-  if (verdict === 'matched') {
-    await writeAs(user, [
-      db
-        .update(bookings)
-        .set({ status: 'completed' })
-        .where(
-          and(eq(bookings.id, bookingId), ne(bookings.status, 'completed')),
-        ),
-    ])
-  }
+  await complete(user, bookingId, verdict)
   refresh()
   return {
     ok: true,
@@ -259,6 +323,83 @@ export async function saveFact(
       `Факт внесён: ${VERDICT[verdict].label.toLowerCase()}`,
       ...notes.slice(0, 1),
       ...(toReview ? ['Показы ждут проверки'] : []),
+    ].join(' · '),
+  }
+}
+
+/**
+ * Внести или поправить только показы вышедшей публикации. Остальной факт не
+ * трогаем: его в это же время могли поправить.
+ */
+export async function saveImpressions(
+  _prev: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const user = await requireRight('facts.write')
+  const bookingId = text(fd, 'bookingId', 36)
+  if (!isUuid(bookingId)) return { error: BOOKING_GONE }
+  const foreign = await notYourClient('facts.write', 'booking', bookingId, user)
+  if (foreign) return foreign
+  const impressions = numberField(fd, 'impressions', { integer: true })
+  const measuredOn = dateField(fd, 'measuredOn')
+  const source = text(fd, 'source', 200)
+
+  const db = getDb()
+  const [booking] = await db
+    .select({
+      date: bookings.date,
+      time: bookings.time,
+      outcome: bookingFacts.outcome,
+      released: sql<
+        string | null
+      >`to_char(${bookingFacts.publishedAt} at time zone 'Asia/Tashkent', 'YYYY-MM-DD')`,
+    })
+    .from(bookings)
+    .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
+    .where(eq(bookings.id, bookingId))
+  if (!booking) return { error: BOOKING_GONE }
+  if (booking.outcome !== 'published') return NO_RELEASE
+
+  const errors = measureErrors(measuredOn, source, booking.released)
+  if (impressions === false || !text(fd, 'impressions', 32)) {
+    errors.impressions = 'Целое число, например 25 000'
+  }
+  if (impressions === false || Object.keys(errors).length) return { errors }
+
+  const [, stat, [fact]] = await db.batch([
+    lockBooking(bookingId),
+    addStat({
+      bookingId,
+      value: impressions,
+      measuredOn: measuredOn || null,
+      source,
+      proof: sql`f.screenshot->>'pathname'`,
+      onlyPublished: true,
+      user,
+    }),
+    db
+      .update(bookingFacts)
+      .set({ impressions, updatedAt: new Date() })
+      .where(
+        and(
+          eq(bookingFacts.bookingId, bookingId),
+          eq(bookingFacts.outcome, 'published'),
+        ),
+      )
+      .returning(),
+  ])
+  if (!fact) {
+    refresh()
+    return NO_RELEASE
+  }
+  const { verdict, notes } = checkFact(booking, fact)
+  await complete(user, bookingId, verdict)
+  refresh()
+  return {
+    ok: true,
+    message: [
+      stat.rows.length ? 'Показы ждут проверки' : 'Показы не изменились',
+      ...notes.slice(0, 1),
     ].join(' · '),
   }
 }
@@ -290,11 +431,24 @@ export async function reviewStat(
   }
 
   const db = getDb()
-  const [asked] = await db
-    .select({ authorId: factStats.createdById })
+  // Своё число — и в версии коллеги: она появляется, когда у факта сменили
+  // скриншот, а показы, дата и источник прежние.
+  const own = alias(factStats, 'own')
+  const [mine] = await db
+    .select({ id: own.id })
     .from(factStats)
-    .where(eq(factStats.id, id))
-  if (asked?.authorId === user.id) {
+    .innerJoin(
+      own,
+      and(
+        eq(own.bookingId, factStats.bookingId),
+        eq(own.value, factStats.value),
+        eq(own.source, factStats.source),
+        sql`${own.measuredOn} is not distinct from ${factStats.measuredOn}`,
+      ),
+    )
+    .where(and(eq(factStats.id, id), eq(own.createdById, user.id)))
+    .limit(1)
+  if (mine) {
     return {
       error: 'Эти показы внесли вы — проверить их должен другой сотрудник',
     }

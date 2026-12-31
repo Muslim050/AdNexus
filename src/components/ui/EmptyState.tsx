@@ -18,12 +18,12 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center gap-4 bg-hatch px-6 py-16 text-center',
+        'flex flex-col items-center justify-center gap-4 rounded-xl bg-hatch px-6 py-16 text-center',
         className,
       )}
     >
       {Icon && (
-        <div className="flex h-14 w-14 items-center justify-center border border-ink/15 bg-surface text-indigo-600 corner-ticks">
+        <div className="flex h-14 w-14 items-center justify-center rounded-md border border-ink/15 bg-surface text-indigo-600">
           <Icon size={24} strokeWidth={1.75} />
         </div>
       )}

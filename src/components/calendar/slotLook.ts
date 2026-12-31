@@ -14,7 +14,7 @@ export function slotLook(
 ): { className: string; style: CSSProperties } {
   if (masked) {
     return {
-      className: 'bg-hatch border border-dashed border-ink/20 text-ink-muted',
+      className: 'bg-hatch border border-dashed border-input text-ink-muted',
       style: { backgroundColor: 'rgba(11, 26, 19, 0.04)' },
     }
   }

@@ -170,7 +170,7 @@ export async function offerRefusal(
     ? await getDb()
         .select({
           ...columns,
-          ordered: sql<boolean>`exists (select 1 from orders o where o.offer_id = offers.id)`,
+          ordered,
           sameClient: sql<boolean>`offers.advertiser_id is null
             or offers.advertiser_id = ${parties.advertiserId}::uuid
             or offers.advertiser_id = (select k.advertiser_id from contracts k where k.id = ${parties.contractId}::uuid)`,
@@ -179,10 +179,56 @@ export async function offerRefusal(
         .where(and(eq(offers.id, id), visibleOffers(user)))
     : []
   if (!offer) return 'КП не найдено — обновите страницу'
+  return (
+    notForOrder(offer) ??
+    (offer.sameClient ? null : 'КП составлено для другого клиента')
+  )
+}
+
+const ordered = sql<boolean>`exists (select 1 from orders o where o.offer_id = offers.id)`
+
+/** Заказ — только из принятой и ещё не оформленной версии КП. */
+function notForOrder(
+  offer: Omit<Parameters<typeof offerState>[0], 'replaced'> & {
+    last: boolean
+    ordered: boolean
+  },
+) {
   const state = offerState({ ...offer, replaced: !offer.last }, todayTashkent())
   if (state !== 'accepted') {
     return 'Клиент не принял эту версию КП, или её заменили. Обновите страницу'
   }
-  if (offer.ordered) return 'По этому КП заказ уже оформлен'
-  return offer.sameClient ? null : 'КП составлено для другого клиента'
+  return offer.ordered ? 'По этому КП заказ уже оформлен' : null
 }
+
+/** КП, с которого начинают форму заказа, или почему с него начать нельзя. */
+export async function offerToOrder(id: string) {
+  const user = await requireRight('orders.write')
+  const [offer] =
+    isUuid(id) && can(user, 'offers.read')
+      ? await getDb()
+          .select({ ...columns, ordered })
+          .from(offers)
+          .where(and(eq(offers.id, id), visibleOffers(user)))
+      : []
+  const refusal = offer ? notForOrder(offer) : 'КП из ссылки не найдено'
+  if (refusal) return { refusal }
+  const { data, number, advertiserId } = offer
+  return {
+    offer: {
+      id,
+      number,
+      advertiserId,
+      campaign: data.campaign,
+      rows: data.rows.map(({ kind, id, units, amount }) => ({
+        kind,
+        id,
+        units,
+        amount,
+      })),
+    },
+  }
+}
+export type OfferToOrder = NonNullable<
+  Awaited<ReturnType<typeof offerToOrder>>['offer']
+>

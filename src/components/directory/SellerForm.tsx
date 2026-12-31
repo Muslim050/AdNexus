@@ -37,7 +37,7 @@ export function SellerForm({ seller }: { seller: SellerDetails | null }) {
       ref={formRef}
       onSubmit={submit}
       noValidate
-      className="max-w-2xl space-y-5 border border-line bg-surface p-5"
+      className="max-w-2xl space-y-5 rounded-xl border border-line bg-surface p-5"
     >
       <Field label="Юр. лицо" required error={state.errors?.legalName}>
         <Input

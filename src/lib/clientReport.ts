@@ -284,6 +284,14 @@ export function buildReport(
   }
 }
 
+/** Тот же отчёт без единой суммы. */
+export const hideMoney = (data: ReportData): ReportData => ({
+  ...data,
+  money: undefined,
+  publications: data.publications.map((p) => ({ ...p, amount: undefined })),
+  services: data.services.map((s) => ({ ...s, amount: undefined })),
+})
+
 export type ReportState = 'live' | 'expired' | 'revoked'
 
 /** Открывается ли ссылка. В сам момент срока — уже нет. */

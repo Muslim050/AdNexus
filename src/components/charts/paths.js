@@ -1,6 +1,6 @@
 // Утилиты построения SVG-путей для графиков.
 
-/** Ломаная по точкам [{x,y}] — графики AdNexus чертёжные, без сглаживания. */
+/** Ломаная по точкам [{x,y}] — графики чертёжные, без сглаживания. */
 export function straightLine(points) {
   if (points.length < 2) return ''
   return points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ')

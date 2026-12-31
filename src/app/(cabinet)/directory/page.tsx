@@ -10,18 +10,20 @@ import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Loader } from '@/components/ui/Loader'
 import { Stat } from '@/components/directory/Stat'
+import { OrderLink } from '@/components/orders/NewOrderLink'
 import { SubTabs } from '@/components/ui/SubTabs'
 import { requireSection } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { listFormats } from '@/lib/data/formats'
 import { formatDay } from '@/lib/dates'
 import { solidSum } from '@/lib/forms'
+import { pickHref } from '@/lib/orderLinks'
 import { basePrice } from '@/lib/pricing'
 import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { DIRECTORY_TABS } from './tabs'
 
-export const metadata: Metadata = { title: 'Справочник' }
+export const metadata: Metadata = { title: 'Каталог' }
 
 const lines = (text: string) =>
   text
@@ -37,7 +39,7 @@ export default function Page({ searchParams }: PageProps<'/directory'>) {
   return (
     <>
       <PageHeader
-        title="Справочник"
+        title="Каталог и цены"
         subtitle="Прайс: форматы публикаций и услуги, их каналы, состав и цены."
       >
         <Suspense>
@@ -66,7 +68,8 @@ async function load() {
     today: todayTashkent(),
   }
   const create = canManage && <NewFormat lists={lists} />
-  return { formats, canManage, lists, create }
+  const canOrder = can(user, 'orders.write')
+  return { formats, canManage, canOrder, lists, create }
 }
 
 async function CreateAction() {
@@ -77,7 +80,7 @@ async function CreateAction() {
 async function Formats({
   searchParams,
 }: Pick<PageProps<'/directory'>, 'searchParams'>) {
-  const [{ formats, canManage, lists, create }, { category }] =
+  const [{ formats, canManage, canOrder, lists, create }, { category }] =
     await Promise.all([load(), searchParams])
   const { today } = lists
   const inCategory = (id: string) =>
@@ -122,6 +125,7 @@ async function Formats({
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {shown.map((f) => {
               const included = lines(f.includes)
+              const pick = canOrder && pickHref({ kind: 'format', format: f })
               const now = basePrice(f, today)
               // Из цен с одной датой действует внесённая последней.
               const next = f.prices.find((p) => p.validFrom > today)
@@ -135,7 +139,7 @@ async function Formats({
               return (
                 <article
                   key={f.id}
-                  className="flex flex-col border border-line bg-surface"
+                  className="flex flex-col rounded-xl border border-line bg-surface *:first:rounded-t-[11px]"
                 >
                   <FormatMedia
                     format={{
@@ -200,7 +204,7 @@ async function Formats({
                       </div>
                     )}
 
-                    <dl className="mt-auto grid grid-cols-2 gap-px border border-line bg-line [&>div:nth-last-child(2):nth-child(odd)]:col-span-2">
+                    <dl className="mt-auto grid grid-cols-2 gap-px rounded-xl overflow-hidden border border-line bg-line [&>div:nth-last-child(2):nth-child(odd)]:col-span-2">
                       {f.channel && <Stat label="Канал" value={f.channel} />}
                       {f.unit && <Stat label="Единица" value={f.unit} />}
                       {f.slotsPerUnit > 1 && (
@@ -254,33 +258,40 @@ async function Formats({
                       <span className="text-xs text-ink-muted tnum">
                         Броней: {f.bookingsCount}
                       </span>
-                      {canManage && (
-                        <EditFormat
-                          format={{
-                            id: f.id,
-                            name: f.name,
-                            category: f.category,
-                            channel: f.channel,
-                            kind: f.kind,
-                            unit: f.unit,
-                            slotsPerUnit: f.slotsPerUnit,
-                            minQuantity: f.minQuantity,
-                            packageOnly: f.packageOnly,
-                            prices: f.prices,
-                            hasBookings: f.bookingsCount > 0,
-                            banner: f.banner,
-                            bannerSold: f.bannerSold,
-                            color: f.color,
-                            description: f.description,
-                            includes: f.includes,
-                            impressions: f.impressions,
-                            pricePerImpression: f.pricePerImpression,
-                            media: f.media,
-                            isActive: f.isActive,
-                          }}
-                          lists={lists}
-                        />
-                      )}
+                      <span className="flex items-center gap-1">
+                        {canManage && (
+                          <EditFormat
+                            format={{
+                              id: f.id,
+                              name: f.name,
+                              category: f.category,
+                              channel: f.channel,
+                              kind: f.kind,
+                              unit: f.unit,
+                              slotsPerUnit: f.slotsPerUnit,
+                              minQuantity: f.minQuantity,
+                              packageOnly: f.packageOnly,
+                              prices: f.prices,
+                              hasBookings: f.bookingsCount > 0,
+                              banner: f.banner,
+                              bannerSold: f.bannerSold,
+                              color: f.color,
+                              description: f.description,
+                              includes: f.includes,
+                              impressions: f.impressions,
+                              pricePerImpression: f.pricePerImpression,
+                              media: f.media,
+                              isActive: f.isActive,
+                            }}
+                            lists={lists}
+                          />
+                        )}
+                        {pick && (
+                          <OrderLink href={pick} label={`Выбрать: ${f.name}`}>
+                            Выбрать
+                          </OrderLink>
+                        )}
+                      </span>
                     </div>
                   </div>
                 </article>
@@ -310,10 +321,10 @@ function CategoryLink({
       scroll={false}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-9 items-center gap-2 border px-3 text-[13px] font-semibold transition-colors focus-ring',
+        'flex h-9 items-center gap-2 rounded-md border px-3 text-[13px] font-semibold transition-colors focus-ring',
         active
           ? 'border-forest bg-forest text-white'
-          : 'border-ink/20 text-ink-soft hover:border-ink hover:text-ink',
+          : 'border-input text-ink-soft hover:border-ink hover:text-ink',
       )}
     >
       {label}

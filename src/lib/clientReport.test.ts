@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   buildReport,
+  hideMoney,
   reportState,
   type ReportHeader,
   type ReportSource,
@@ -78,6 +79,16 @@ const build = (
     { publications, services },
     NOW,
   )
+
+it('без стоимости — ровно отчёт, собранный без сумм', () => {
+  const slots = [slot(), slot({ fact: fact({ impressions: 5 }) })]
+  const services = [service(), service({ dueDate: '2027-01-09' })]
+  const full = build(slots, services, { withMoney: true })
+  const clean = JSON.parse(JSON.stringify(hideMoney(full)))
+  assert.deepEqual(clean, build(slots, services))
+  // Исходный отчёт цел: стоимость можно включить обратно.
+  assert.ok(full.money && full.publications[0].amount)
+})
 
 describe('агентство', () => {
   it('по его договору у каждой строки свой бренд', () => {

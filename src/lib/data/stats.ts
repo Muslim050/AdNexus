@@ -1,5 +1,5 @@
 import 'server-only'
-import { desc, inArray, sql } from 'drizzle-orm'
+import { desc, inArray, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { factStats } from '@/db/schema'
 import type { StatMark } from '@/lib/stats'
@@ -40,8 +40,10 @@ export const addStat = (s: {
   value: number | null
   measuredOn: string | null
   source: string
-  /** Путь скриншота. */
-  proof: string | null
+  /** Путь скриншота; у прежнего факта — его же выражение. */
+  proof: string | null | SQL
+  /** Только к вышедшей публикации: факт могли убрать, пока форма открыта. */
+  onlyPublished?: boolean
   user: { id: string; name: string }
 }) =>
   getDb().execute<{ version: number }>(sql`
@@ -56,12 +58,36 @@ export const addStat = (s: {
       order by t.version desc limit 1) last on true
     where b.id = ${s.bookingId}::uuid
       and ${s.value}::bigint is not null
+      ${s.onlyPublished ? sql`and f.outcome = 'published'` : sql``}
       and (f.impressions is distinct from ${s.value}::bigint
         or last.value is distinct from ${s.value}::bigint
         or last.measured_on is distinct from ${s.measuredOn}::date
         or last.source is distinct from ${s.source}::text
         or last.status = 'returned'
-        or f.screenshot->>'pathname' is distinct from ${s.proof}::text)
+        or f.screenshot->>'pathname' is distinct from (${s.proof})::text)
+    returning version`)
+
+/**
+ * Показы те же, а скриншот у факта другой — проверяют заново. Для правки факта
+ * без полей показов; стоит, как `addStat`, под замком и до записи факта.
+ */
+export const reproofStat = (s: {
+  bookingId: string
+  proof: string | null
+  user: { id: string; name: string }
+}) =>
+  getDb().execute<{ version: number }>(sql`
+    insert into fact_stats
+      (booking_id, version, value, measured_on, source, created_by, created_by_id)
+    select f.booking_id, last.version + 1, f.impressions, last.measured_on,
+      last.source, ${s.user.name}, ${s.user.id}::uuid
+    from booking_facts f
+    join lateral (
+      select * from fact_stats t where t.booking_id = f.booking_id
+      order by t.version desc limit 1) last on true
+    where f.booking_id = ${s.bookingId}::uuid and f.outcome = 'published'
+      and f.impressions is not null
+      and f.screenshot->>'pathname' is distinct from ${s.proof}::text
     returning version`)
 
 /** Те же показы и скриншот, а у их версии нет ни даты замера, ни источника. */

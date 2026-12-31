@@ -61,7 +61,7 @@ export function PriceFields({
 /** Цены формата или пакета, новые сверху. Исправленная той же датой — зачёркнута. */
 export function PriceHistory({ prices }: { prices: PriceRow[] }) {
   return (
-    <ul className="divide-y divide-line border border-line text-sm">
+    <ul className="divide-y divide-line rounded-xl border border-line text-sm">
       {prices.toReversed().map((p, i, list) => (
         <li
           key={i}

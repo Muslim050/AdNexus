@@ -216,13 +216,13 @@ export function UpcomingPanel({
   return (
     <aside
       aria-label="Публикации списком"
-      className="flex max-h-[560px] flex-col border border-line bg-surface wide:absolute wide:inset-0 wide:max-h-none"
+      className="flex max-h-[560px] flex-col rounded-xl border border-line bg-surface wide:absolute wide:inset-0 wide:max-h-none"
     >
       <div className="space-y-2 border-b border-line px-3 py-3">
         <div
           role="group"
           aria-label="Период списка"
-          className="flex border border-ink/20"
+          className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-input"
         >
           {MODES.map((m) => {
             const on =
@@ -234,9 +234,9 @@ export function UpcomingPanel({
                 onClick={() => pick(m.id)}
                 aria-pressed={on}
                 className={cn(
-                  'h-9 flex-auto px-1.5 text-[12.5px] font-semibold transition-colors focus-ring',
+                  'h-[34px] flex-auto px-1.5 text-[12.5px] font-semibold transition-colors focus-ring',
                   on
-                    ? 'bg-forest text-white'
+                    ? 'bg-indigo-50 text-indigo-500'
                     : 'text-ink-soft hover:bg-ink/6 hover:text-ink',
                 )}
               >

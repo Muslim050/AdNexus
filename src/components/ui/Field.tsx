@@ -13,10 +13,9 @@ import {
 import { ChevronDown, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
-// Поле — прямоугольник с тонкой рамкой; в фокусе рамка изумрудная, а снизу
-// проступает плотная кромка, как у бланка.
+// Поле с тонкой рамкой; в фокусе — синяя рамка в 2 px.
 export const baseControl =
-  'w-full rounded-md border border-ink/18 bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted transition-[border-color,box-shadow] hover:border-ink/35 outline-none focus-visible:border-indigo-500 focus-visible:shadow-[inset_0_-2px_0_var(--color-indigo-500)] disabled:bg-ink/[0.03] disabled:opacity-60'
+  'w-full rounded-md border border-input bg-surface px-3.5 text-sm text-ink placeholder:text-ink-muted transition-[border-color,box-shadow] hover:border-ink/35 outline-none focus-visible:border-indigo-500 focus-visible:shadow-[inset_0_0_0_1px_var(--color-indigo-500)] disabled:bg-ink/[0.03] disabled:opacity-60'
 
 export interface FieldProps {
   label?: ReactNode
@@ -67,8 +66,7 @@ export function useFieldAria(
 
 const isInvalid = (value: unknown) => value === true || value === 'true'
 
-const labelText =
-  'flex items-center gap-1 text-[11.5px] font-bold uppercase tracking-[0.06em] text-ink-soft'
+const labelText = 'flex items-center gap-1 text-xs font-semibold text-ink-soft'
 
 export function Field({
   label,

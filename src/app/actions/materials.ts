@@ -11,6 +11,7 @@ import {
   contracts,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import type { SessionUser } from '@/lib/roles'
 import { notYourClient } from '@/lib/data/ownership'
 import { BOOKING_GONE } from '@/lib/bookings'
 import { clientManagerId, writableBookings } from '@/lib/data/clientScope'
@@ -18,10 +19,12 @@ import { lockBooking, materialOwner } from '@/lib/data/materials'
 import { parseAttachedFile, type AttachedFile } from '@/lib/files'
 import { isUniqueViolation, text, type FormState } from '@/lib/forms'
 import {
+  MAX_MATERIAL_TEXT,
   isMaterialStatus,
   uploadDenied,
   type MaterialStatus,
 } from '@/lib/materials'
+import { isUuid } from '@/lib/packages'
 import { changeDenied } from '@/lib/visibility'
 
 function refresh() {
@@ -32,6 +35,7 @@ function refresh() {
   revalidatePath('/orders/plans/[id]', 'page')
   revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/facts')
+  revalidatePath('/facts/list')
 }
 
 const FILE_TAKEN: FormState = {
@@ -40,22 +44,10 @@ const FILE_TAKEN: FormState = {
   },
 }
 
-/**
- * Загрузить материал: каждая загрузка — новая версия, она ждёт согласования.
- * Рекламодатель загружает только в бронь по своему договору и до выхода по
- * плану, агентство не загружает.
- */
-export async function uploadMaterial(
-  _prev: FormState,
-  fd: FormData,
-): Promise<FormState> {
-  const user = await requireRight('materials.upload')
-  const bookingId = text(fd, 'bookingId', 36)
-  const file = parseAttachedFile(fd.get('file'), 'bookings')
-  if (!file) return { errors: { file: 'Выберите файл' } }
-
+/** Бронь и её последняя версия — всё, что нужно, чтобы принять новую. */
+const versionTarget = (bookingId: string) => {
   const db = getDb()
-  const [[booking], [latest]] = await Promise.all([
+  return Promise.all([
     db
       .select({
         advertiserId: bookings.advertiserId,
@@ -74,18 +66,58 @@ export async function uploadMaterial(
       .select({
         version: bookingMaterials.version,
         file: bookingMaterials.file,
+        text: bookingMaterials.text,
+        status: bookingMaterials.status,
       })
       .from(bookingMaterials)
       .where(eq(bookingMaterials.bookingId, bookingId))
       .orderBy(desc(bookingMaterials.version))
       .limit(1),
   ])
+}
+
+/**
+ * Версия ложится только на бронь того бренда, для которого проверили доступ, и
+ * пока публикация не вышла. Пока грузили, бронь могли перевести на договор
+ * агентства.
+ */
+const stillOpen = (user: SessionUser, advertiserId: string | null) =>
+  and(
+    writableBookings(user, 'materials.upload'),
+    sql`${bookings.advertiserId} is not distinct from ${advertiserId}::uuid`,
+    sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id} and f.outcome = 'published')`,
+  )
+
+const CHANGED: FormState = {
+  error: 'Бронь успели изменить или публикация вышла. Проверьте карточку',
+}
+const OUTRUN: FormState = {
+  error:
+    'Только что загрузили другую версию. Проверьте её и отправьте ещё раз, если ваша нужнее',
+}
+
+/**
+ * Загрузить материал: каждая загрузка — новая версия, она ждёт согласования.
+ * Рекламодатель загружает только в бронь по своему договору и до выхода по
+ * плану, агентство не загружает.
+ */
+export async function uploadMaterial(
+  _prev: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const user = await requireRight('materials.upload')
+  const bookingId = text(fd, 'bookingId', 36)
+  const file = parseAttachedFile(fd.get('file'), 'bookings')
+  if (!file) return { errors: { file: 'Выберите файл' } }
+
+  const db = getDb()
+  const [[booking], [latest]] = await versionTarget(bookingId)
   if (!booking) return { error: BOOKING_GONE }
   // Повтор той же отправки после обрыва связи: версия уже есть, даже если
   // время выхода с тех пор наступило.
   if (
     !changeDenied(booking, user, 'materials.upload') &&
-    latest?.file.pathname === file.pathname
+    latest?.file?.pathname === file.pathname
   ) {
     refresh()
     return { ok: true, message: `Версия ${latest.version} загружена` }
@@ -97,8 +129,6 @@ export async function uploadMaterial(
 
   const version = (latest?.version ?? 0) + 1
   try {
-    // Версия ложится только на бронь того бренда, для которого проверили
-    // доступ, и пока публикация не вышла.
     const [, updated] = await db.batch([
       lockBooking(bookingId),
       db
@@ -107,10 +137,7 @@ export async function uploadMaterial(
         .where(
           and(
             eq(bookings.id, bookingId),
-            // Пока грузили, бронь могли перевести на договор агентства.
-            writableBookings(user, 'materials.upload'),
-            sql`${bookings.advertiserId} is not distinct from ${booking.advertiserId}::uuid`,
-            sql`not exists (select 1 from ${bookingFacts} f where f.booking_id = ${bookings.id} and f.outcome = 'published')`,
+            stillOpen(user, booking.advertiserId),
           ),
         )
         .returning({ id: bookings.id }),
@@ -121,6 +148,7 @@ export async function uploadMaterial(
             bookingId: bookings.id,
             version: sql<number>`${version}::int`.as('version'),
             file: sql<AttachedFile>`${bookings.file}`.as('file'),
+            text: sql<string>`''`.as('text'),
             status: sql<MaterialStatus>`'pending'`.as('status'),
             reviewComment: sql<string>`''`.as('review_comment'),
             reviewedBy: sql<string>`''`.as('reviewed_by'),
@@ -139,23 +167,83 @@ export async function uploadMaterial(
     ])
     if (!updated.length) {
       refresh()
-      return {
-        error: 'Бронь успели изменить или публикация вышла. Проверьте карточку',
-      }
+      return CHANGED
     }
   } catch (err) {
     if (isUniqueViolation(err, MATERIAL_FILE_INDEX)) return FILE_TAKEN
     if (isUniqueViolation(err)) {
       refresh()
-      return {
-        error:
-          'Только что загрузили другую версию. Проверьте её и отправьте ещё раз, если ваша нужнее',
-      }
+      return OUTRUN
     }
     throw err
   }
   refresh()
   return { ok: true, message: `Версия ${version} ждёт согласования` }
+}
+
+/**
+ * Материал текстом или ссылкой: новая версия, согласование начинается заново.
+ * Правила те же, что у файла. Прежние файлы остаются в прошлых версиях.
+ */
+export async function saveMaterialText(
+  _prev: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const user = await requireRight('materials.upload')
+  const bookingId = text(fd, 'bookingId', 36)
+  // Форма присылает переводы строк как CRLF — иначе тот же текст «изменился» бы.
+  const content = text(fd, 'text', Infinity).replace(/\r\n?/g, '\n')
+  if (!content)
+    return { errors: { text: 'Напишите текст или вставьте ссылку' } }
+  if (content.length > MAX_MATERIAL_TEXT) {
+    return {
+      errors: {
+        text: `Не больше ${MAX_MATERIAL_TEXT.toLocaleString('ru-RU')} знаков — длинный текст приложите файлом`,
+      },
+    }
+  }
+  if (!isUuid(bookingId)) return { error: BOOKING_GONE }
+
+  const [[booking], [latest]] = await versionTarget(bookingId)
+  if (!booking) return { error: BOOKING_GONE }
+  // Повтор после обрыва связи или «Сохранить» без правок: новой версии нет, и
+  // согласование остаётся. Возвращённый текст можно прислать ещё раз.
+  if (
+    !changeDenied(booking, user, 'materials.upload') &&
+    latest?.text === content &&
+    latest.status !== 'returned'
+  ) {
+    refresh()
+    return {
+      ok: true,
+      message: `Версия ${latest.version} уже сохранена с этим текстом`,
+    }
+  }
+  const denied = uploadDenied(user, booking, new Date())
+  if (denied) return { error: denied }
+
+  const version = (latest?.version ?? 0) + 1
+  let written: number
+  try {
+    const [, { rows }] = await getDb().batch([
+      lockBooking(bookingId),
+      getDb().execute(sql`
+        insert into booking_materials (booking_id, version, text, created_by)
+        select ${bookings.id}, ${version}::int, ${content}::text, ${user.name}::text
+        from ${bookings}
+        where ${and(eq(bookings.id, bookingId), stillOpen(user, booking.advertiserId))}
+        returning version`),
+    ])
+    written = rows.length
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err
+    refresh()
+    return OUTRUN
+  }
+  refresh()
+  return written
+    ? { ok: true, message: `Версия ${version} ждёт согласования` }
+    : CHANGED
 }
 
 /**

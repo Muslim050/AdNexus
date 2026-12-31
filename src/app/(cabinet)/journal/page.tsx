@@ -3,9 +3,11 @@ import type { Metadata } from 'next'
 import { JournalView } from '@/components/journal/JournalView'
 import { PageHeader } from '@/components/PageHeader'
 import { Loader } from '@/components/ui/Loader'
+import { SubTabs } from '@/components/ui/SubTabs'
 import { auditFilters } from '@/lib/audit'
 import { requireSection } from '@/lib/auth'
 import { AUDIT_PAGE_SIZE, listAudit } from '@/lib/data/audit'
+import { SETTINGS_TABS } from '@/lib/nav'
 
 export const metadata: Metadata = { title: 'Журнал изменений' }
 
@@ -14,9 +16,10 @@ export default function Page({ searchParams }: PageProps<'/journal'>) {
   return (
     <>
       <PageHeader
-        title="Журнал изменений"
-        subtitle="Кто и когда менял цены, договоры, заказы, оплаты и права. Записи нельзя изменить или удалить."
+        title="Настройки"
+        subtitle="Журнал: кто и когда менял цены, договоры, заказы, оплаты и права. Записи нельзя изменить или удалить."
       />
+      <SubTabs tabs={SETTINGS_TABS} />
       <Suspense fallback={<Loader />}>
         <Journal searchParams={searchParams} />
       </Suspense>

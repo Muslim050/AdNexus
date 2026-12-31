@@ -25,7 +25,10 @@ export const MATERIAL_STATE: Record<
 export interface MaterialVersion {
   id: string
   version: number
-  file: AttachedFile
+  /** null — версия текстом. */
+  file: AttachedFile | null
+  /** Текст или ссылка; пусто — версия файлом. */
+  text: string
   status: MaterialStatus
   reviewComment: string
   reviewedBy: string
@@ -34,6 +37,9 @@ export interface MaterialVersion {
   createdBy: string
   createdAt: string
 }
+
+/** Самый длинный материал текстом. */
+export const MAX_MATERIAL_TEXT = 4000
 
 type Versioned = Pick<MaterialVersion, 'version' | 'status'>
 

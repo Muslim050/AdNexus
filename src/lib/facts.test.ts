@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkFact, type BookingFact } from './facts'
+import { checkFact, conditionsAtRelease, type BookingFact } from './facts'
 
 const plan = { date: '2027-01-05', time: '18:00' }
 const fact = (over: Partial<BookingFact> = {}): BookingFact => ({
@@ -13,6 +13,7 @@ const fact = (over: Partial<BookingFact> = {}): BookingFact => ({
   comment: '',
   createdBy: 'Тест',
   materialApproved: true,
+  conditionsMet: true,
   paymentCleared: true,
   ...over,
 })
@@ -47,6 +48,29 @@ describe('checkFact: согласование материала', () => {
   it('невышедшую согласование не касается', () => {
     const missed = fact({ outcome: 'missed', materialApproved: null })
     assert.equal(checkFact(plan, missed).verdict, 'missed')
+  })
+})
+
+describe('checkFact: условия размещения', () => {
+  it('не выполнены — расхождение, у прежнего факта итог не меняется', () => {
+    assert.deepEqual(checkFact(plan, fact({ conditionsMet: false })), {
+      verdict: 'mismatch',
+      notes: ['Условия размещения не выполнены'],
+    })
+    assert.equal(
+      checkFact(plan, fact({ conditionsMet: null })).verdict,
+      'matched',
+    )
+  })
+
+  it('прежний факт без отметки остаётся без ответа, новый — «нет»', () => {
+    const old = { outcome: 'published', conditionsMet: null } as const
+    assert.equal(conditionsAtRelease('published', false, old), null)
+    assert.equal(conditionsAtRelease('published', true, old), true)
+    assert.equal(conditionsAtRelease('published', false, null), false)
+    const missed = { outcome: 'missed', conditionsMet: null } as const
+    assert.equal(conditionsAtRelease('published', false, missed), false)
+    assert.equal(conditionsAtRelease('missed', true, null), null)
   })
 })
 
