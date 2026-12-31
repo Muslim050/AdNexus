@@ -31,11 +31,11 @@ export function Sidebar() {
       </Link>
       <p
         id="nav-title"
-        className="mx-2.5 mb-2 mt-7 whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.03em] text-white/60 side-wide:tracking-[0.12em]"
+        className="mx-2.5 mb-2 mt-7 whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.03em] text-[#91a5ba] side-wide:tracking-[0.12em]"
       >
         Рабочее пространство
       </p>
-      <nav aria-labelledby="nav-title" className="space-y-1">
+      <nav aria-labelledby="nav-title" className="space-y-0.5">
         {items.map((it) => (
           <Link
             key={it.href}
@@ -45,7 +45,7 @@ export function Sidebar() {
               'flex min-h-[42px] items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-ring',
               it === current
                 ? 'bg-forest-soft text-white'
-                : 'text-white/75 hover:bg-forest-soft hover:text-white',
+                : 'text-[#c3d1e0] hover:bg-forest-soft hover:text-white',
             )}
           >
             <it.icon

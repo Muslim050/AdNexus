@@ -195,7 +195,7 @@ function Document({
             href={d.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ink/20 bg-surface px-3.5 text-[12.5px] font-bold text-ink hover:border-ink focus-ring"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-surface px-3.5 text-[12.5px] font-bold text-ink hover:border-ink focus-ring"
           >
             <ExternalLink size={15} aria-hidden="true" />
             Открыть

@@ -48,7 +48,7 @@ export function PaymentButton({
       }}
       onKeyDown={(e) => e.stopPropagation()}
       className={cn(
-        'block text-left transition-colors hover:bg-ink/4 focus-ring',
+        'block rounded-sm text-left transition-colors hover:bg-ink/4 focus-ring',
         className,
       )}
     >
@@ -66,7 +66,7 @@ export function PaymentButton({
               {paid ? formatSum(paid) : '—'}
             </span>
           </span>
-          <span className="relative mt-1.5 block h-5 overflow-hidden bg-ink/[0.06]">
+          <span className="relative mt-1.5 block h-5 overflow-hidden rounded-sm bg-ink/[0.06]">
             <span
               className={cn(
                 'absolute inset-y-0 left-0',

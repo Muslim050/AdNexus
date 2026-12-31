@@ -101,7 +101,7 @@ export function GroupedDays({
                         >
                           <span
                             aria-hidden="true"
-                            className="flex h-4 w-4 shrink-0 items-center justify-center"
+                            className="flex h-4 w-4 shrink-0 rounded-sm items-center justify-center"
                             style={{
                               background: format.color,
                               color: textOn(format.color),

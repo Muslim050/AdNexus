@@ -544,7 +544,7 @@ export function BookingFields({
                         setAmountTouched(false)
                         setAmount('')
                       }}
-                      className="h-11 shrink-0 rounded-md border border-ink/20 px-3 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
+                      className="h-11 shrink-0 rounded-md border border-input px-3 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring"
                     >
                       По расчёту
                     </button>

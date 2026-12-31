@@ -88,7 +88,7 @@ export function Modal({
     logo && typeof logo !== 'string' ? (
       <span className="flex shrink-0 items-center">{logo}</span>
     ) : logoSrc ? (
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-white">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
         <img
           src={logoSrc}
           alt=""
@@ -99,7 +99,7 @@ export function Modal({
       Icon && (
         <div
           className={cn(
-            'flex h-11 w-11 shrink-0 items-center justify-center',
+            'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg',
             asDialog
               ? 'bg-indigo-50 text-indigo-600'
               : 'bg-lime-300 text-forest',
@@ -143,7 +143,7 @@ export function Modal({
       <Dialog.Close
         aria-label="Закрыть"
         className={cn(
-          '-mr-2 flex h-9 w-9 shrink-0 items-center justify-center transition-colors focus-ring',
+          '-mr-2 flex h-9 w-9 rounded-md shrink-0 items-center justify-center transition-colors focus-ring',
           asDialog
             ? 'text-ink-muted hover:bg-ink/6 hover:text-ink'
             : 'text-white/60 hover:bg-white/10 hover:text-white',
@@ -194,7 +194,7 @@ export function Modal({
               'relative flex w-full flex-col bg-surface shadow-lift outline-none',
               asDialog
                 ? cn(
-                    'max-h-[92dvh] overflow-hidden border-t-4 border-indigo-500',
+                    'max-h-[92dvh] overflow-hidden rounded-xl',
                     wide ? 'max-w-2xl' : 'max-w-md',
                     dialogMotion,
                   )
@@ -241,7 +241,7 @@ function LeaveDialog({
             // Enter по привычке не должен стирать введённое.
             initialFocus={stay}
             className={cn(
-              'w-full max-w-md border-t-4 border-indigo-500 bg-surface p-6 shadow-lift outline-none',
+              'w-full max-w-md rounded-xl bg-surface p-6 shadow-lift outline-none',
               dialogMotion,
             )}
           >

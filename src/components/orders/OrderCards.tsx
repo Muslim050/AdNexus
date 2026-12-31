@@ -69,7 +69,7 @@ export function OrderCards({
               </span>
               <span className="flex items-center gap-2 text-sm text-ink-soft">
                 <span
-                  className="h-2.5 w-2.5 shrink-0"
+                  className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
                   style={{ background: b.color }}
                 />
                 <span className="min-w-0 truncate">{b.formatName}</span>

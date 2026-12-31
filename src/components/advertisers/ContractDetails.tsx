@@ -66,7 +66,7 @@ export function ContractDetails({
           </p>
           <Link
             href={`/orders?${orders}`}
-            className="flex h-9 items-center gap-2 rounded-md border border-ink/20 px-3.5 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
+            className="flex h-9 items-center gap-2 rounded-md border border-input px-3.5 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
           >
             <ListOrdered size={15} aria-hidden="true" />
             Публикации

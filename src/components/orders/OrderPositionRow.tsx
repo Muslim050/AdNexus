@@ -574,7 +574,7 @@ function Arrange({
   const [time, setTime] = useState('10:00')
   const [mode, setMode] = useState<ArrangeMode>('daily')
   return (
-    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 rounded-xl border border-dashed border-ink/20 p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
+    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 rounded-xl border border-dashed border-input p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
       <Field label="Первый выход" className="col-span-full sm:col-span-1">
         <DatePicker
           name={`arrange-date-${row}`}

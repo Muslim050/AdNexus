@@ -32,7 +32,7 @@ export function Progress({
   return (
     <div
       className={cn(
-        'relative w-full overflow-hidden',
+        'relative w-full overflow-hidden rounded-full',
         inverted ? 'bg-white/12' : 'bg-ink/[0.08]',
         label ? 'h-4' : 'h-1',
         className,

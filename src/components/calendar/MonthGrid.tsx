@@ -41,7 +41,7 @@ export function MonthGrid({
 
   return (
     <div className="wide:flex wide:min-h-0 wide:flex-1 wide:flex-col wide:overflow-y-auto">
-      <div className="sticky top-16 z-20 wide:top-0 grid grid-cols-7 border-b border-line bg-surface">
+      <div className="sticky top-[60px] z-20 side:top-[68px] wide:top-0 grid grid-cols-7 border-b border-line bg-surface">
         {WEEKDAYS.map((d) => (
           <span
             key={d}
@@ -76,7 +76,7 @@ export function MonthGrid({
                 >
                   <span
                     className={cn(
-                      'flex h-7 min-w-7 items-center justify-center text-[13px] font-semibold tnum',
+                      'flex h-7 min-w-7 rounded-md items-center justify-center text-[13px] font-semibold tnum',
                       isToday
                         ? 'bg-indigo-500 text-white'
                         : monthIndex(day) === monthIndex(anchor)
@@ -87,7 +87,7 @@ export function MonthGrid({
                     {dayOfMonth(day)}
                   </span>
                   {list.length > 0 && (
-                    <span className="bg-indigo-50 px-1.5 text-[12px] font-bold text-indigo-600 tnum sm:hidden">
+                    <span className="rounded-sm bg-indigo-50 px-1.5 text-[12px] font-bold text-indigo-600 tnum sm:hidden">
                       {list.length}
                     </span>
                   )}

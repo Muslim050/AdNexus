@@ -313,7 +313,7 @@ function CategoryLink({
         'flex h-9 items-center gap-2 rounded-md border px-3 text-[13px] font-semibold transition-colors focus-ring',
         active
           ? 'border-forest bg-forest text-white'
-          : 'border-ink/20 text-ink-soft hover:border-ink hover:text-ink',
+          : 'border-input text-ink-soft hover:border-ink hover:text-ink',
       )}
     >
       {label}

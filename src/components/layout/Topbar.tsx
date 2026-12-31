@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, LogOut } from 'lucide-react'
-import { Avatar } from '@/components/ui/Avatar'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { logout } from '@/app/actions/auth'
 import { cn } from '@/lib/cn'
+import { initials } from '@/lib/format'
 import { ROLE_INFO } from '@/lib/roles'
 
 /** Площадка, на которой работает кабинет. */
@@ -49,7 +49,7 @@ export function Topbar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-surface text-ink print:hidden">
-      <div className="flex h-16 items-stretch gap-3 px-4 sm:px-7">
+      <div className="flex h-[59px] items-stretch gap-3 px-4 sm:px-7 side:h-[67px]">
         <strong className="shrink-0 self-center text-sm font-bold">
           {WORKSPACE}
         </strong>
@@ -77,7 +77,9 @@ export function Topbar({
                 menu && 'bg-paper',
               )}
             >
-              <Avatar name={title} color="#DBE9F4" size="sm" />
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#dbe9f4] text-sm font-bold text-[#215781]">
+                {initials(title)}
+              </span>
               <span className="hidden min-w-0 max-w-[220px] text-left side:block">
                 <span className="block truncate text-[12.5px] font-semibold leading-tight">
                   {title}

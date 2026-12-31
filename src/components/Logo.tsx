@@ -14,7 +14,7 @@ export function Logo({ size = 23, inverted = false, className }: LogoProps) {
     <span className={cn('flex flex-col', className)}>
       <span
         className={cn(
-          'whitespace-nowrap font-extrabold leading-tight tracking-[0.04em]',
+          'whitespace-nowrap font-[850] leading-[1.5] tracking-[0.04em]',
           inverted ? 'text-white' : 'text-ink',
         )}
         style={{ fontSize: size }}
@@ -30,7 +30,7 @@ export function Logo({ size = 23, inverted = false, className }: LogoProps) {
       <span
         className={cn(
           'whitespace-nowrap text-xs',
-          inverted ? 'text-white/65' : 'text-ink-muted',
+          inverted ? 'text-[#a5b6c9]' : 'text-ink-muted',
         )}
       >
         Advertising operations

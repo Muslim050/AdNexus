@@ -97,7 +97,7 @@ export function OrdersTable({
                     ) : (
                       <span
                         aria-hidden="true"
-                        className="h-10 w-10 shrink-0 rounded-md border border-dashed border-ink/20"
+                        className="h-10 w-10 shrink-0 rounded-md border border-dashed border-input"
                       />
                     )}
                     <span className="min-w-0">
@@ -113,7 +113,7 @@ export function OrdersTable({
                 <td className="whitespace-nowrap px-2.5 py-3">
                   <span className="flex items-center gap-2 font-semibold text-ink">
                     <span
-                      className="h-2.5 w-2.5 shrink-0"
+                      className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
                       style={{ background: b.color }}
                     />
                     {b.formatName}

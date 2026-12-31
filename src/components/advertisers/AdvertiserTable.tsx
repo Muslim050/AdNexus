@@ -24,7 +24,8 @@ export function AdvertiserTable({
     <Table>
       <thead>
         <tr>
-          <Th className="w-px">№</Th>
+          {/* На ноутбуке № и дата уступают место: дата есть в карточке. */}
+          <Th className="w-px max-xl:hidden">№</Th>
           <Th>{kind === 'agency' ? 'Агентство' : 'Бренд'}</Th>
           {kind === 'agency' && <Th>Ведёт бренды</Th>}
           <Th>Юр. лицо</Th>
@@ -32,10 +33,10 @@ export function AdvertiserTable({
           <Th>Ответственный</Th>
           <Th className="text-right">Договоров</Th>
           <Th>Доступ в кабинет</Th>
-          <Th>Добавлен</Th>
+          <Th className="max-xl:hidden">Добавлен</Th>
           {/* Прилипает к краю: на ноутбуке таблица шире страницы. */}
           {canEdit && (
-            <Th className="sticky right-0 bg-paper shadow-[inset_1px_0_0_var(--color-line)]">
+            <Th className="sm:sticky right-0 bg-paper shadow-[inset_1px_0_0_var(--color-line)]">
               Действия
             </Th>
           )}
@@ -48,7 +49,9 @@ export function AdvertiserTable({
             onClick={(e) => opensCard(e) && onOpen(a.id)}
             className="group cursor-pointer"
           >
-            <Td className="font-mono text-xs text-ink-muted tnum">{i + 1}</Td>
+            <Td className="font-mono text-xs text-ink-muted tnum max-xl:hidden">
+              {i + 1}
+            </Td>
             <Td>
               <Brand advertiser={a} onOpen={() => onOpen(a.id)} />
             </Td>
@@ -56,7 +59,7 @@ export function AdvertiserTable({
               <Td className="max-w-[220px]">{activeLinks(a, today) || '—'}</Td>
             )}
             <Td>{a.legalName || '—'}</Td>
-            <Td>
+            <Td className="whitespace-nowrap">
               {a.contact || '—'}
               {a.email && (
                 <span className="block text-xs text-ink-muted">{a.email}</span>
@@ -66,12 +69,12 @@ export function AdvertiserTable({
               <Manager advertiser={a} />
             </Td>
             <Td className="text-right tnum">{a.contractsCount}</Td>
-            <Td>
+            <Td className="whitespace-nowrap">
               <Access advertiser={a} canEdit={canEdit && a.own} />
             </Td>
-            <Td className="tnum">{formatMoment(a.createdAt)}</Td>
+            <Td className="tnum max-xl:hidden">{formatMoment(a.createdAt)}</Td>
             {canEdit && (
-              <Td className="sticky right-0 bg-surface shadow-[inset_1px_0_0_var(--color-line)] group-hover:bg-[color-mix(in_srgb,var(--color-indigo-50)_40%,var(--color-surface))]">
+              <Td className="sm:sticky right-0 bg-surface shadow-[inset_1px_0_0_var(--color-line)] group-hover:bg-[color-mix(in_srgb,var(--color-indigo-50)_40%,var(--color-surface))]">
                 {a.own && <Edit advertiser={a} managers={managers} />}
               </Td>
             )}

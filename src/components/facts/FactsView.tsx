@@ -2,16 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import {
-  CircleCheck,
-  CircleX,
-  Clock,
-  Download,
-  ExternalLink,
-  Eye,
-  GitCompareArrows,
-  TriangleAlert,
-} from 'lucide-react'
+import { Download, ExternalLink, GitCompareArrows } from 'lucide-react'
 import { Kpi } from '@/components/orders/Kpi'
 import { Pager } from '@/components/orders/Pager'
 import { PeriodTabs } from '@/components/orders/PeriodTabs'
@@ -23,6 +14,7 @@ import { Modal } from '@/components/ui/Modal'
 import { SelectField } from '@/components/ui/SelectField'
 import type { AdvertiserKind } from '@/lib/advertisers'
 import { can, reaches, type Role } from '@/lib/roles'
+import { tabLook } from '@/components/ui/tabLook'
 import { cn } from '@/lib/cn'
 import type { FactRow } from '@/lib/data/facts'
 import { formatMoment } from '@/lib/dates'
@@ -130,7 +122,7 @@ export function FactsView({
       />
 
       {olderWaiting > 0 && (
-        <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-warning/30 bg-warning/8 px-4 py-2.5 text-sm text-ink">
+        <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-warning/30 bg-[#fff3df] px-4 py-2.5 text-sm text-ink">
           В прошлых месяцах ожидают стыковки: {olderWaiting}
           <button
             type="button"
@@ -144,27 +136,23 @@ export function FactsView({
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
-          icon={Clock}
           label={VERDICT.waiting.many}
           value={String(counts.waiting)}
           note={`из ${all} по плану`}
           alert={counts.waiting > 0}
         />
         <Kpi
-          icon={CircleCheck}
           label={VERDICT.matched.many}
           value={String(counts.matched)}
           note="вышли вовремя и набрали показы"
         />
         <Kpi
-          icon={counts.mismatch ? TriangleAlert : CircleX}
           label="Расхождения"
           value={String(counts.mismatch + counts.missed)}
           note={`из них не вышло: ${counts.missed}`}
           alert={counts.mismatch + counts.missed > 0}
         />
         <Kpi
-          icon={Eye}
           label="Показы по факту"
           value={num(impressions.fact)}
           note={`по плану ${num(impressions.plan)}`}
@@ -173,7 +161,7 @@ export function FactsView({
 
       {/* Фильтры — своей строкой: рядом они закрывали последние вкладки. */}
       <div className="mb-4 flex flex-col gap-3">
-        <div className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
+        <div className="no-scrollbar -mx-4 -my-1 flex gap-1.5 overflow-x-auto px-4 py-1 sm:-mx-1 sm:px-1">
           {(['', ...VERDICTS] as const).map((v) => {
             const on = query.verdict === v
             return (
@@ -182,26 +170,17 @@ export function FactsView({
                 type="button"
                 aria-pressed={on}
                 onClick={() => go({ verdict: v || null })}
-                className={cn(
-                  'relative flex shrink-0 items-center gap-2 px-3 pb-3 pt-1 text-[13.5px] font-semibold transition-colors focus-ring',
-                  on ? 'text-ink' : 'text-ink-muted hover:text-ink',
-                )}
+                className={tabLook(on)}
               >
                 {v ? VERDICT[v].many : 'Все'}
                 <span
                   className={cn(
-                    'min-w-5 px-1.5 py-px text-center font-mono text-[11px] tnum',
-                    on ? 'bg-forest text-white' : 'bg-ink/6 text-ink-soft',
+                    'min-w-5 rounded-sm px-1.5 py-px text-center font-mono text-[11px] tnum',
+                    on ? 'bg-indigo-500 text-white' : 'bg-ink/6 text-ink-soft',
                   )}
                 >
                   {v ? counts[v] : all}
                 </span>
-                <span
-                  className={cn(
-                    'absolute inset-x-2 -bottom-px h-[3px] bg-indigo-500',
-                    on ? 'opacity-100' : 'opacity-0',
-                  )}
-                />
               </button>
             )
           })}
@@ -266,7 +245,7 @@ export function FactsView({
             href={`/api/facts/export?${params.toString()}`}
             download
             title="Скачать отчёт по этим фильтрам"
-            className="flex h-11 items-center justify-center gap-2 rounded-md border border-ink/20 bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:border-ink focus-ring"
+            className="flex h-11 items-center justify-center gap-2 rounded-md border border-input bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:border-ink focus-ring"
           >
             <Download size={16} aria-hidden="true" />
             Excel
@@ -396,7 +375,7 @@ function Row({
           ) : (
             <span
               aria-hidden="true"
-              className="h-10 w-10 shrink-0 rounded-md border border-dashed border-ink/20"
+              className="h-10 w-10 shrink-0 rounded-md border border-dashed border-input"
             />
           )}
           <span className="min-w-0">
@@ -419,7 +398,7 @@ function Row({
         </span>
         <span className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">
           <span
-            className="h-2.5 w-2.5 shrink-0"
+            className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
             style={{ background: r.color }}
           />
           {r.formatName}

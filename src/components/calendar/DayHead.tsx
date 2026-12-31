@@ -26,7 +26,7 @@ export function DayHead({ day, today }: { day: string; today: string }) {
       </span>
       <span
         className={cn(
-          'flex h-10 w-10 items-center justify-center font-display text-[22px] font-semibold tnum transition-colors',
+          'flex h-10 w-10 rounded-md items-center justify-center font-display text-[22px] font-semibold tnum transition-colors',
           isToday
             ? 'bg-indigo-500 text-white'
             : 'text-ink group-hover:bg-ink/6',

@@ -1,12 +1,12 @@
 import {
-  BookOpen,
-  Building2,
+  Briefcase,
   CalendarDays,
-  ClipboardList,
   FileChartColumn,
   Home,
   Send,
-  Settings,
+  SlidersHorizontal,
+  Tag,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
@@ -47,7 +47,7 @@ export const NAV: NavItem[] = [
     href: '/orders',
     label: 'Заказы',
     description: 'Публикации брендов: оплаты и статусы',
-    icon: ClipboardList,
+    icon: Briefcase,
     right: 'money.read',
   },
   {
@@ -68,14 +68,14 @@ export const NAV: NavItem[] = [
     href: '/advertisers',
     label: 'Клиенты',
     description: 'Рекламодатели и агентства, их договоры и реквизиты',
-    icon: Building2,
+    icon: Users,
     right: 'clients.read',
   },
   {
     href: '/directory',
     label: 'Каталог',
     description: 'Форматы публикаций, услуги, пакеты и цены',
-    icon: BookOpen,
+    icon: Tag,
     right: 'catalog.read',
   },
   {
@@ -96,7 +96,7 @@ export const NAV: NavItem[] = [
     ...SETTINGS_TABS[0],
     label: 'Настройки',
     description: 'Сотрудники, роли и журнал изменений',
-    icon: Settings,
+    icon: SlidersHorizontal,
     tabs: SETTINGS_TABS,
   },
 ]

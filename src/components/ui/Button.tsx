@@ -9,7 +9,7 @@ const variants = {
     'bg-indigo-500 text-white shadow-inset hover:bg-indigo-600 active:translate-y-px',
   lime: 'bg-lime-300 text-forest shadow-inset hover:bg-lime-400 active:translate-y-px',
   secondary:
-    'bg-surface text-ink border border-ink/20 hover:border-ink hover:bg-surface active:translate-y-px',
+    'bg-surface text-ink border border-input hover:border-ink hover:bg-surface active:translate-y-px',
   ghost: 'text-ink-soft hover:text-ink hover:bg-ink/6',
   danger:
     'bg-surface text-danger border border-danger/35 hover:bg-danger hover:border-danger hover:text-white active:translate-y-px',
@@ -18,7 +18,7 @@ const variants = {
 
 const sizes = {
   sm: 'h-9 px-3.5 text-[12.5px] gap-1.5 rounded-md',
-  md: 'h-11 px-5 text-[13.5px] gap-2 rounded-md',
+  md: 'h-11 px-4 text-sm gap-2 rounded-md',
   lg: 'h-12 px-6 text-sm gap-2.5 rounded-md',
   icon: 'h-10 w-10 rounded-md',
 } as const
@@ -41,7 +41,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          'inline-flex items-center justify-center font-bold tracking-[0.01em] transition-colors duration-150 focus-ring disabled:opacity-40 disabled:pointer-events-none select-none',
+          'inline-flex items-center justify-center font-semibold transition-colors duration-150 focus-ring disabled:opacity-40 disabled:pointer-events-none select-none',
           variants[variant],
           sizes[size],
           className,

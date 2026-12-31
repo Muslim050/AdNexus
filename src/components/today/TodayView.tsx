@@ -2,13 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import {
-  CalendarDays,
-  CircleAlert,
-  FileCheck2,
-  Pencil,
-  Send,
-} from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { updateBooking } from '@/app/actions/bookings'
 import {
   BookingFields,
@@ -73,26 +67,22 @@ export function TodayView({
     <div className="space-y-5">
       <div className="grid gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <Kpi
-          icon={CalendarDays}
           label="Публикаций сегодня"
           value={String(day.length)}
           note={longDay(today)}
         />
         <Kpi
-          icon={FileCheck2}
           label="Материал согласован"
           value={`${approved} из ${day.length}`}
           note="Среди сегодняшних"
         />
         <Kpi
-          icon={CircleAlert}
           label="Требуют внимания"
           value={String(attention.length)}
           note="Сегодня и 3 дня вперёд"
           alert={attention.length > 0}
         />
         <Kpi
-          icon={Send}
           label="Вышли"
           value={`${released} из ${day.length}`}
           note="Факт внесён"
@@ -256,7 +246,7 @@ function SlotRow({
       >
         <span
           aria-hidden="true"
-          className="h-9 w-1 shrink-0"
+          className="h-9 w-1 shrink-0 rounded-full"
           style={{ background: slot.color }}
         />
         {!stacked && (

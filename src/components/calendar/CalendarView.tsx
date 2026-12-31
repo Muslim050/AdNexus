@@ -239,7 +239,7 @@ export function CalendarView({
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
           <Link
             href={calendarHref(view)}
-            className="flex h-9 items-center rounded-md border border-ink/20 px-3 sm:px-4 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
+            className="flex h-9 items-center rounded-md border border-input px-3 sm:px-4 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
           >
             Сегодня
           </Link>
@@ -282,7 +282,7 @@ export function CalendarView({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'flex h-[18px] w-[18px] shrink-0 items-center justify-center border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-1',
+                    'flex h-[18px] w-[18px] shrink-0 rounded-sm items-center justify-center border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-1',
                     grouped
                       ? 'border-indigo-500 bg-indigo-500 text-white'
                       : 'border-ink/30',
@@ -295,7 +295,7 @@ export function CalendarView({
             )}
             {/* Режим: месяц, неделя или день. */}
             <div
-              className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-ink/20"
+              className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-input"
               role="group"
               aria-label="Режим"
             >
@@ -305,9 +305,9 @@ export function CalendarView({
                   href={calendarHref(v, anchor)}
                   aria-current={view === v ? 'page' : undefined}
                   className={cn(
-                    'flex h-9 items-center px-2.5 text-[13px] sm:px-3.5 font-semibold transition-colors focus-ring',
+                    'flex h-[34px] items-center px-2.5 text-[13px] sm:px-3.5 font-semibold transition-colors focus-ring',
                     view === v
-                      ? 'bg-forest text-white'
+                      ? 'bg-indigo-50 text-indigo-500'
                       : 'text-ink-soft hover:bg-ink/6 hover:text-ink',
                   )}
                 >
@@ -318,7 +318,7 @@ export function CalendarView({
             {can(user, 'banners.read') && (
               <Link
                 href={bannersHref(anchor)}
-                className="flex h-9 items-center rounded-md border border-ink/20 px-2.5 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring sm:px-3.5"
+                className="flex h-9 items-center rounded-md border border-input px-2.5 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring sm:px-3.5"
               >
                 Баннеры
               </Link>

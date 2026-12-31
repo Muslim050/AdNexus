@@ -76,7 +76,7 @@ export function BannerCalendar({
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
         <Link
           href={bannersHref(today)}
-          className="flex h-9 items-center rounded-md border border-ink/20 px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:px-4"
+          className="flex h-9 items-center rounded-md border border-input px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:px-4"
         >
           Сегодня
         </Link>
@@ -101,7 +101,7 @@ export function BannerCalendar({
         </h2>
         <Link
           href={calendarHref('month', anchor)}
-          className="flex h-9 items-center rounded-md border border-ink/20 px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:ml-auto sm:px-4"
+          className="flex h-9 items-center rounded-md border border-input px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:ml-auto sm:px-4"
         >
           К публикациям
         </Link>
@@ -139,7 +139,7 @@ export function BannerCalendar({
                   className={cn(
                     'py-2 text-center text-[11px] tnum',
                     day === today
-                      ? 'bg-forest font-bold text-white'
+                      ? 'rounded-md bg-indigo-500 font-bold text-white'
                       : dayOfWeek(day) > 4
                         ? 'text-danger'
                         : 'text-ink-soft',
