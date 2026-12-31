@@ -11,7 +11,7 @@ function sending() {
   const reply = new Promise<FormState>((resolve) => (answer = resolve))
   const done = submitOrder({
     send: () => reply,
-    here: () => page.here,
+    here: async () => page.here,
     toast: {
       success: (text) => log.push(`успех: ${text}`),
       error: (text) => log.push(`ошибка: ${text}`),
@@ -76,5 +76,28 @@ it('отказ после ухода виден уведомлением: фор
     s.page.here = false
     await s.answer(result)
     assert.deepEqual(s.log, [`ошибка: Заказ не оформлен. ${text}`])
+  }
+})
+
+it('ответ пришёл, пока спрашиваем об уходе: ждём, что решит человек', async () => {
+  for (const [stays, seen] of [
+    [true, ['карточка 7']],
+    [false, ['новая форма']],
+  ] as const) {
+    const log: string[] = []
+    let decide!: (stays: boolean) => void
+    const done = submitOrder({
+      send: async () => ({ ok: true, id: '7' }),
+      here: () => new Promise((resolve) => (decide = resolve)),
+      toast: { success: () => {}, error: () => {} },
+      open: (id) => log.push(`карточка ${id}`),
+      reset: () => log.push('новая форма'),
+      recheck: () => {},
+    })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.deepEqual(log, [])
+    decide(stays)
+    await done
+    assert.deepEqual(log, seen)
   }
 })

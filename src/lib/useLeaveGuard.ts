@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import { useRouter } from 'next/navigation'
 import { useConfirm } from '@/components/ui/Confirm'
 import { hasDraft } from './draft'
@@ -49,17 +49,9 @@ export function leavingLink(
  */
 export function useLeaveGuard(
   form: RefObject<HTMLFormElement | null>,
-  {
-    off,
-    body,
-    onLeave,
-  }: {
-    off: boolean
-    body: string
-    /** Уход подтвердили, переход начинается. */
-    onLeave: () => void
-  },
+  { off, body }: { off: boolean; body: string },
 ) {
+  const answer = useRef(Promise.resolve(true))
   const confirm = useConfirm()
   const router = useRouter()
   useEffect(() => {
@@ -73,14 +65,13 @@ export function useLeaveGuard(
       if (!href || !dirty()) return
       event.preventDefault()
       event.stopPropagation()
-      const sure = await confirm({
+      const asked: Promise<boolean> = confirm({
         title: 'Уйти без сохранения?',
         body,
         confirmText: 'Уйти',
       })
-      if (!sure) return
-      onLeave()
-      router.push(href)
+      answer.current = asked.then((leaving) => !leaving)
+      if (await asked) router.push(href)
     }
     window.addEventListener('beforeunload', onUnload)
     // Раньше ссылки: она увидит отменённый клик и не перейдёт.
@@ -89,5 +80,7 @@ export function useLeaveGuard(
       window.removeEventListener('beforeunload', onUnload)
       document.removeEventListener('click', onClick, true)
     }
-  }, [form, off, body, onLeave, confirm, router])
+  }, [form, off, body, confirm, router])
+  /** Остаётся ли человек: открыт вопрос — ждём, что он ответит. */
+  return useCallback(() => answer.current, [])
 }

@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
@@ -150,6 +149,12 @@ function OrderForm({
   const [state, setState] = useState<FormState & { sent?: SentOrder }>({})
   const [sending, setSending] = useState(false)
   const inFlight = useRef(false)
+  const staying = useLeaveGuard(formRef, {
+    off: !!state.ok,
+    body: sending
+      ? 'Заказ ещё отправляется. Если сервер его не примет, введённое пропадёт.'
+      : 'Введённое в заказ пропадёт.',
+  })
   // Без `useActionState`: пока идёт его действие, React придерживает и переходы,
   // и уйти со страницы было бы нельзя до ответа сервера.
   const send = async (fd: FormData) => {
@@ -160,7 +165,7 @@ function OrderForm({
     try {
       const result = await submitOrder({
         send: () => safeAction(createOrder({}, fd), LOST),
-        here: () => here.current,
+        here: async () => (await staying()) && here.current,
         toast,
         open: (id) => {
           done.current = true
@@ -184,16 +189,6 @@ function OrderForm({
   // После успеха открывается карточка: второй раз нажимать уже нечего.
   const busy = sending || !!state.ok
   useFocusFirstError(formRef, state)
-  useLeaveGuard(formRef, {
-    off: !!state.ok,
-    // Новый раздел ещё грузится, а ответ уже не должен увести на карточку.
-    onLeave: useCallback(() => {
-      here.current = false
-    }, []),
-    body: sending
-      ? 'Заказ ещё отправляется. Если сервер его не примет, введённое пропадёт.'
-      : 'Введённое в заказ пропадёт.',
-  })
 
   // Отправляем сами, а не через `action`: React после него сбросил бы форму.
   const submit = (event: FormEvent<HTMLFormElement>) => {

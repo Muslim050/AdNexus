@@ -18,8 +18,8 @@ export async function submitOrder({
   recheck,
 }: {
   send: () => Promise<FormState>
-  /** Страница заказа ещё на экране. */
-  here: () => boolean
+  /** Остаётся ли человек на странице; спросили об уходе — после ответа. */
+  here: () => Promise<boolean>
   toast: {
     success: (message: string) => void
     error: (message: string) => void
@@ -31,13 +31,14 @@ export async function submitOrder({
   recheck: () => void
 }): Promise<FormState> {
   const result = await send()
+  const stays = await here()
   if (result.ok) {
     toast.success(result.message ?? 'Заказ оформлен')
-    if (here()) open(result.id)
+    if (stays) open(result.id)
     else reset()
     return result
   }
-  if (here()) {
+  if (stays) {
     // Без ответа не спрашиваем: заказ мог записаться и сам занять свои места.
     if (result.error !== LOST) recheck()
   } else if (result.error === LOST) {
