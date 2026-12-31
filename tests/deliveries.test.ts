@@ -21,6 +21,7 @@ import {
   delivery,
   deliveryOptions,
 } from '@/lib/data/deliveries'
+import { formatDay } from '@/lib/dates'
 import { brandKey } from '@/lib/deliveries'
 import { MAX_MATERIAL_TEXT } from '@/lib/materials'
 import { NOT_YOUR_CLIENT } from '@/lib/visibility'
@@ -325,6 +326,51 @@ describe('показы отдельной формой', () => {
     assert.equal(foreign.error, NOT_YOUR_CLIENT)
   })
 
+  it('правка факта без полей показов оставляет те, что внесли рядом', async () => {
+    const { row } = await post(past)
+    const keep = (over = {}) =>
+      release(editor, row.id, { keepStats: '1', impressions: '7', ...over })
+    const stats = async () =>
+      (
+        await getDb()
+          .select()
+          .from(factStats)
+          .where(eq(factStats.bookingId, row.id))
+          .orderBy(factStats.version)
+      ).map((s) => [s.value, s.measuredOn, s.source, s.status])
+    // Первый факт: показов ещё нет.
+    succeeded(await keep())
+    assert.equal((await factOf(row.id)).impressions, null)
+    assert.deepEqual(await stats(), [])
+
+    succeeded(await count(data, row.id))
+    const first = [5000, past1, 'статистика канала', 'pending']
+    succeeded(await keep({ comment: 'поправили' }))
+    const fact = await factOf(row.id)
+    assert.deepEqual([fact.impressions, fact.comment], [5000, 'поправили'])
+    assert.deepEqual(await stats(), [first])
+
+    // Число видно на скриншоте: с новым его проверяют заново.
+    const screenshot = JSON.stringify({
+      ...file(),
+      pathname: 'facts/proof.png',
+    })
+    succeeded(await keep({ screenshot }))
+    succeeded(await keep({ screenshot }))
+    assert.deepEqual(await stats(), [first, first])
+
+    const late = await changesNothing(() =>
+      keep({ screenshot, date: addDays(past1, 1) }),
+    )
+    assert.match(late.errors?.date ?? '', /Показы сняты раньше/)
+
+    succeeded(await keep({ outcome: 'missed', comment: 'сбой' }))
+    assert.equal((await factOf(row.id)).impressions, null)
+    // Снова вышла: прежнее число само не возвращается.
+    succeeded(await keep())
+    assert.equal((await factOf(row.id)).impressions, null)
+  })
+
   it('факт удалили, пока сохраняли, — ни числа, ни версии', async () => {
     const { row } = await post(past)
     succeeded(await release(editor, row.id))
@@ -428,6 +474,8 @@ describe('что можно выбрать', () => {
       assert.equal(found?.obligations.length, 3)
       assert.equal(found?.orderId, null)
       assert.equal(found?.money, null)
+      // Заказы одной кампании без номера различает дата.
+      assert.ok(found?.label.endsWith(`с ${formatDay(day(1))}`))
       const text = JSON.stringify([
         found,
         (await options(who)).filter((o) => o.key === plan.order.id),

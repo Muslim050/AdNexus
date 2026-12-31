@@ -164,8 +164,7 @@ export function FactBlock({
         <FactForm
           key={round}
           slot={slot}
-          // Правка пишет факт целиком: показы в ней остаются, иначе стёрлись бы.
-          withStats={!ownStats || !!fact}
+          withStats={!ownStats}
           onDone={() => {
             setEditing(false)
             // Кнопка с фокусом исчезает вместе с формой.
@@ -216,6 +215,7 @@ function FactForm({
   onDone,
 }: {
   slot: CalendarSlot
+  /** false — показы вносят своей формой, правка факта их не трогает. */
   withStats: boolean
   onDone: () => void
 }) {
@@ -281,6 +281,7 @@ function FactForm({
       className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"
     >
       <input type="hidden" name="bookingId" value={slot.id} />
+      {!withStats && <input type="hidden" name="keepStats" value="1" />}
       <Field label="Публикация" required>
         <SelectField
           name="outcome"
@@ -297,10 +298,10 @@ function FactForm({
         <p className="border-l-2 border-warning bg-warning/8 px-3 py-2 text-sm text-warning">
           Материал не согласован: стыковка покажет расхождение.{' '}
           {fact?.outcome === 'published'
-            ? 'Если его утвердили, удалите факт, согласуйте версию в карточке брони и внесите факт заново.'
+            ? 'Если его утвердили, удалите факт, согласуйте версию и внесите факт заново.'
             : material === 'none'
-              ? 'Если он был, сначала загрузите и согласуйте его в карточке брони.'
-              : 'Если его утвердили, сначала согласуйте версию в карточке брони.'}
+              ? 'Если он был, сначала загрузите и согласуйте его.'
+              : 'Если его утвердили, сначала согласуйте версию.'}
         </p>
       )}
 

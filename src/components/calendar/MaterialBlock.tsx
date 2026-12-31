@@ -3,6 +3,7 @@
 import {
   startTransition,
   useActionState,
+  useEffect,
   useRef,
   useState,
   type FormEvent,
@@ -20,7 +21,13 @@ import { FileCard, FileDrop, FileLink } from '@/components/ui/FileDrop'
 import { FormError } from '@/components/ui/FormError'
 import { useToast } from '@/components/ui/Toast'
 import { formatMoment } from '@/lib/dates'
-import { markSaved, useDraftRef, useFocusFirstError } from '@/lib/draft'
+import {
+  draftWithin,
+  hasDraft,
+  markSaved,
+  useDraftRef,
+  useFocusFirstError,
+} from '@/lib/draft'
 import type { FormState } from '@/lib/forms'
 import {
   MATERIAL_STATE,
@@ -30,6 +37,7 @@ import {
   materialState,
   type MaterialVersion,
 } from '@/lib/materials'
+import { safeAction } from '@/lib/safeAction'
 import type { CalendarSlot } from './types'
 
 type Mode = 'view' | 'upload' | 'text' | 'return'
@@ -57,7 +65,8 @@ export function MaterialBlock({
   const state = materialState(slot.materials)
   const older = slot.materials.filter((m) => m.id !== latest?.id)
   const locked = materialLocked(slot.fact)
-  const writing = inline && canUpload && !locked
+  // Возвращают то, что видят: пока пишут комментарий, текст не правят.
+  const writing = inline && canUpload && !locked && mode !== 'return'
 
   // «Отмена» возвращает фокус на кнопку, которая открыла форму.
   const [cancelled, setCancelled] = useState<Mode>('view')
@@ -66,14 +75,24 @@ export function MaterialBlock({
     setMode('view')
   }
 
+  // Решают по сохранённой версии, а в открытом поле уже другой текст.
+  const blockRef = useRef<HTMLDivElement>(null)
+  const [held, setHeld] = useState(false)
+  const whenSaved = (act: () => void) => {
+    const unsaved = draftWithin(blockRef.current)
+    setHeld(unsaved)
+    if (!unsaved) act()
+  }
+
   const done = () => {
+    setHeld(false)
     setCancelled('view')
     setMode('view')
     statusRef.current?.focus()
   }
 
   return (
-    <div className="space-y-3">
+    <div ref={blockRef} onInput={() => setHeld(false)} className="space-y-3">
       <div
         ref={statusRef}
         tabIndex={-1}
@@ -94,6 +113,7 @@ export function MaterialBlock({
         <FileCard label={`Версия ${latest.version}`} file={latest.file} />
       )}
       {latest?.text && !writing && <MaterialText text={latest.text} />}
+      {writing && latest?.text && <MaterialLinks text={latest.text} />}
       {latest && <Decision version={latest} />}
       {writing && (
         <TextForm
@@ -106,8 +126,15 @@ export function MaterialBlock({
 
       {mode === 'view' && !locked && (canReview || canUpload) && (
         <div className="flex flex-wrap gap-2">
+          {held && (
+            <div className="basis-full">
+              <FormError tone="warning">
+                Текст в поле ещё не сохранён. Сохраните его, а потом решайте.
+              </FormError>
+            </div>
+          )}
           {canReview && latest && state !== 'approved' && (
-            <ApproveButton version={latest} onDone={done} />
+            <ApproveButton version={latest} onDone={done} guard={whenSaved} />
           )}
           {canReview && latest && state !== 'returned' && (
             <Button
@@ -115,7 +142,7 @@ export function MaterialBlock({
               variant="secondary"
               autoFocus={cancelled === 'return'}
               onBlur={() => setCancelled('view')}
-              onClick={() => setMode('return')}
+              onClick={() => whenSaved(() => setMode('return'))}
             >
               <Undo2 size={15} />
               Вернуть на доработку
@@ -208,25 +235,41 @@ export function MaterialBlock({
   )
 }
 
+const LINK = /(https?:\/\/[^\s<>"]+)/i
+
+/** Ссылки сохранённого текста: в открытом поле по ним не перейти. */
+function MaterialLinks({ text }: { text: string }) {
+  const links = [...new Set(text.split(LINK).filter((_, i) => i % 2))]
+  if (!links.length) return null
+  return (
+    <ul className="space-y-1 text-sm">
+      {links.map((href) => (
+        <li key={href} className="[overflow-wrap:anywhere]">
+          <TextLink href={href} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const TextLink = ({ href }: { href: string }) => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
+  >
+    {href}
+  </a>
+)
+
 /** Текст материала; адреса в нём открываются. */
 function MaterialText({ text }: { text: string }) {
   return (
     <p className="whitespace-pre-line rounded-lg border border-line bg-paper/60 px-3 py-2.5 text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">
-      {text.split(/(https?:\/\/[^\s<>"]+)/i).map((part, i) =>
+      {text.split(LINK).map((part, i) =>
         // Нечётные части — то, что совпало с адресом.
-        i % 2 ? (
-          <a
-            key={i}
-            href={part}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
-          >
-            {part}
-          </a>
-        ) : (
-          part
-        ),
+        i % 2 ? <TextLink key={i} href={part} /> : part,
       )}
     </p>
   )
@@ -257,25 +300,27 @@ function useMaterialAction(
 ) {
   const toast = useToast()
   return useActionState<FormState, FormData>(async (prev, fd) => {
-    try {
-      const result = await action(prev, fd)
-      if (result.ok) {
-        toast.success(result.message ?? 'Сохранено')
-        onDone()
-      }
-      return result
-    } catch {
-      return { error: 'Не удалось сохранить. Попробуйте ещё раз.' }
+    const result = await safeAction(
+      action(prev, fd),
+      'Не удалось сохранить. Попробуйте ещё раз.',
+    )
+    if (result.ok) {
+      toast.success(result.message ?? 'Сохранено')
+      onDone()
     }
+    return result
   }, {})
 }
 
 function ApproveButton({
   version,
   onDone,
+  guard,
 }: {
   version: MaterialVersion
   onDone: () => void
+  /** Не даёт решать, пока в поле несохранённый текст. */
+  guard: (act: () => void) => void
 }) {
   const [state, action, pending] = useMaterialAction(reviewMaterial, onDone)
   // Кнопка на время запроса гаснет и теряет фокус — при отказе ведём к ошибке.
@@ -297,7 +342,7 @@ function ApproveButton({
           <FormError>{state.error}</FormError>
         </div>
       )}
-      <Button size="sm" onClick={approve} disabled={pending}>
+      <Button size="sm" onClick={() => guard(approve)} disabled={pending}>
         <Check size={15} />
         {pending ? 'Согласуем…' : 'Согласовать'}
       </Button>
@@ -370,6 +415,16 @@ function TextForm({
     onDone()
   })
   useFocusFirstError(formRef, state)
+  // Версию сменили без этого поля (файл, другой сотрудник): нетронутое поле
+  // показывает новый текст, и это не черновик. Введённое не трогаем.
+  useEffect(() => {
+    const form = formRef.current
+    const area = form?.querySelector('textarea')
+    if (!form || !area) return
+    if (area.value !== text && hasDraft(form)) return
+    area.value = text
+    markSaved(form)
+  }, [text, formRef])
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)

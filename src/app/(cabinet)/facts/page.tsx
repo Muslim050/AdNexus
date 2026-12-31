@@ -46,7 +46,11 @@ async function Deliveries({
     return (Array.isArray(v) ? v[0] : v) ?? ''
   }
   const options = await deliveryOptions()
-  const key = one('order') || defaultDelivery(options)?.key
+  const key = one('order')
+  // Выбор закрепляем в адресе: иначе после последнего факта «первым, где ждут»
+  // стал бы другой заказ, и введённое в соседних карточках пропало бы.
+  const first = key ? null : defaultDelivery(options)
+  if (first) redirect(`/facts?${new URLSearchParams({ order: first.key })}`)
   const asked = Number(one('page'))
   const found = key
     ? await delivery(key, Number.isSafeInteger(asked) ? asked : 1)

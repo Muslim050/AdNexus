@@ -16,7 +16,8 @@ export function useDraftRef() {
   const ref = useRef<HTMLFormElement>(null)
   useEffect(() => {
     const form = ref.current
-    if (!form) return
+    // «Назад» показывает ту же форму с введённым: исходное у неё уже есть.
+    if (!form || initial.has(form)) return
     // Следующим тиком: скрытые поля списков заполняются в своих эффектах.
     const id = setTimeout(() => initial.set(form, serialize(form)))
     return () => clearTimeout(id)

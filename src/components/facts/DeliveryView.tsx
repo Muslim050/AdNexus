@@ -45,6 +45,7 @@ export function DeliveryView({
   const confirm = useConfirm()
   const now = useNow()
   const cards = useRef<HTMLDivElement>(null)
+  const picker = useRef<HTMLDivElement>(null)
   const [pending, start] = useTransition()
   useLeaveGuard(cards, { off: false, body: UNSAVED })
 
@@ -57,11 +58,20 @@ export function DeliveryView({
         confirmText: 'Уйти',
       }))
     ) {
-      return
+      return false
     }
     const params = new URLSearchParams({ order: key })
     if (page > 1) params.set('page', String(page))
     start(() => router.push(`${pathname}?${params}`, { scroll: page > 1 }))
+    return true
+  }
+
+  const choose = async (key: string) => {
+    if (await go(key)) return
+    // Пункт списка, с которого спросили, уже исчез: фокус — на сам список.
+    requestAnimationFrame(() =>
+      picker.current?.querySelector<HTMLElement>('button')?.focus(),
+    )
   }
 
   if (!options.length && !d) {
@@ -95,7 +105,7 @@ export function DeliveryView({
       className={cn('space-y-5 transition-opacity', pending && 'opacity-60')}
     >
       <section className="grid gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-        <div className="min-w-0">
+        <div ref={picker} className="min-w-0">
           <p className="mb-1.5 text-[13px] font-semibold text-ink">
             Выбранный заказ
           </p>
@@ -104,7 +114,7 @@ export function DeliveryView({
             label="Выбранный заказ"
             value={d?.key ?? ''}
             placeholder="Выберите заказ"
-            onChange={(key) => key && key !== d?.key && go(key)}
+            onChange={(key) => key && key !== d?.key && choose(key)}
             options={listed.map((o) => ({
               value: o.key,
               label: o.label,

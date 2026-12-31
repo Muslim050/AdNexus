@@ -171,8 +171,9 @@ function SlotCard({
           <div className="space-y-4">
             {may('facts.write') && (
               <StatForm
-                // Число сменилось — в полях новое, а не прежнее.
-                key={`${slot.stats[0]?.id}-${fact.impressions}`}
+                // Показы сменились — в полях новые. По id версии нельзя: её создаёт
+                // и новый скриншот в факте, а введённое здесь пропало бы.
+                key={`${fact.impressions}|${slot.stats[0]?.measuredOn}|${slot.stats[0]?.source}`}
                 slot={slot}
                 onDone={() => statRef.current?.focus()}
               />

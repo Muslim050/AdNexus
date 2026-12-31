@@ -11,6 +11,7 @@ import {
   placementFormats,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
+import { formatDay } from '@/lib/dates'
 import { brandKey, parseDeliveryKey } from '@/lib/deliveries'
 import type { SessionUser } from '@/lib/roles'
 import { factsOf } from './banners'
@@ -55,7 +56,11 @@ async function ordersOf(user: SessionUser, where?: SQL) {
   const ids = found.map((o) => o.id)
   const [slots, services] = await Promise.all([
     db
-      .select({ orderId: orderItems.orderId, ...progress })
+      .select({
+        orderId: orderItems.orderId,
+        from: sql<string>`min(${bookings.date})::text`,
+        ...progress,
+      })
       .from(bookings)
       .innerJoin(orderItems, eq(orderItems.id, bookings.orderItemId))
       .leftJoin(bookingFacts, eq(bookingFacts.bookingId, bookings.id))
@@ -79,7 +84,8 @@ async function ordersOf(user: SessionUser, where?: SQL) {
       key: o.id,
       label: (o.visible
         ? [`№ ${o.number}`, o.brand, o.items]
-        : [o.brand, o.campaignName]
+        : // Без номера два заказа одной кампании различает только дата.
+          [o.brand, o.campaignName, slot && `с ${formatDay(slot.from)}`]
       )
         .filter(Boolean)
         .join(' · '),

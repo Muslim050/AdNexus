@@ -67,6 +67,29 @@ export const addStat = (s: {
         or f.screenshot->>'pathname' is distinct from (${s.proof})::text)
     returning version`)
 
+/**
+ * Показы те же, а скриншот у факта другой — проверяют заново. Для правки факта
+ * без полей показов; стоит, как `addStat`, под замком и до записи факта.
+ */
+export const reproofStat = (s: {
+  bookingId: string
+  proof: string | null
+  user: { id: string; name: string }
+}) =>
+  getDb().execute<{ version: number }>(sql`
+    insert into fact_stats
+      (booking_id, version, value, measured_on, source, created_by, created_by_id)
+    select f.booking_id, last.version + 1, f.impressions, last.measured_on,
+      last.source, ${s.user.name}, ${s.user.id}::uuid
+    from booking_facts f
+    join lateral (
+      select * from fact_stats t where t.booking_id = f.booking_id
+      order by t.version desc limit 1) last on true
+    where f.booking_id = ${s.bookingId}::uuid and f.outcome = 'published'
+      and f.impressions is not null
+      and f.screenshot->>'pathname' is distinct from ${s.proof}::text
+    returning version`)
+
 /** Те же показы и скриншот, а у их версии нет ни даты замера, ни источника. */
 export async function unsourced(
   bookingId: string,

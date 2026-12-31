@@ -38,7 +38,7 @@ import {
 } from '@/lib/forms'
 import { approvalAtRelease } from '@/lib/materials'
 import { can, type SessionUser } from '@/lib/roles'
-import { addStat, unsourced } from '@/lib/data/stats'
+import { addStat, reproofStat, unsourced } from '@/lib/data/stats'
 import { isUuid } from '@/lib/packages'
 import { isStatStatus } from '@/lib/stats'
 import { todayTashkent } from '@/lib/week'
@@ -144,6 +144,8 @@ export async function saveFact(
   const source = text(fd, 'source', 200)
   const comment = text(fd, 'comment', 1000)
   const screenshot = parseAttachedFile(fd.get('screenshot'), 'facts')
+  // Показы вносят рядом своей формой: здесь оставляем те, что в базе сейчас.
+  const keepStats = fd.get('keepStats') === '1'
 
   // Показы внесли до правила о замере: пока меняют не их, правило не
   // применяем — иначе правка ссылки сняла бы проверку.
@@ -161,9 +163,9 @@ export async function saveFact(
     if (!date) errors.date = 'Укажите дату'
     if (!TIME.test(time)) errors.time = 'Укажите время'
     if (link === false) errors.link = 'Проверьте ссылку'
-    if (impressions === false)
+    if (!keepStats && impressions === false)
       errors.impressions = 'Целое число, например 25 000'
-    if (rawImpressions && !asBefore) {
+    if (!keepStats && rawImpressions && !asBefore) {
       Object.assign(errors, measureErrors(measuredOn, source, date))
     }
   } else if (!comment) {
@@ -178,6 +180,9 @@ export async function saveFact(
       time: bookings.time,
       planImpressions: placementFormats.impressions,
       fact: bookingFacts,
+      measuredOn: sql<
+        string | null
+      >`(select t.measured_on::text from fact_stats t where t.booking_id = ${bookings.id} order by t.version desc limit 1)`,
     })
     .from(bookings)
     .innerJoin(placementFormats, eq(placementFormats.id, bookings.formatId))
@@ -191,6 +196,18 @@ export async function saveFact(
   if (publishedAt && publishedAt.getTime() > now + 60_000) {
     return { errors: { date: 'Это время ещё не наступило' } }
   }
+  if (
+    published &&
+    keepStats &&
+    booking.fact?.impressions != null &&
+    date &&
+    booking.measuredOn &&
+    booking.measuredOn < date
+  ) {
+    return {
+      errors: { date: 'Показы сняты раньше этого дня — поправьте дату замера' },
+    }
+  }
   if (!published && plannedAt(booking.date, booking.time).getTime() > now) {
     return { error: 'Время публикации ещё не пришло' }
   }
@@ -200,7 +217,9 @@ export async function saveFact(
     publishedAt,
     link: published ? link || '' : '',
     impressions:
-      published && rawImpressions && impressions !== false ? impressions : null,
+      published && !keepStats && rawImpressions && impressions !== false
+        ? impressions
+        : null,
     screenshot: published ? screenshot : null,
     comment,
     // План запоминаем один раз — при первом внесении.
@@ -222,7 +241,10 @@ export async function saveFact(
     ),
     createdBy: user.name,
   }
-  let saved: Pick<BookingFact, 'materialApproved' | 'paymentCleared'>
+  let saved: Pick<
+    BookingFact,
+    'materialApproved' | 'paymentCleared' | 'impressions'
+  >
   let toReview: boolean
   try {
     const [, , stat, rows] = await db.batch([
@@ -233,14 +255,20 @@ export async function saveFact(
           ? sql`false`
           : sql`c.booking_id = ${bookingId}::uuid`,
       ),
-      addStat({
-        bookingId,
-        value: values.impressions,
-        measuredOn: measuredOn || null,
-        source,
-        proof: values.screenshot?.pathname ?? null,
-        user,
-      }),
+      published && keepStats
+        ? reproofStat({
+            bookingId,
+            proof: values.screenshot?.pathname ?? null,
+            user,
+          })
+        : addStat({
+            bookingId,
+            value: values.impressions,
+            measuredOn: measuredOn || null,
+            source,
+            proof: values.screenshot?.pathname ?? null,
+            user,
+          }),
       db
         .insert(bookingFacts)
         .values({ bookingId, ...values })
@@ -248,6 +276,11 @@ export async function saveFact(
           target: bookingFacts.bookingId,
           set: {
             ...values,
+            ...(published && keepStats
+              ? {
+                  impressions: sql`case when booking_facts.outcome = 'published' then booking_facts.impressions end`,
+                }
+              : {}),
             // Пока время выхода прежнее, ответ уже записан: договор с тех пор
             // мог измениться, а правка показов или ссылки его не пересматривает.
             paymentCleared: sql`case when booking_facts.outcome = 'published' and booking_facts.published_at = excluded.published_at then booking_facts.payment_cleared else excluded.payment_cleared end`,
@@ -257,6 +290,7 @@ export async function saveFact(
         .returning({
           materialApproved: bookingFacts.materialApproved,
           paymentCleared: bookingFacts.paymentCleared,
+          impressions: bookingFacts.impressions,
         }),
     ])
     saved = rows[0]
