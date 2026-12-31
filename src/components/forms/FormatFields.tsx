@@ -371,7 +371,7 @@ export function FormatFields({
       <Field
         group
         label="Превью: фото и видео"
-        hint="До 10 файлов. Первый — обложка в справочнике."
+        hint="До 10 файлов. Первый — обложка в каталоге."
       >
         <MediaUpload
           name="media"

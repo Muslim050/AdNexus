@@ -68,7 +68,7 @@ export function TimePicker({
             baseControl,
             'flex h-11 cursor-pointer items-center justify-between text-left tnum',
             open &&
-              'border-indigo-500 shadow-[inset_0_-2px_0_var(--color-indigo-500)]',
+              'border-indigo-500 shadow-[inset_0_0_0_1px_var(--color-indigo-500)]',
             aria['aria-invalid'] && 'border-danger',
           )}
         >

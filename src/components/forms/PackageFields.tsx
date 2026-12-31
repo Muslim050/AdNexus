@@ -91,7 +91,7 @@ export function PackageFields({
           name="isActive"
           defaultChecked={initial.isActive}
           label="Доступен для заказа"
-          hint="Отключённый пакет остаётся в справочнике, но в новый заказ его не добавить."
+          hint="Отключённый пакет остаётся в каталоге, но в новый заказ его не добавить."
         />
       )}
     </>

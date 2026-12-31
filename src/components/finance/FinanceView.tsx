@@ -65,7 +65,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
           {groupByClient(found).map((client) => (
             <li
               key={client.id ?? 'none'}
-              className="rounded-xl border border-line bg-surface"
+              className="rounded-xl border border-line bg-surface *:first:rounded-t-[11px]"
             >
               <div className="flex flex-col gap-3 border-b border-line bg-paper/70 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
                 <h2 className="flex min-w-0 items-center gap-3 font-semibold text-ink">
@@ -83,7 +83,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
                   <MoneyCells totals={client.totals} strong withAdvance />
                 )}
               </div>
-              <ul className="divide-y divide-line">
+              <ul className="divide-y divide-line [&>li:last-child>*]:rounded-b-[11px]">
                 {client.contracts.map((c) => (
                   <li key={c.contractId ?? 'none'}>
                     <Contract row={c} />

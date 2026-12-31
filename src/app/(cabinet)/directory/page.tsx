@@ -135,7 +135,7 @@ async function Formats({
               return (
                 <article
                   key={f.id}
-                  className="flex flex-col rounded-xl border border-line bg-surface"
+                  className="flex flex-col rounded-xl border border-line bg-surface *:first:rounded-t-[11px]"
                 >
                   <FormatMedia
                     format={{

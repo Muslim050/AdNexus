@@ -300,7 +300,7 @@ export function OrdersView({
       </div>
 
       {/* Вкладки статусов со счётчиками. */}
-      <div className="no-scrollbar -mx-5 mb-5 flex gap-1 overflow-x-auto border-b border-line px-5 sm:mx-0 sm:px-0">
+      <div className="no-scrollbar -mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
         {FILTERS.map((f) => {
           const on = query.status === f.id
           const fresh = f.id === 'sent' && counts.sent > 0 && !on

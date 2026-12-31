@@ -91,7 +91,7 @@ export function ContractFinanceView({
           {f.orders.length === 0 ? (
             <Empty>Заказов по договору нет</Empty>
           ) : (
-            <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+            <ul className="divide-y divide-line rounded-xl border border-line bg-surface [&>li:first-child>*]:rounded-t-[11px] [&>li:last-child>*]:rounded-b-[11px]">
               {f.orders.map((o) => (
                 <li key={o.id}>
                   <Link href={`/orders/plans/${o.id}`} className={ROW}>
@@ -117,7 +117,7 @@ export function ContractFinanceView({
           {f.slots.length === 0 ? (
             <Empty>Одиночных броней по договору нет</Empty>
           ) : (
-            <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+            <ul className="divide-y divide-line rounded-xl border border-line bg-surface [&>li:first-child>*]:rounded-t-[11px] [&>li:last-child>*]:rounded-b-[11px]">
               {f.slots.map((slot) => (
                 <li key={slot.id}>
                   <button

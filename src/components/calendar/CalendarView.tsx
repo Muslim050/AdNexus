@@ -205,12 +205,13 @@ export function CalendarView({
   return (
     <div
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[220px_minmax(0,1fr)] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
+        'grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
         !panelHidden && 'wide:grid-cols-[220px_minmax(0,1fr)_264px]',
       )}
     >
-      {/* -m-1 p-1 — чтобы прокрутка не обрезала рамку фокуса. */}
-      <aside className="hidden space-y-7 lg:block wide:-m-1 wide:overflow-y-auto wide:p-1">
+      {/* До трёх колонок фильтры тянутся рядом и с сеткой, и со списком под ней.
+          -m-1 p-1 — чтобы прокрутка не обрезала рамку фокуса. */}
+      <aside className="hidden space-y-7 lg:row-span-2 lg:block wide:row-span-1 wide:-m-1 wide:overflow-y-auto wide:p-1">
         {canBook && (
           <Button
             onClick={bookDefault}

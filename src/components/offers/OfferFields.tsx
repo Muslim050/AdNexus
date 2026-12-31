@@ -214,7 +214,7 @@ export function OfferFields({
                   }}
                   options={targetOptions(catalog)}
                   placeholder="Пакет, публикация или услуга"
-                  emptyText="В справочнике пока нет позиций"
+                  emptyText="В каталоге пока нет позиций"
                 />
               </Field>
               <Field

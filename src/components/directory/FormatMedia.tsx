@@ -36,7 +36,7 @@ export function FormatMedia({ format }: { format: FormatShowcase }) {
   // Крупный снимок встаёт сбоку от миниатюры, а на узком экране не нужен:
   // там и палец, и сама обложка почти во всю ширину.
   const show = (i: number, anchor: HTMLElement) => {
-    if (!window.matchMedia('(hover: hover) and (min-width: 1024px)').matches) {
+    if (!window.matchMedia('(hover: hover) and (min-width: 1200px)').matches) {
       return
     }
     const r = anchor.getBoundingClientRect()

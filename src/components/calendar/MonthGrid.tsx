@@ -41,7 +41,7 @@ export function MonthGrid({
 
   return (
     <div className="wide:flex wide:min-h-0 wide:flex-1 wide:flex-col wide:overflow-y-auto">
-      <div className="sticky top-0 z-20 grid grid-cols-7 border-b border-line bg-surface">
+      <div className="sticky top-16 z-20 wide:top-0 grid grid-cols-7 border-b border-line bg-surface">
         {WEEKDAYS.map((d) => (
           <span
             key={d}
@@ -64,7 +64,7 @@ export function MonthGrid({
                 key={day}
                 data-day={day}
                 className={cn(
-                  'flex min-h-16 min-w-0 flex-col gap-1 border-b border-l border-line p-1 sm:min-h-32 [&:nth-child(7n+1)]:border-l-0',
+                  'flex min-h-16 min-w-0 flex-col gap-1 border-b border-l border-line p-1 last:rounded-br-[11px] sm:min-h-32 [&:nth-child(7n+1)]:border-l-0',
                   dayOfWeek(day) >= 5 && 'bg-paper/50',
                 )}
               >

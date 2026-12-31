@@ -159,7 +159,7 @@ function Head() {
       {['', 'План', 'Факт'].map((label) => (
         <dt
           key={label}
-          className="eyebrow border-b border-line bg-paper/70 px-3 py-2 text-ink-muted"
+          className="eyebrow border-b border-line bg-paper/70 px-3 py-2 text-ink-muted first:rounded-tl-[11px] nth-3:rounded-tr-[11px]"
         >
           {label}
         </dt>

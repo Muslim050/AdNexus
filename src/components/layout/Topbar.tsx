@@ -21,14 +21,26 @@ export function Topbar({
   const user = useSessionUser()
   const [menu, setMenu] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    const close = (e: MouseEvent) => {
+    if (!menu) return
+    const outside = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setMenu(false)
     }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [])
+    // На документе: после клика по тексту меню фокус уже не внутри него.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenu(false)
+      trigger.current?.focus()
+    }
+    document.addEventListener('mousedown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [menu])
 
   const title = user?.name ?? ''
   const subtitle = user
@@ -36,7 +48,7 @@ export function Topbar({
     : ''
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-surface text-ink print:hidden">
+    <header className="sticky top-0 z-40 border-b border-line bg-surface text-ink print:hidden">
       <div className="flex h-16 items-stretch gap-3 px-4 sm:px-7">
         <strong className="shrink-0 self-center text-sm font-bold">
           {WORKSPACE}
@@ -46,8 +58,17 @@ export function Topbar({
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {bell}
 
-          <div className="relative min-w-0" ref={ref}>
+          <div
+            className="relative min-w-0"
+            ref={ref}
+            // Ушли клавишей Tab — закрываем. Клик мимо фокуса не даёт: null.
+            onBlur={(e) => {
+              const to = e.relatedTarget
+              if (to && !e.currentTarget.contains(to)) setMenu(false)
+            }}
+          >
             <button
+              ref={trigger}
               onClick={() => setMenu((v) => !v)}
               aria-expanded={menu}
               aria-label={`Профиль: ${title}`}
@@ -86,7 +107,7 @@ export function Topbar({
                 <form action={logout}>
                   <button
                     type="submit"
-                    className="flex w-full items-center gap-2 border-t border-line px-4 py-3 text-sm font-semibold text-danger transition-colors hover:bg-danger/6"
+                    className="flex w-full items-center gap-2 border-t border-line px-4 py-3 text-sm font-semibold text-danger transition-colors outline-none hover:bg-danger/6 focus-visible:shadow-[inset_0_0_0_2px_var(--color-indigo-500)]"
                   >
                     <LogOut size={15} />
                     Выйти

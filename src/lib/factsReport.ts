@@ -25,7 +25,7 @@ interface Cell {
 }
 
 const INK = '#192A3D'
-const MUTED = '#5F6D82'
+const MUTED = '#5B697D'
 const LINE = '#D5DDE5'
 const VERDICT_COLOR: Record<Verdict, string> = {
   waiting: '#1E6FD9',

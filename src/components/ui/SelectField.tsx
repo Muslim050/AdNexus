@@ -44,7 +44,7 @@ interface SelectFieldProps {
 const SEARCH_FROM = 8
 
 const trigger =
-  'h-11 w-full cursor-pointer gap-2 pr-3 data-[size=default]:h-11 data-placeholder:text-ink-muted data-popup-open:border-indigo-500 data-popup-open:shadow-[inset_0_-2px_0_var(--color-indigo-500)]'
+  'h-11 w-full cursor-pointer gap-2 pr-3 data-[size=default]:h-11 data-placeholder:text-ink-muted data-popup-open:border-indigo-500 data-popup-open:shadow-[inset_0_0_0_1px_var(--color-indigo-500)]'
 
 const popup =
   'max-h-72 min-w-(--anchor-width) rounded-lg border border-line bg-popover p-1 shadow-lift ring-0'

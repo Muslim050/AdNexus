@@ -220,9 +220,11 @@ function Panel({
           {action}
         </div>
         {children.length > 0 ? (
-          <ul className="divide-y divide-line">{children}</ul>
+          <ul className="divide-y divide-line [&>li:last-child>*]:rounded-b-[11px]">
+            {children}
+          </ul>
         ) : (
-          <p className="bg-hatch px-4 py-10 text-center text-sm text-ink-muted">
+          <p className="rounded-b-[11px] bg-hatch px-4 py-10 text-center text-sm text-ink-muted">
             {empty}
           </p>
         )}

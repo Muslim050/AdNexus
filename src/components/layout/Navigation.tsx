@@ -31,7 +31,7 @@ export function Sidebar() {
       </Link>
       <p
         id="nav-title"
-        className="mx-2.5 mb-2 mt-7 text-[10px] font-bold uppercase tracking-[0.12em] text-white/60"
+        className="mx-2.5 mb-2 mt-7 whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.03em] text-white/60 side-wide:tracking-[0.12em]"
       >
         Рабочее пространство
       </p>
@@ -90,7 +90,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Разделы"
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface px-1 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 side:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface px-1 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 side:hidden print:hidden"
     >
       {shown.map((it) => (
         <Link
@@ -109,6 +109,7 @@ export function BottomNav() {
       {more.length > 0 && (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
+            aria-current={inMore ? 'true' : undefined}
             className={cn(
               TAB,
               inMore || open ? 'text-indigo-500' : 'text-ink-muted',

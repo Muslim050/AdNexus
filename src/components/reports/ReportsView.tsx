@@ -83,6 +83,8 @@ export function ReportsView({
         placeholder="Клиент, номер договора или заказа"
         found={query ? total : rows.length}
         total={total}
+        // На экране ещё прежний ответ, а не то, что набрано.
+        searching={pending || q.trim().slice(0, 100) !== query}
       />
       {rows.length > 0 && (
         <>

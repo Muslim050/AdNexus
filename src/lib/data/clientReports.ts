@@ -169,13 +169,15 @@ export async function listReports({
   page: number
 }): Promise<{ rows: ReportRow[]; total: number; page: number }> {
   const user = await requireRight('reports.read')
-  const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`
+  // В списке номера пишутся со знаком «№» — ищем и так.
+  const text = q?.replace(/^№\s*/, '')
+  const like = text && `%${text.replace(/[\\%_]/g, '\\$&')}%`
   const where = and(
     ownContract(clientReports.contractId, user),
     like
       ? or(
           // «№ 12» и «12» — номер заказа целиком, а не всё, где есть 12.
-          sql`${clientReports.data}->>'order' = ${q.replace(/^№\s*/, '')}`,
+          sql`${clientReports.data}->>'order' = ${text}`,
           ilike(advertisers.name, like),
           ilike(contracts.number, like),
           // Договор могли перенумеровать, а в строке — номер из снимка.

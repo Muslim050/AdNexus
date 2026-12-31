@@ -23,7 +23,7 @@ export function AppShell({
   const wide = pathname === '/calendar'
 
   return (
-    <div className="min-h-dvh bg-paper side:grid side:grid-cols-[190px_minmax(0,1fr)] side-wide:grid-cols-[228px_minmax(0,1fr)]">
+    <div className="min-h-dvh bg-paper side:grid side:grid-cols-[190px_minmax(0,1fr)] side-wide:grid-cols-[228px_minmax(0,1fr)] print:block">
       <Sidebar />
       <div
         className={cn(

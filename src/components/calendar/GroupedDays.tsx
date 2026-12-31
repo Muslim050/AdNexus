@@ -49,11 +49,11 @@ export function GroupedDays({
   const cols = { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }
 
   return (
-    <div className="relative h-[calc(100vh-300px)] min-h-[460px] overflow-auto wide:h-auto wide:min-h-0 wide:flex-1">
+    <div className="relative h-[calc(100vh-300px)] min-h-[460px] overflow-auto rounded-b-[11px] wide:h-auto wide:min-h-0 wide:flex-1">
       <div
         className={cn(
           'flex min-h-full flex-col',
-          days.length > 1 && 'min-w-[760px]',
+          days.length > 1 && 'min-w-[700px]',
         )}
       >
         <div

@@ -34,7 +34,7 @@
   --color-ink: #192a3d;
   --color-ink-soft: #42536a;
   /* Не светлее: 4,5:1 и на бумаге, и на серых плашках (WCAG AA). */
-  --color-ink-muted: #5f6d82;
+  --color-ink-muted: #5b697d;
 
   --color-line: #e1e7ed;
 

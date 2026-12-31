@@ -140,7 +140,7 @@ export function OrderPositionRow({
             }
             options={targetOptions(catalog)}
             placeholder="Пакет, публикация или услуга"
-            emptyText="В справочнике пока нет позиций"
+            emptyText="В каталоге пока нет позиций"
           />
         </Field>
         {/* Из поля вышли — лишние даты больше не нужны. Ушли в другое

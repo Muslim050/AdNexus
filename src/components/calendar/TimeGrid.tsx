@@ -184,9 +184,9 @@ export function TimeGrid({
     <div className="relative wide:flex wide:min-h-0 wide:flex-1 wide:flex-col">
       <div
         ref={scrollRef}
-        className="relative h-[calc(100dvh-300px)] min-h-[460px] overflow-auto wide:h-auto wide:min-h-0 wide:flex-1"
+        className="relative h-[calc(100dvh-300px)] min-h-[460px] overflow-auto rounded-b-[11px] wide:h-auto wide:min-h-0 wide:flex-1"
       >
-        <div className={cn(days.length > 1 && 'min-w-[760px]')}>
+        <div className={cn(days.length > 1 && 'min-w-[700px]')}>
           {/* Шапка с днями — прилипает при прокрутке. */}
           <div
             data-grid-header

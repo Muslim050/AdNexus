@@ -47,5 +47,5 @@ export const linkButton = (primary = false) =>
     'inline-flex h-11 items-center justify-center gap-2 rounded-md px-5 text-[13.5px] font-bold transition-colors focus-ring',
     primary
       ? 'bg-indigo-500 text-white shadow-inset hover:bg-indigo-600'
-      : 'rounded-xl border border-ink/20 bg-surface text-ink hover:border-ink',
+      : 'border border-ink/20 bg-surface text-ink hover:border-ink',
   )

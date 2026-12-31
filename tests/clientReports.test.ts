@@ -492,6 +492,12 @@ describe('listReports', () => {
     assert.ok(
       (await find(own.contract.number)).rows.some((r) => r.id === report.id),
     )
+    // Как написано в строке: «Договор № …».
+    assert.ok(
+      (await find(`№ ${own.contract.number}`)).rows.some(
+        (r) => r.id === report.id,
+      ),
+    )
     // «%» — обычный знак, а не «что угодно».
     assert.equal((await find('%')).total, 0)
 

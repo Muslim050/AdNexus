@@ -535,7 +535,7 @@ function Position({
   onPay: () => void
 }) {
   return (
-    <li className="rounded-xl border border-line bg-surface">
+    <li className="rounded-xl border border-line bg-surface *:first:rounded-t-[11px]">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-line bg-paper/70 px-4 py-3">
         <div className="min-w-0 flex-1 basis-60">
           <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">

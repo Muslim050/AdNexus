@@ -33,7 +33,12 @@ export function AdvertiserTable({
           <Th className="text-right">Договоров</Th>
           <Th>Доступ в кабинет</Th>
           <Th>Добавлен</Th>
-          {canEdit && <Th>Действия</Th>}
+          {/* Прилипает к краю: на ноутбуке таблица шире страницы. */}
+          {canEdit && (
+            <Th className="sticky right-0 bg-paper shadow-[inset_1px_0_0_var(--color-line)]">
+              Действия
+            </Th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -41,7 +46,7 @@ export function AdvertiserTable({
           <Tr
             key={a.id}
             onClick={(e) => opensCard(e) && onOpen(a.id)}
-            className="cursor-pointer"
+            className="group cursor-pointer"
           >
             <Td className="font-mono text-xs text-ink-muted tnum">{i + 1}</Td>
             <Td>
@@ -66,7 +71,9 @@ export function AdvertiserTable({
             </Td>
             <Td className="tnum">{formatMoment(a.createdAt)}</Td>
             {canEdit && (
-              <Td>{a.own && <Edit advertiser={a} managers={managers} />}</Td>
+              <Td className="sticky right-0 bg-surface shadow-[inset_1px_0_0_var(--color-line)] group-hover:bg-[color-mix(in_srgb,var(--color-indigo-50)_40%,var(--color-surface))]">
+                {a.own && <Edit advertiser={a} managers={managers} />}
+              </Td>
             )}
           </Tr>
         ))}
