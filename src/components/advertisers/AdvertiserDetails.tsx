@@ -16,7 +16,7 @@ import { formatMoment, formatPeriod } from '@/lib/dates'
 import type { AttachedFile } from '@/lib/files'
 import { formatPercent } from '@/lib/forms'
 import { AgencyLinks, type BrandOption } from './AgencyLinks'
-import { Manager } from './parts'
+import { Manager, Order } from './parts'
 
 export interface BrandContract {
   id: string
@@ -35,6 +35,7 @@ export function AdvertiserDetails({
   advertiser,
   contracts,
   brands,
+  order,
   today,
   onClose,
   onEdit,
@@ -42,6 +43,8 @@ export function AdvertiserDetails({
   advertiser: AdvertiserRow | null
   contracts: BrandContract[]
   brands: BrandOption[]
+  /** Кого подставит «Заказ»; нет — кнопки нет. */
+  order?: string
   today: string
   onClose: () => void
   /** Без права правки кнопки нет. */
@@ -71,6 +74,8 @@ export function AdvertiserDetails({
           <p className="mr-auto text-xs text-ink-muted tnum">
             Добавлен: {formatMoment(a.createdAt)}
           </p>
+          {/* Окно закрываем: по «Назад» оно не должно открыться снова. */}
+          <Order advertiser={a} client={order} onClick={onClose} />
           {onEdit && a.own && (
             <Button size="sm" onClick={() => onEdit(a.id)}>
               <Pencil size={15} />

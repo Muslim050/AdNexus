@@ -8,10 +8,12 @@ import { ViewSwitch } from '@/components/ui/ListOrGrid'
 import { Loader } from '@/components/ui/Loader'
 import { SubTabs } from '@/components/ui/SubTabs'
 import type { AdvertiserKind } from '@/lib/advertisers'
+import { placeable } from '@/lib/agencies'
 import { requireSection } from '@/lib/auth'
-import { listAdvertisers } from '@/lib/data/advertisers'
+import { advertiserOptions, listAdvertisers } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
-import { listContracts } from '@/lib/data/contracts'
+import { contractOptions, listContracts } from '@/lib/data/contracts'
+import { orderClients } from '@/lib/orderLinks'
 import { can } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
 import { ADVERTISER_TABS } from './tabs'
@@ -37,7 +39,7 @@ const TEXT = {
 export function ClientsPage({ kind }: { kind: AdvertiserKind }) {
   return (
     <>
-      <PageHeader title="Клиенты" subtitle={TEXT[kind].subtitle}>
+      <PageHeader title="Клиенты и агентства" subtitle={TEXT[kind].subtitle}>
         <Suspense>
           <CreateAction kind={kind} />
         </Suspense>
@@ -66,7 +68,17 @@ async function load(kind: AdvertiserKind) {
     rows: all.filter((a) => a.kind === kind),
     canCreate: can(user, 'clients.create'),
     canEdit: can(user, 'clients.write'),
+    canOrder: can(user, 'orders.write'),
   }
+}
+
+/** Кому можно оформить заказ — по тем же спискам, что у страницы заказа. */
+async function ordersFor() {
+  const [advertisers, contracts] = await Promise.all([
+    advertiserOptions(),
+    contractOptions(),
+  ])
+  return orderClients(placeable(advertisers, contracts), contracts)
 }
 
 async function View({ kind }: { kind: AdvertiserKind }) {
@@ -89,7 +101,7 @@ async function CreateAction({ kind }: { kind: AdvertiserKind }) {
 }
 
 async function Clients({ kind }: { kind: AdvertiserKind }) {
-  const [{ all, rows, canCreate, canEdit, managers }, contracts] =
+  const [{ all, rows, canCreate, canEdit, canOrder, managers }, contracts] =
     await Promise.all([load(kind), listContracts()])
   if (rows.length === 0) {
     return (
@@ -103,6 +115,7 @@ async function Clients({ kind }: { kind: AdvertiserKind }) {
   }
   return (
     <AdvertisersView
+      orders={canOrder ? await ordersFor() : {}}
       kind={kind}
       rows={rows}
       brands={all

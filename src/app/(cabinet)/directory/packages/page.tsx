@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { Package } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Stat } from '@/components/directory/Stat'
+import { OrderLink } from '@/components/orders/NewOrderLink'
 import { EditPackage, NewPackage } from '@/components/forms/NewPackage'
 import { PriceHistory } from '@/components/forms/PriceFields'
 import { Badge } from '@/components/ui/Badge'
@@ -14,6 +15,7 @@ import { listFormats } from '@/lib/data/formats'
 import { listPackages, type PackageRow } from '@/lib/data/packages'
 import { formatDay } from '@/lib/dates'
 import { solidSum } from '@/lib/forms'
+import { pickHref } from '@/lib/orderLinks'
 import { unitCount } from '@/lib/packages'
 import { packageValue, priceOutlook } from '@/lib/pricing'
 import { can } from '@/lib/roles'
@@ -26,7 +28,7 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Каталог"
+        title="Каталог и цены"
         subtitle="Пакеты прайса: состав, цена и выгода против позиций по отдельности."
       >
         <Suspense>
@@ -59,6 +61,7 @@ async function load() {
     packages,
     shared,
     canManage,
+    canOrder: can(user, 'orders.write'),
     create: canManage && <NewPackage {...shared} />,
   }
 }
@@ -69,7 +72,7 @@ async function CreateAction() {
 }
 
 async function Packages() {
-  const { packages, shared, canManage, create } = await load()
+  const { packages, shared, canManage, canOrder, create } = await load()
   if (packages.length === 0) {
     return (
       <EmptyState
@@ -82,34 +85,44 @@ async function Packages() {
   }
   return (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {packages.map((pkg) => (
-        <article
-          key={pkg.id}
-          className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4"
-        >
-          <PackageCard pkg={pkg} today={shared.today} />
-          {canManage && (
-            <div className="flex justify-end border-t border-line pt-3">
-              <EditPackage
-                {...shared}
-                pkg={{
-                  id: pkg.id,
-                  version: pkg.updatedAt.toISOString(),
-                  name: pkg.name,
-                  description: pkg.description,
-                  items: pkg.items.map((i) => ({
-                    formatId: i.format.id,
-                    quantity: i.quantity,
-                    note: i.note,
-                  })),
-                  prices: pkg.prices,
-                  isActive: pkg.isActive,
-                }}
-              />
-            </div>
-          )}
-        </article>
-      ))}
+      {packages.map((pkg) => {
+        const pick = canOrder && pickHref({ kind: 'package', pkg })
+        return (
+          <article
+            key={pkg.id}
+            className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4"
+          >
+            <PackageCard pkg={pkg} today={shared.today} />
+            {(canManage || pick) && (
+              <div className="flex justify-end gap-1 border-t border-line pt-3">
+                {canManage && (
+                  <EditPackage
+                    {...shared}
+                    pkg={{
+                      id: pkg.id,
+                      version: pkg.updatedAt.toISOString(),
+                      name: pkg.name,
+                      description: pkg.description,
+                      items: pkg.items.map((i) => ({
+                        formatId: i.format.id,
+                        quantity: i.quantity,
+                        note: i.note,
+                      })),
+                      prices: pkg.prices,
+                      isActive: pkg.isActive,
+                    }}
+                  />
+                )}
+                {pick && (
+                  <OrderLink href={pick} label={`Выбрать: ${pkg.name}`}>
+                    Выбрать
+                  </OrderLink>
+                )}
+              </div>
+            )}
+          </article>
+        )
+      })}
     </div>
   )
 }

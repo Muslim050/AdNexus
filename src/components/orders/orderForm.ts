@@ -341,21 +341,6 @@ export function toRequest(position: PositionState, catalog: OrderCatalog) {
 
 /* ---------------------------- страница заказа ---------------------------- */
 
-/**
- * Кого можно выбрать в заказе: без договора его не оформить, отключённым не
- * продаём, а агентство — сторона договора, не бренд.
- */
-export const orderBrands = <A extends AdvertiserChoice>(
-  advertisers: A[],
-  contracts: ContractChoice[],
-) =>
-  advertisers.filter(
-    (a) =>
-      a.kind === 'brand' &&
-      a.status === 'active' &&
-      contractsFor(a.id, contracts).length > 0,
-  )
-
 /** Почему клиента из ссылки не подставить; null — можно. */
 function clientRefusal(
   id: string,

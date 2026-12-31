@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { orderBrands } from '@/lib/agencies'
 import { describe, it } from 'node:test'
 import { isUuid } from '@/lib/packages'
 import {
@@ -22,7 +23,6 @@ import {
   fieldErrors,
   newRequestKey,
   nextDue,
-  orderBrands,
   orderMoney,
   orderStart,
   placesToCheck,

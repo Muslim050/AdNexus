@@ -12,3 +12,28 @@ export function NewOrderLink({ primary }: { primary?: boolean }) {
     </Link>
   )
 }
+
+/** Кнопка в карточке клиента или продукта: новый заказ с ним. */
+export function OrderLink({
+  href,
+  label,
+  onClick,
+  children,
+}: {
+  href: string
+  /** Для экранного диктора: о ком или о чём заказ. */
+  label: string
+  onClick?: () => void
+  children: string
+}) {
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      onClick={onClick}
+      className={cn(linkButton(), 'h-9 shrink-0 px-3.5 text-[13px]')}
+    >
+      {children}
+    </Link>
+  )
+}

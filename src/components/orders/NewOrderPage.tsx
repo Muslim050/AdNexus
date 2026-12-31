@@ -24,7 +24,7 @@ import { Field, Input, Textarea } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
 import { SelectField } from '@/components/ui/SelectField'
 import { useToast } from '@/components/ui/Toast'
-import { contractsFor } from '@/lib/agencies'
+import { contractsFor, orderBrands } from '@/lib/agencies'
 import { cn } from '@/lib/cn'
 import { CONTRACT_STATUS, contractHint } from '@/lib/contracts'
 import type { OfferToOrder } from '@/lib/data/offers'
@@ -45,7 +45,6 @@ import {
   findTarget,
   newRequestKey,
   nextDue,
-  orderBrands,
   orderMoney,
   orderStart,
   placesToCheck,
