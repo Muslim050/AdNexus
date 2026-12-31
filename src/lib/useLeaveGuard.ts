@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useRouter } from 'next/navigation'
 import { useConfirm } from '@/components/ui/Confirm'
-import { hasDraft } from './draft'
+import { draftWithin } from './draft'
 
 /** Ссылка, по которой уходят с этой страницы в этой же вкладке. */
 export function leavingLink(
@@ -60,7 +60,8 @@ export function leaveAnswer() {
  * остановить нечем.
  */
 export function useLeaveGuard(
-  form: RefObject<HTMLFormElement | null>,
+  /** Форма или блок с несколькими формами. */
+  form: RefObject<HTMLElement | null>,
   { off, body }: { off: boolean; body: string },
 ) {
   const [answer] = useState(leaveAnswer)
@@ -68,7 +69,7 @@ export function useLeaveGuard(
   const router = useRouter()
   useEffect(() => {
     if (off) return
-    const dirty = () => !!form.current && hasDraft(form.current)
+    const dirty = () => draftWithin(form.current)
     const onUnload = (event: BeforeUnloadEvent) => {
       if (dirty()) event.preventDefault()
     }

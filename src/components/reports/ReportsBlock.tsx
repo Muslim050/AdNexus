@@ -27,12 +27,14 @@ export function ReportsBlock({
   agencyName,
   reports,
   canEdit,
+  createLabel = 'Создать отчёт',
 }: {
   target: ReportTarget
   /** Заказ оформлен по договору этого агентства. */
   agencyName?: string | null
   reports: ReportRow[]
   canEdit: boolean
+  createLabel?: string
 }) {
   const [creating, setCreating] = useState(false)
   const createButton = useRef<HTMLButtonElement>(null)
@@ -76,7 +78,7 @@ export function ReportsBlock({
             onClick={open}
           >
             <FileChartColumn size={15} />
-            Создать отчёт
+            {createLabel}
           </Button>
         )}
       </div>
