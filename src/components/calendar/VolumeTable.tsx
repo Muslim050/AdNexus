@@ -4,7 +4,8 @@ import { BANNER_UNIT, poolName, showsText } from '@/lib/banners'
 import type { BannerPlace } from '@/lib/data/banners'
 import { formatDay, formatPeriod } from '@/lib/dates'
 import { monthTitle } from '@/lib/week'
-import { bannersHref } from './types'
+import { BANNERS_VIEW } from './types'
+import { useCalendarHref } from './useCalendarHref'
 
 /** «Объёмные кампании»: баннеры, которые показывают в месяце этого дня. */
 export function VolumeTable({
@@ -14,6 +15,7 @@ export function VolumeTable({
   places: BannerPlace[]
   day: string
 }) {
+  const calendarHref = useCalendarHref()
   const sales = places
     .flatMap((place) => place.booked.map((sale) => ({ place, sale })))
     .sort(
@@ -31,7 +33,7 @@ export function VolumeTable({
           </span>
         </h2>
         <Link
-          href={bannersHref(day)}
+          href={calendarHref(BANNERS_VIEW, day)}
           className="text-[13px] font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
         >
           Занятость мест

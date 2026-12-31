@@ -15,7 +15,16 @@ import { slotDay } from '@/lib/data/slots'
 import { isStaffRole } from '@/lib/roles'
 import { chosenPlace, placesOf } from '@/lib/slots'
 import { startOfWeek } from '@/lib/week'
-import { as, brand, day, format, person, setupStand, single } from './db/stand'
+import {
+  agency,
+  as,
+  brand,
+  day,
+  format,
+  person,
+  setupStand,
+  single,
+} from './db/stand'
 
 /* «Слоты» календаря: день площадки с сервера и экран, который его показывает. */
 
@@ -221,7 +230,9 @@ it('экран рекламодателя: чужая бронь не откры
   assert.equal((await cards(manager, post, 0, soon))['14:00'].picks, true)
 })
 
-it('наблюдатель только смотрит', async () => {
+it('агентство и наблюдатель только смотрят', async () => {
+  const media = await cards((await agency()).user, post, 0)
+  assert.ok(Object.values(media).every((c) => !c.picks && !c.opens))
   const shown = await cards(viewer, post, 0)
   assert.equal(shown['10:25'].opens, true)
   assert.ok(Object.values(shown).every((c) => !c.picks))

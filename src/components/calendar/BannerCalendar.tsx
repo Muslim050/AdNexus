@@ -29,7 +29,8 @@ import {
 import { cn } from '@/lib/cn'
 import type { BannerPlace, BannerSale } from '@/lib/data/banners'
 import { addMonths, dayOfMonth, dayOfWeek, monthTitle } from '@/lib/week'
-import { bannersHref, calendarHref } from './types'
+import { BANNERS_VIEW } from './types'
+import { useCalendarHref } from './useCalendarHref'
 
 const vars = (values: Record<string, number>) => values as CSSProperties
 /** Название целиком: полоска его уже обрезала, больше прочитать негде. */
@@ -60,6 +61,7 @@ export function BannerCalendar({
   /** Заводит места и ёмкость. */
   canSetUp: boolean
 }) {
+  const calendarHref = useCalendarHref()
   // Открытую продажу берём из свежих данных по id: факт обновит карточку сам.
   const [openedId, setOpenedId] = useState<string | null>(null)
   const place = places.find((p) => p.booked.some((s) => s.id === openedId))
@@ -75,21 +77,21 @@ export function BannerCalendar({
     <section className="min-w-0 rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
         <Link
-          href={bannersHref(today)}
+          href={calendarHref(BANNERS_VIEW, today)}
           className="flex h-9 items-center rounded-md border border-input px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:px-4"
         >
           Сегодня
         </Link>
         <div className="flex">
           <Link
-            href={bannersHref(addMonths(anchor, -1))}
+            href={calendarHref(BANNERS_VIEW, addMonths(anchor, -1))}
             aria-label="Предыдущий месяц"
             className={step}
           >
             <ChevronLeft size={18} />
           </Link>
           <Link
-            href={bannersHref(addMonths(anchor, 1))}
+            href={calendarHref(BANNERS_VIEW, addMonths(anchor, 1))}
             aria-label="Следующий месяц"
             className={step}
           >

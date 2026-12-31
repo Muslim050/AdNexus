@@ -48,8 +48,8 @@ import { SlotDetails } from './SlotDetails'
 import { SlotsView, type SlotsBoard } from './SlotsView'
 import { TimeGrid } from './TimeGrid'
 import {
+  BANNERS_VIEW,
   CALENDAR_VIEWS,
-  bannersHref,
   type CalendarSlot,
   type CalendarView as View,
   type ListPeriod,
@@ -223,7 +223,7 @@ export function CalendarView({
     <div
       className={cn(
         board
-          ? 'space-y-5 wide:pb-5'
+          ? 'space-y-5 wide:-m-1 wide:min-h-0 wide:flex-1 wide:overflow-y-auto wide:p-1'
           : 'grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
         !board && !panelHidden && 'wide:grid-cols-[220px_minmax(0,1fr)_264px]',
       )}
@@ -345,7 +345,7 @@ export function CalendarView({
             </div>
             {can(user, 'banners.read') && (
               <Link
-                href={bannersHref(anchor)}
+                href={calendarHref(BANNERS_VIEW, anchor)}
                 className="flex h-9 items-center rounded-md border border-input px-2.5 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring sm:px-3.5"
               >
                 Баннеры
@@ -361,17 +361,13 @@ export function CalendarView({
                 Список
               </Button>
             )}
-            {/* В «Слотах» сотрудник оформляет заказ — кнопка в заголовке. */}
-            {canBook && !(board && can(user, 'orders.write')) && (
+            {canBook && !board && (
               <Button
                 size="sm"
                 onClick={bookDefault}
                 disabled={!canCreate}
                 aria-label="Забронировать слот"
-                className={cn(
-                  'ml-auto max-sm:w-9 max-sm:px-0',
-                  !board && 'lg:hidden',
-                )}
+                className="ml-auto max-sm:w-9 max-sm:px-0 lg:hidden"
               >
                 <Plus size={15} />
                 <span className="max-sm:hidden">Слот</span>

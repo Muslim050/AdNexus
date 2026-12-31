@@ -140,15 +140,24 @@ async function Calendar({
     ])
 
   if (view === 'slots') {
-    const formats = await formatOptions()
-    const places = placesOf(formats, !isStaffRole(user.role))
-    const chosen = chosenPlace(places, rawFormat)
-    const [{ slots, checks }, volume, [managers, advertisers, contracts]] =
-      await Promise.all([
-        chosen ? slotDay(chosen.format, anchor) : { slots: [], checks: {} },
-        can(user, 'banners.read') ? monthSales(anchor) : null,
-        people(),
-      ])
+    const byFormat = async () => {
+      const formats = await formatOptions()
+      const places = placesOf(formats, !isStaffRole(user.role))
+      const chosen = chosenPlace(places, rawFormat)
+      const day = chosen
+        ? await slotDay(chosen.format, anchor)
+        : { slots: [], checks: {} }
+      return { formats, places, chosen, ...day }
+    }
+    const [
+      { formats, places, chosen, slots, checks },
+      volume,
+      [managers, advertisers, contracts],
+    ] = await Promise.all([
+      byFormat(),
+      can(user, 'banners.read') ? monthSales(anchor) : null,
+      people(),
+    ])
     return (
       <CalendarView
         view={view}

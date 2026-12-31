@@ -144,8 +144,14 @@ export const KEPT_PARAMS = [...LIST_PARAMS, 'format'] as const
 /** Дальше лента не грузится: за остальным — в «Заказы». */
 export const FEED_MAX_PAGES = 20
 
+/**
+ * «Баннеры» — отдельный экран, а не режим сетки: там месяц по местам, и видят
+ * его только сотрудники.
+ */
+export const BANNERS_VIEW = 'banners'
+
 export const calendarHref = (
-  view: CalendarView,
+  view: CalendarView | typeof BANNERS_VIEW,
   date?: string,
   kept?: Iterable<[string, string]>,
 ) => {
@@ -159,10 +165,5 @@ export const calendarHref = (
 export const orderHref = (formatId: string, date: string, time: string) =>
   `/orders/new?${new URLSearchParams({ product: `format:${formatId}`, date, time })}`
 
-/**
- * «Баннеры» — отдельный экран, а не режим сетки: там месяц по местам, и видят
- * его только сотрудники.
- */
-export const BANNERS_VIEW = 'banners'
-export const bannersHref = (date: string) =>
-  `/calendar?${new URLSearchParams({ view: BANNERS_VIEW, d: date })}`
+/** «Баннеры» из других разделов: площадки «Слотов» там нет. */
+export const bannersHref = (date: string) => calendarHref(BANNERS_VIEW, date)

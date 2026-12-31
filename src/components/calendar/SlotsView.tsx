@@ -93,7 +93,10 @@ export function SlotsView({
   const router = useRouter()
   const calendarHref = useCalendarHref()
   const [pending, startTransition] = useTransition()
-  const [formatId, showFormat] = useOptimistic(chosen?.format.id ?? '')
+  const [asked, show] = useOptimistic({
+    day,
+    formatId: chosen?.format.id ?? '',
+  })
   const clock = useNow()
   const now = clock ? plannedAt(clock.date, clock.time) : new Date(serverNow)
   const staff = !!user && isStaffRole(user.role)
@@ -110,14 +113,21 @@ export function SlotsView({
     )
   }
 
-  const place = places.find((p) => p.formats.some((f) => f.id === formatId))
+  const place = places.find((p) =>
+    p.formats.some((f) => f.id === asked.formatId),
+  )
   const { formats } = place ?? chosen.place
-  const choose = (id: string) => {
-    if (!id || id === formatId) return
+  // День и площадка — вместе: второй выбор, пока открывается первый, его не
+  // отменяет.
+  const go = (next: { day: string; formatId: string }) =>
     startTransition(() => {
-      showFormat(id)
-      router.push(calendarHref('slots', day, id), { scroll: false })
+      show(next)
+      router.push(calendarHref('slots', next.day, next.formatId), {
+        scroll: false,
+      })
     })
+  const choose = (id: string) => {
+    if (id && id !== asked.formatId) go({ ...asked, formatId: id })
   }
 
   return (
@@ -140,7 +150,7 @@ export function SlotsView({
             <SelectField
               name="format"
               label="Формат"
-              value={formatId}
+              value={asked.formatId}
               onChange={choose}
               options={formats.map((f) => ({
                 value: f.id,
@@ -158,14 +168,17 @@ export function SlotsView({
         {weekDays(weekStart).map((d) => (
           <Link
             key={d}
-            href={calendarHref('slots', d)}
-            scroll={false}
-            aria-current={d === day ? 'date' : undefined}
+            href={calendarHref('slots', d, asked.formatId)}
+            onNavigate={(e) => {
+              e.preventDefault()
+              go({ ...asked, day: d })
+            }}
+            aria-current={d === asked.day ? 'date' : undefined}
             aria-label={`${longDay(d)}${d === today ? ', сегодня' : ''}`}
             className={cn(
-              tabLook(d === day),
+              tabLook(d === asked.day),
               'flex-col justify-center gap-0 px-0 py-1 leading-tight tnum sm:flex-row sm:gap-1.5 sm:px-3.5 sm:py-0',
-              d === today && d !== day && 'text-indigo-500',
+              d === today && d !== asked.day && 'text-indigo-500',
             )}
           >
             <span>{WEEKDAYS_MINI[dayOfWeek(d)]}</span>
@@ -174,7 +187,7 @@ export function SlotsView({
         ))}
       </nav>
 
-      {/* Пока открывается другая площадка, прежние карточки не нажать. */}
+      {/* Пока открывается другой день или площадка, прежние карточки не нажать. */}
       <ul
         inert={pending}
         aria-busy={pending}

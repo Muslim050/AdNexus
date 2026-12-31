@@ -1,6 +1,5 @@
 import 'server-only'
 import { and, eq, or } from 'drizzle-orm'
-import { getDb } from '@/db'
 import { bookings } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
 import {
@@ -12,7 +11,7 @@ import {
 import { isStaffRole } from '@/lib/roles'
 import { SLOT_TIMES, type SlotCheck } from '@/lib/slots'
 import { todayTashkent } from '@/lib/week'
-import { bookingsBetween } from './bookings'
+import { bookingsQuery, withDetails } from './bookings'
 import { channelIssues } from './channels'
 
 /** Клиенту — без чисел и причин площадки, и обойти правило он не может. */
@@ -38,33 +37,26 @@ export async function slotDay(
 ) {
   const user = await requireRight('bookings.read')
   const staff = isStaffRole(user.role)
-  const [day, here] = await Promise.all([
-    bookingsBetween(date, date),
-    getDb()
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(
-        and(
-          eq(bookings.date, date),
-          or(
-            eq(bookings.formatId, format.id),
-            format.channel ? eq(bookings.channel, format.channel) : undefined,
-          ),
-        ),
+  const rows = await bookingsQuery(
+    and(
+      eq(bookings.date, date),
+      or(
+        eq(bookings.formatId, format.id),
+        format.channel ? eq(bookings.channel, format.channel) : undefined,
       ),
-  ])
-  const ids = new Set(here.map((b) => b.id))
-  const slots = day.filter((b) => ids.has(b.id))
-  const free = SLOT_TIMES.filter((time) => !slots.some((s) => s.time === time))
+    ),
+  )
+  const free = SLOT_TIMES.filter((time) => !rows.some((b) => b.time === time))
   // У прошедшего дня и формата без канала правил нет.
   const asked = format.channel && date >= todayTashkent() ? free : []
-  const found = await Promise.all(
-    asked.map((time) =>
+  const [slots, ...found] = await Promise.all([
+    withDetails(rows),
+    ...asked.map((time) =>
       channelIssues([
         { key: time, id: crypto.randomUUID(), formatId: format.id, date, time },
       ]),
     ),
-  )
+  ])
   const checks: Record<string, SlotCheck> = Object.fromEntries(
     found.flatMap((issues) =>
       [...issues].map(([time, issue]) => [time, toCheck(issue, staff)]),
