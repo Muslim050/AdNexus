@@ -110,6 +110,7 @@ function refresh() {
   revalidatePath('/directory/channels')
   revalidatePath('/directory/banners')
   revalidatePath('/facts')
+  revalidatePath('/facts/list')
   revalidatePath('/reports')
 }
 

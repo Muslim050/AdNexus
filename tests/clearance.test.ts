@@ -209,7 +209,13 @@ async function release(id: string, date: string, time = '12:00') {
     await as(staff.editor, () =>
       saveFact(
         {},
-        formData({ bookingId: id, outcome: 'published', date, time }),
+        formData({
+          bookingId: id,
+          outcome: 'published',
+          date,
+          time,
+          conditionsMet: 'on',
+        }),
       ),
     ),
   )

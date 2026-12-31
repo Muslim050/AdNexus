@@ -7,8 +7,12 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import { Check, Undo2, Upload } from 'lucide-react'
-import { reviewMaterial, uploadMaterial } from '@/app/actions/materials'
+import { Check, PenLine, Undo2, Upload } from 'lucide-react'
+import {
+  reviewMaterial,
+  saveMaterialText,
+  uploadMaterial,
+} from '@/app/actions/materials'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Field, Textarea } from '@/components/ui/Field'
@@ -16,10 +20,11 @@ import { FileCard, FileDrop, FileLink } from '@/components/ui/FileDrop'
 import { FormError } from '@/components/ui/FormError'
 import { useToast } from '@/components/ui/Toast'
 import { formatMoment } from '@/lib/dates'
-import { useDraftRef, useFocusFirstError } from '@/lib/draft'
+import { markSaved, useDraftRef, useFocusFirstError } from '@/lib/draft'
 import type { FormState } from '@/lib/forms'
 import {
   MATERIAL_STATE,
+  MAX_MATERIAL_TEXT,
   latestMaterial,
   materialLocked,
   materialState,
@@ -27,7 +32,7 @@ import {
 } from '@/lib/materials'
 import type { CalendarSlot } from './types'
 
-type Mode = 'view' | 'upload' | 'return'
+type Mode = 'view' | 'upload' | 'text' | 'return'
 
 /**
  * Материал брони: последняя версия, согласование и прошлые версии. Новая
@@ -37,10 +42,13 @@ export function MaterialBlock({
   slot,
   canReview,
   canUpload,
+  inline = false,
 }: {
   slot: CalendarSlot
   canReview: boolean
   canUpload: boolean
+  /** Поле текста всегда открыто — в «Размещениях», как в прототипе. */
+  inline?: boolean
 }) {
   const [mode, setMode] = useState<Mode>('view')
   // После действия кнопка исчезает — фокус переводим на строку состояния.
@@ -49,6 +57,7 @@ export function MaterialBlock({
   const state = materialState(slot.materials)
   const older = slot.materials.filter((m) => m.id !== latest?.id)
   const locked = materialLocked(slot.fact)
+  const writing = inline && canUpload && !locked
 
   // «Отмена» возвращает фокус на кнопку, которая открыла форму.
   const [cancelled, setCancelled] = useState<Mode>('view')
@@ -81,10 +90,19 @@ export function MaterialBlock({
         )}
       </div>
 
-      {latest && (
+      {latest?.file && (
         <FileCard label={`Версия ${latest.version}`} file={latest.file} />
       )}
+      {latest?.text && !writing && <MaterialText text={latest.text} />}
       {latest && <Decision version={latest} />}
+      {writing && (
+        <TextForm
+          bookingId={slot.id}
+          text={latest?.text ?? ''}
+          resets={state === 'approved'}
+          onDone={done}
+        />
+      )}
 
       {mode === 'view' && !locked && (canReview || canUpload) && (
         <div className="flex flex-wrap gap-2">
@@ -103,6 +121,18 @@ export function MaterialBlock({
               Вернуть на доработку
             </Button>
           )}
+          {canUpload && !inline && (
+            <Button
+              size="sm"
+              variant="secondary"
+              autoFocus={cancelled === 'text'}
+              onBlur={() => setCancelled('view')}
+              onClick={() => setMode('text')}
+            >
+              <PenLine size={15} />
+              {latest?.text ? 'Изменить текст' : 'Текст или ссылка'}
+            </Button>
+          )}
           {canUpload && (
             <Button
               size="sm"
@@ -112,7 +142,7 @@ export function MaterialBlock({
               onClick={() => setMode('upload')}
             >
               <Upload size={15} />
-              {latest ? 'Новая версия' : 'Загрузить материал'}
+              {latest?.file ? 'Новый файл' : 'Загрузить файл'}
             </Button>
           )}
         </div>
@@ -126,6 +156,15 @@ export function MaterialBlock({
       {mode === 'upload' && (
         <UploadForm
           bookingId={slot.id}
+          resets={state === 'approved'}
+          onDone={done}
+          onCancel={cancel}
+        />
+      )}
+      {mode === 'text' && (
+        <TextForm
+          bookingId={slot.id}
+          text={latest?.text ?? ''}
           resets={state === 'approved'}
           onDone={done}
           onCancel={cancel}
@@ -157,7 +196,8 @@ export function MaterialBlock({
                   )}
                   <span>{formatMoment(m.createdAt)}</span>
                 </div>
-                <FileLink file={m.file} />
+                {m.file && <FileLink file={m.file} />}
+                {m.text && <MaterialText text={m.text} />}
                 <Decision version={m} />
               </li>
             ))}
@@ -165,6 +205,30 @@ export function MaterialBlock({
         </details>
       )}
     </div>
+  )
+}
+
+/** Текст материала; адреса в нём открываются. */
+function MaterialText({ text }: { text: string }) {
+  return (
+    <p className="whitespace-pre-line rounded-lg border border-line bg-paper/60 px-3 py-2.5 text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">
+      {text.split(/(https?:\/\/[^\s<>"]+)/i).map((part, i) =>
+        // Нечётные части — то, что совпало с адресом.
+        i % 2 ? (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
+          >
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
   )
 }
 
@@ -282,6 +346,87 @@ function ReturnForm({
         submitLabel="Вернуть"
         onCancel={onCancel}
       />
+    </form>
+  )
+}
+
+/** Материал текстом. Без `onCancel` форма открыта всегда и остаётся на месте. */
+function TextForm({
+  bookingId,
+  text,
+  resets,
+  onDone,
+  onCancel,
+}: {
+  bookingId: string
+  text: string
+  resets: boolean
+  onDone: () => void
+  onCancel?: () => void
+}) {
+  const formRef = useDraftRef()
+  const [state, action, pending] = useMaterialAction(saveMaterialText, () => {
+    markSaved(formRef.current)
+    onDone()
+  })
+  useFocusFirstError(formRef, state)
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    startTransition(() => action(fd))
+  }
+  return (
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      noValidate
+      className={
+        onCancel
+          ? 'space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4'
+          : 'space-y-3'
+      }
+    >
+      <input type="hidden" name="bookingId" value={bookingId} />
+      <Field
+        label="Текст или ссылка"
+        required={!!onCancel}
+        hint={
+          resets
+            ? 'Замена материала сбросит согласование.'
+            : `До ${MAX_MATERIAL_TEXT.toLocaleString('ru-RU')} знаков. Длиннее — файлом.`
+        }
+        error={state.errors?.text}
+      >
+        <Textarea
+          name="text"
+          rows={onCancel ? 5 : 3}
+          // На время отправки не правим: форма запомнит отправленное.
+          readOnly={pending}
+          autoFocus={!!onCancel}
+          defaultValue={text}
+          aria-invalid={!!state.errors?.text || undefined}
+        />
+      </Field>
+      {onCancel ? (
+        <FormActions
+          error={state.error}
+          pending={pending}
+          submitLabel="На согласование"
+          onCancel={onCancel}
+        />
+      ) : (
+        <>
+          {state.error && <FormError>{state.error}</FormError>}
+          <Button
+            size="sm"
+            type="submit"
+            variant="secondary"
+            disabled={pending}
+          >
+            {pending ? 'Сохраняем…' : 'Сохранить материал'}
+          </Button>
+        </>
+      )}
     </form>
   )
 }

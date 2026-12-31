@@ -152,12 +152,13 @@ const insertFact = (id: string, version: number, impressions: number) =>
    values ('${id}', ${version}, ${impressions}, '${today}', 'чужое', gen_random_uuid(), 'чужой')`
 
 describe('внести факт', () => {
-  it('новое число — новая версия, прежняя остаётся; обновляются оба экрана', async () => {
+  it('новое число — новая версия, прежняя остаётся; обновляются все экраны', async () => {
     const { id } = await sold()
     revalidated.clear()
     succeeded(await save(form(id)))
     assert.deepEqual([...revalidated].sort(), [
       '/calendar',
+      '/facts',
       '/orders/plans/[id]',
     ])
     succeeded(await save(form(id, { impressions: '35000' }), editor))

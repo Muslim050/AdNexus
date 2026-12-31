@@ -95,6 +95,7 @@ function refresh() {
   revalidatePath('/orders/finance')
   revalidatePath('/orders/finance/[contractId]', 'page')
   revalidatePath('/facts')
+  revalidatePath('/facts/list')
   revalidatePath('/reports')
 }
 

@@ -35,6 +35,7 @@ const TARGET_GONE = 'Договор или заказ не найден — об
 
 function refresh() {
   revalidatePath('/reports')
+  revalidatePath('/facts')
   revalidatePath('/orders/plans/[id]', 'page')
   revalidatePath('/orders/finance/[contractId]', 'page')
 }

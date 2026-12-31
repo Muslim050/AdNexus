@@ -993,6 +993,8 @@ export const bookingFacts = pgTable('booking_facts', {
   materialApproved: boolean('material_approved'),
   /** Был ли к выходу финансовый допуск; null — факт старше этого правила. */
   paymentCleared: boolean('payment_cleared'),
+  /** Выполнены ли условия размещения; null — факт старше этого правила. */
+  conditionsMet: boolean('conditions_met'),
   comment: text('comment').notNull().default(''),
   createdBy: text('created_by').notNull(),
   createdAt: createdAt(),
@@ -1051,7 +1053,9 @@ export const bookingMaterials = pgTable(
       .references(() => bookings.id, { onDelete: 'cascade' }),
     /** 1, 2, 3… внутри брони. */
     version: integer('version').notNull(),
-    file: jsonb('file').$type<AttachedFile>().notNull(),
+    /** Файл или текст со ссылкой: что-то одно есть всегда. */
+    file: jsonb('file').$type<AttachedFile>(),
+    text: text('text').notNull().default(''),
     status: text('status').$type<MaterialStatus>().notNull().default('pending'),
     /** Что доработать — обязательно при возврате. */
     reviewComment: text('review_comment').notNull().default(''),
@@ -1064,6 +1068,10 @@ export const bookingMaterials = pgTable(
     uniqueIndex('booking_materials_version_unique').on(t.bookingId, t.version),
     // Файл стоит только в одной версии: чужой путь к своей брони не приложить.
     uniqueIndex(MATERIAL_FILE_INDEX).on(sql`(${t.file}->>'pathname')`),
+    check(
+      'booking_materials_content_check',
+      sql`${t.file} is not null or ${t.text} <> ''`,
+    ),
   ],
 )
 

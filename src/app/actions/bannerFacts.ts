@@ -22,6 +22,7 @@ import { isIsoDate, todayTashkent } from '@/lib/week'
 
 function refresh() {
   revalidatePath('/calendar')
+  revalidatePath('/facts')
   revalidatePath('/orders/plans/[id]', 'page')
 }
 

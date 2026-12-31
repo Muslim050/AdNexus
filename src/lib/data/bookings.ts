@@ -72,6 +72,7 @@ export const bookingFields = {
     createdBy: bookingFacts.createdBy,
     materialApproved: bookingFacts.materialApproved,
     paymentCleared: bookingFacts.paymentCleared,
+    conditionsMet: bookingFacts.conditionsMet,
   },
   /** Последняя версия показов: проверены ли они. */
   stat: statNow,
@@ -205,6 +206,7 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           id: m.id,
           version: m.version,
           file: m.file,
+          text: m.text,
           status: m.status,
           reviewComment: m.reviewComment,
           reviewedBy: m.reviewedBy,

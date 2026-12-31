@@ -23,6 +23,8 @@ export interface BookingFact {
   materialApproved: boolean | null
   /** Был ли к выходу финансовый допуск; null — факт внесён до этого правила. */
   paymentCleared: boolean | null
+  /** Выполнены ли условия размещения; null — факт внесён до этого правила. */
+  conditionsMet: boolean | null
   /** Клиенту: показы внесли, но ещё не проверили — числа здесь нет. */
   unverified?: boolean
 }
@@ -79,10 +81,30 @@ export function shiftMinutes(
 }
 
 /**
+ * Отметка «Условия размещения выполнены» для записи. У факта, внесённого до
+ * этого правила, снятая отметка значит «не спрашивали»: его итог не меняем.
+ */
+export function conditionsAtRelease(
+  outcome: FactOutcome,
+  checked: boolean,
+  previous: Pick<BookingFact, 'outcome' | 'conditionsMet'> | null | undefined,
+): boolean | null {
+  if (outcome !== 'published') return null
+  if (
+    !checked &&
+    previous?.outcome === 'published' &&
+    previous.conditionsMet === null
+  ) {
+    return null
+  }
+  return checked
+}
+
+/**
  * Сверка плана с фактом: итог и причины словами. Время — с допуском
  * LATE_MINUTES, показы — не меньше плана; без плановых показов не сверяем.
- * Выход без согласованного материала или без финансового допуска — тоже
- * расхождение.
+ * Выход без согласованного материала, без финансового допуска или с
+ * невыполненными условиями размещения — тоже расхождение.
  */
 export function checkFact(
   plan: { date: string; time: string },
@@ -107,6 +129,9 @@ export function checkFact(
   }
   if (fact.materialApproved === false) {
     notes.push('Вышло без согласованного материала')
+  }
+  if (fact.conditionsMet === false) {
+    notes.push('Условия размещения не выполнены')
   }
   if (fact.paymentCleared === false) {
     notes.push('Вышла без финансового допуска')

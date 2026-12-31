@@ -34,6 +34,19 @@ export function hasDraft(form: HTMLFormElement) {
   )
 }
 
+/** Форма сохранена и осталась на экране: введённое больше не черновик. */
+export const markSaved = (form: HTMLFormElement | null) => {
+  if (form) initial.set(form, serialize(form))
+}
+
+/** Несохранённое в самой форме или в любой форме внутри блока. */
+export const draftWithin = (root: HTMLElement | null) =>
+  !!root &&
+  (root.matches('form')
+    ? [root as HTMLFormElement]
+    : [...root.querySelectorAll('form')]
+  ).some(hasDraft)
+
 /**
  * После ответа с ошибками — фокус на первое неверное поле, а без него — на
  * общую ошибку формы: так её прочитает и экранный диктор.

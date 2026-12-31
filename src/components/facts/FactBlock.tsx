@@ -3,6 +3,7 @@
 import {
   startTransition,
   useActionState,
+  useRef,
   useState,
   useTransition,
   type FormEvent,
@@ -59,22 +60,30 @@ export function FactBlock({
   slot,
   canEdit,
   startOpen = false,
+  ownStats = false,
 }: {
   slot: CalendarSlot
   canEdit: boolean
   /** Сразу открыть форму, если факта ещё нет. */
   startOpen?: boolean
+  /** Показы стоят рядом своим блоком — здесь их не повторяем. */
+  ownStats?: boolean
 }) {
   const { fact } = slot
   const { verdict, notes } = checkFact(slot, fact)
   const [editing, setEditing] = useState(startOpen && canEdit && !fact)
   const [round, setRound] = useState(0)
+  const statusRef = useRef<HTMLDivElement>(null)
   const planImpressions = fact?.planImpressions ?? slot.planImpressions
   const published = fact?.outcome === 'published'
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div
+        ref={statusRef}
+        tabIndex={-1}
+        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 focus-ring"
+      >
         <Badge tone={VERDICT[verdict].tone} dot>
           {VERDICT[verdict].label}
         </Badge>
@@ -137,6 +146,11 @@ export function FactBlock({
       {published && fact.screenshot && (
         <FileCard label="Скриншот" file={fact.screenshot} />
       )}
+      {published && fact.conditionsMet && (
+        <p className="text-[13px] text-ink-soft">
+          Условия размещения выполнены
+        </p>
+      )}
       {fact?.comment && (
         <p className="whitespace-pre-line text-sm leading-relaxed text-ink">
           {fact.comment}
@@ -144,10 +158,20 @@ export function FactBlock({
       )}
       {fact && <p className="text-xs text-ink-muted">Внёс: {fact.createdBy}</p>}
 
-      <StatBlock slot={slot} />
+      {!ownStats && <StatBlock slot={slot} />}
 
       {editing && (
-        <FactForm key={round} slot={slot} onDone={() => setEditing(false)} />
+        <FactForm
+          key={round}
+          slot={slot}
+          // Правка пишет факт целиком: показы в ней остаются, иначе стёрлись бы.
+          withStats={!ownStats || !!fact}
+          onDone={() => {
+            setEditing(false)
+            // Кнопка с фокусом исчезает вместе с формой.
+            statusRef.current?.focus()
+          }}
+        />
       )}
     </div>
   )
@@ -188,9 +212,11 @@ function Row({
 
 function FactForm({
   slot,
+  withStats,
   onDone,
 }: {
   slot: CalendarSlot
+  withStats: boolean
   onDone: () => void
 }) {
   const { fact } = slot
@@ -311,52 +337,71 @@ function FactForm({
               aria-invalid={!!errors?.link || undefined}
             />
           </Field>
-          <Field
-            label="Показы по факту"
-            hint={
-              slot.planImpressions
-                ? `По плану ${num(fact?.planImpressions ?? slot.planImpressions)}. Можно внести позже.`
-                : 'У формата нет плановых показов — не сверяются.'
-            }
-            error={errors?.impressions}
-          >
-            <MoneyInput
-              name="impressions"
-              decimals={0}
-              defaultValue={
-                fact?.impressions != null ? String(fact.impressions) : ''
-              }
-              invalid={!!errors?.impressions}
+          <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink">
+            <input
+              type="checkbox"
+              name="conditionsMet"
+              defaultChecked={!!fact?.conditionsMet}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500 focus-ring"
             />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Дата замера"
-              hint="Нужна, если внесли показы."
-              error={errors?.measuredOn}
-            >
-              <DatePicker
-                name="measuredOn"
-                defaultValue={
-                  // У показов, внесённых до проверки, даты нет — и не требуем.
-                  stat ? (stat.measuredOn ?? '') : todayTashkent()
+            <span>
+              Условия размещения выполнены
+              <span className="block text-xs text-ink-muted">
+                Срок, место и вид — как договорились. Без отметки будет
+                расхождение.
+              </span>
+            </span>
+          </label>
+          {withStats && (
+            <>
+              <Field
+                label="Показы по факту"
+                hint={
+                  slot.planImpressions
+                    ? `По плану ${num(fact?.planImpressions ?? slot.planImpressions)}. Можно внести позже.`
+                    : 'У формата нет плановых показов — не сверяются.'
                 }
-              />
-            </Field>
-            <Field
-              label="Источник показов"
-              hint="Например, статистика канала."
-              error={errors?.source}
-            >
-              <Input
-                name="source"
-                maxLength={200}
-                autoComplete="off"
-                defaultValue={stat?.source}
-                aria-invalid={!!errors?.source || undefined}
-              />
-            </Field>
-          </div>
+                error={errors?.impressions}
+              >
+                <MoneyInput
+                  name="impressions"
+                  decimals={0}
+                  defaultValue={
+                    fact?.impressions != null ? String(fact.impressions) : ''
+                  }
+                  invalid={!!errors?.impressions}
+                />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Дата замера"
+                  hint="Нужна, если внесли показы."
+                  error={errors?.measuredOn}
+                >
+                  <DatePicker
+                    name="measuredOn"
+                    defaultValue={
+                      // У показов, внесённых до проверки, даты нет — и не требуем.
+                      stat ? (stat.measuredOn ?? '') : todayTashkent()
+                    }
+                  />
+                </Field>
+                <Field
+                  label="Источник показов"
+                  hint="Например, статистика канала."
+                  error={errors?.source}
+                >
+                  <Input
+                    name="source"
+                    maxLength={200}
+                    autoComplete="off"
+                    defaultValue={stat?.source}
+                    aria-invalid={!!errors?.source || undefined}
+                  />
+                </Field>
+              </div>
+            </>
+          )}
           <Field group label="Скриншот">
             <FileDrop
               name="screenshot"
