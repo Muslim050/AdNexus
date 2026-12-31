@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   buildReport,
+  hideDeal,
   hideMoney,
   reportState,
   type ReportHeader,
@@ -88,6 +89,19 @@ it('без стоимости — ровно отчёт, собранный бе
   assert.deepEqual(clean, build(slots, services))
   // Исходный отчёт цел: стоимость можно включить обратно.
   assert.ok(full.money && full.publications[0].amount)
+})
+
+it('без сделки — ни сумм, ни договора, ни агентства, ни пакета', () => {
+  const full = build([slot()], [service({ pack: 'СТАРТ' })], {
+    withMoney: true,
+    contract: 'ДОГ-77',
+    order: 4242,
+    agency: 'Посредник',
+  })
+  const sent = JSON.stringify(hideDeal(full))
+  assert.doesNotMatch(sent, /ДОГ-77|4242|Посредник|СТАРТ|amount|money/)
+  // Сама работа на месте.
+  assert.match(sent, /Пост.*Съёмка/)
 })
 
 describe('агентство', () => {

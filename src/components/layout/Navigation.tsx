@@ -13,7 +13,8 @@ import {
 } from '@/components/shadcn/popover'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { cn } from '@/lib/cn'
-import { HOME, activeSection, bottomNav, navFor } from '@/lib/nav'
+import { activeSection, bottomNav, navFor } from '@/lib/nav'
+import { HOME } from '@/lib/routes'
 
 /** Разделы, доступные роли текущего пользователя, и открытый сейчас. */
 function useNav() {
@@ -26,7 +27,10 @@ export function Sidebar() {
   const { items, current } = useNav()
   return (
     <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-forest px-3.5 py-6 text-white side:flex print:hidden">
-      <Link href={HOME} className="rounded-md px-2.5 focus-ring">
+      <Link
+        href={items.at(0)?.href ?? HOME}
+        className="rounded-md px-2.5 focus-ring"
+      >
         <Logo inverted />
       </Link>
       <p

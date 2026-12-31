@@ -1,7 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { redirect } from 'next/navigation'
-import { HOME, sectionRight } from './nav'
+import { homeOf, sectionRight } from './nav'
 import { can, type Right, type SessionUser } from './roles'
 import { getSession, getViewRole } from './session'
 import { demoBrand, getUserById } from './users'
@@ -51,10 +51,10 @@ export async function requireUser(): Promise<SessionUser> {
   return user
 }
 
-/** Пользователь с этим правом — иначе на стартовый раздел. */
+/** Пользователь с этим правом — иначе на стартовый раздел его роли. */
 export async function requireRight(right: Right) {
   const user = await requireUser()
-  if (!can(user, right)) redirect(HOME)
+  if (!can(user, right)) redirect(homeOf(user.role))
   return user
 }
 

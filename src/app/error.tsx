@@ -31,7 +31,7 @@ export default function AppError({
         <>
           <Button onClick={retry}>Попробовать снова</Button>
           <Link href={HOME} className={linkButton()}>
-            В календарь
+            В кабинет
           </Link>
         </>
       }

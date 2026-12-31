@@ -23,7 +23,7 @@ import {
 import { createOrder } from '@/app/actions/orders'
 import type { AttachedFile } from '@/lib/files'
 import type { FormState } from '@/lib/forms'
-import { HOME } from '@/lib/nav'
+import { homeOf } from '@/lib/nav'
 import type { Role } from '@/lib/roles'
 import { encodeSession } from '@/lib/token'
 import { addDays, todayTashkent } from '@/lib/week'
@@ -171,7 +171,7 @@ export const forbidden = (person: Person, run: () => Promise<unknown>) =>
   changesNothing(() =>
     assert.rejects(as(person, run), (err: { digest?: string }) => {
       assert.match(err.digest ?? String(err), /^NEXT_REDIRECT;/)
-      assert.equal(err.digest?.split(';')[2], HOME)
+      assert.equal(err.digest?.split(';')[2], homeOf(person.role))
       return true
     }),
   )
