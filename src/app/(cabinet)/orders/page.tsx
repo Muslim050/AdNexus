@@ -11,7 +11,6 @@ import { advertiserOptions } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
-import { orderCatalog } from '@/lib/data/orderCatalog'
 import {
   ORDERS_PAGE_SIZE,
   listOrders,
@@ -68,22 +67,20 @@ async function Orders({
 
   const canManage = can(user, 'orders.write')
   const canBook = isBooker(user)
-  const [list, formats, managers, advertisers, contracts, catalog] =
-    await Promise.all([
-      listOrders({
-        status,
-        // Поиск — по всем месяцам.
-        month: q || period === 'all' ? undefined : period,
-        formatId: formatId || undefined,
-        q: q || undefined,
-        page,
-      }),
-      formatOptions(),
-      canManage ? managerOptions() : Promise.resolve([]),
-      canBook ? advertiserOptions() : Promise.resolve([]),
-      canBook ? contractOptions() : Promise.resolve([]),
-      canManage ? orderCatalog() : Promise.resolve(null),
-    ])
+  const [list, formats, managers, advertisers, contracts] = await Promise.all([
+    listOrders({
+      status,
+      // Поиск — по всем месяцам.
+      month: q || period === 'all' ? undefined : period,
+      formatId: formatId || undefined,
+      q: q || undefined,
+      page,
+    }),
+    formatOptions(),
+    canManage ? managerOptions() : Promise.resolve([]),
+    canBook ? advertiserOptions() : Promise.resolve([]),
+    canBook ? contractOptions() : Promise.resolve([]),
+  ])
 
   return (
     <OrdersView
@@ -100,7 +97,6 @@ async function Orders({
       managers={managers}
       advertisers={placeable(advertisers, contracts)}
       contracts={contracts}
-      catalog={catalog}
       role={user.role}
       currentUserId={user.id}
     />

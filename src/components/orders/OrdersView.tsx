@@ -23,14 +23,13 @@ import { tabLook } from '@/components/ui/tabLook'
 import { cn } from '@/lib/cn'
 import { isSingleSlot } from '@/lib/formats'
 import { formatSum } from '@/lib/forms'
-import type { OrderCatalog } from '@/lib/orders'
 import { can, isBooker, type Role } from '@/lib/roles'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { nextHalfHour } from '@/lib/useNow'
 import { longDay } from '@/lib/week'
 import type { OrdersFilter } from '@/lib/data/orders'
 import { Kpi } from './Kpi'
-import { NewOrder } from './NewOrder'
+import { NewOrderLink } from './NewOrderLink'
 import { OrderCards } from './OrderCards'
 import { OrdersTable } from './OrdersTable'
 import { Pager } from './Pager'
@@ -89,8 +88,6 @@ interface Props {
   managers: ManagerChoice[]
   advertisers: AdvertiserChoice[]
   contracts: ContractChoice[]
-  /** Прайс для нового заказа; null — заказы оформлять нельзя. */
-  catalog: OrderCatalog | null
   role: Role
   currentUserId: string
 }
@@ -113,7 +110,6 @@ export function OrdersView({
   managers,
   advertisers,
   contracts,
-  catalog,
   role,
   currentUserId,
 }: Props) {
@@ -214,15 +210,7 @@ export function OrdersView({
         action={
           canBook && (
             <div className="flex flex-wrap gap-2">
-              {catalog && (
-                <NewOrder
-                  catalog={catalog}
-                  managers={managers}
-                  advertisers={advertisers}
-                  contracts={contracts}
-                  currentUserId={currentUserId}
-                />
-              )}
+              {can({ role }, 'orders.write') && <NewOrderLink />}
               <Button
                 onClick={() =>
                   setCreate((c) => ({
