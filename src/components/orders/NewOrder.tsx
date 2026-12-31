@@ -3,10 +3,14 @@
 import { ClipboardList } from 'lucide-react'
 import { createOrder } from '@/app/actions/orders'
 import { CreateDrawer } from '@/components/forms/CreateDrawer'
+import type { ButtonVariant } from '@/components/ui/Button'
 import { OrderFields, type OrderFieldsProps } from './OrderFields'
 
 /** Кнопка «Новый заказ» и широкая панель с формой — для сотрудников. */
-export function NewOrder(props: Omit<OrderFieldsProps, 'state'>) {
+export function NewOrder({
+  variant = 'secondary',
+  ...props
+}: Omit<OrderFieldsProps, 'state'> & { variant?: ButtonVariant }) {
   const { offer } = props
   return (
     <CreateDrawer
@@ -18,7 +22,7 @@ export function NewOrder(props: Omit<OrderFieldsProps, 'state'>) {
       submitLabel="Оформить заказ"
       panel="xl"
       size={offer && 'sm'}
-      variant={offer ? 'primary' : 'secondary'}
+      variant={offer ? 'primary' : variant}
       className={offer ? undefined : 'h-[42px]'}
       disabled={props.contracts.length === 0}
       disabledHint="Для заказа нужен договор"

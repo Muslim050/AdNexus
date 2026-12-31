@@ -158,7 +158,8 @@ describe('права ролей', () => {
     ])
     const common = [
       '/today',
-      '/orders',
+      // Сотруднику первым — реестр заказов, рекламодателю — его публикации.
+      '/orders/plans',
       '/calendar',
       '/facts',
       '/advertisers',
@@ -180,6 +181,7 @@ describe('права ролей', () => {
       activeSection(navFor(role), pathname)?.label
     for (const [pathname, label] of [
       ['/orders', 'Заказы'],
+      ['/orders/plans', 'Заказы'],
       ['/orders/plans/1', 'Заказы'],
       ['/orders/offers', 'Заказы'],
       ['/orders/finance', 'Финансы'],

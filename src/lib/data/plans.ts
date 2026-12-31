@@ -25,7 +25,7 @@ import {
   users,
 } from '@/db/schema'
 import { requireRight } from '@/lib/auth'
-import { orderSummary } from '@/lib/orderPlan'
+import { orderSummary, type PlanFilter } from '@/lib/orderPlan'
 import { isUuid } from '@/lib/packages'
 import { isStaffRole } from '@/lib/roles'
 import { todayTashkent } from '@/lib/week'
@@ -106,15 +106,29 @@ const servicesOf = (orderIds: string[]) =>
     .where(inArray(orderItems.orderId, orderIds))
     .orderBy(asc(orderServices.position), asc(orderServices.id))
 
+/** Всё вышло и сделано — то же, что `completed` в `orderSummary`. */
+const completed = sql`(
+  not exists (
+    select 1 from order_items i
+    join bookings b on b.order_item_id = i.id
+    left join booking_facts f on f.booking_id = b.id
+    where i.order_id = ${orders.id} and f.outcome is distinct from 'published')
+  and not exists (
+    select 1 from order_items i
+    join order_services s on s.order_item_id = i.id
+    where i.order_id = ${orders.id} and s.done_at is null))`
+
 /**
  * Страница заказов, новые сверху: состав, сколько вышло и оплачено. Страницы
  * уже нет (старая ссылка, заказы отменили) — отдаём последнюю.
  */
 export async function listPlans({
   q,
+  state = 'all',
   page: asked,
 }: {
   q?: string
+  state?: PlanFilter
   page: number
 }) {
   const scope = visibleOrders(await requireRight('money.read'))
@@ -122,6 +136,11 @@ export async function listPlans({
   const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`
   const where = and(
     scope,
+    state === 'all'
+      ? undefined
+      : state === 'done'
+        ? completed
+        : sql`not ${completed}`,
     like
       ? or(
           // «№ 12» и «12» — номер целиком, а не всё, где есть 12.
@@ -149,7 +168,7 @@ export async function listPlans({
   ])
   if (!found.length) {
     const last = Math.max(1, Math.ceil((total?.n ?? 0) / PLANS_PAGE_SIZE))
-    if (asked > last) return listPlans({ q, page: last })
+    if (asked > last) return listPlans({ q, state, page: last })
     return { rows: [], total: total?.n ?? 0, page: asked }
   }
 
@@ -212,6 +231,23 @@ export async function listPlans({
 }
 
 export type PlanRow = Awaited<ReturnType<typeof listPlans>>['rows'][number]
+
+/** Сколько стоят все заказы, что видны человеку, и сколько на них зачтено. */
+export async function ordersMoney() {
+  const scope = visibleOrders(await requireRight('money.read'))
+  const [row] = await getDb()
+    .select({
+      total: sql<string>`coalesce(sum(${orderItems.amount}), 0)`,
+      paid: sql<string>`coalesce(sum(${itemPaidSql} + (
+        select coalesce(sum(a.amount), 0) from payment_allocations a
+        join bookings b on b.id = a.booking_id
+        where b.order_item_id = ${orderItems.id})), 0)`,
+    })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .where(scope)
+  return { total: Number(row?.total ?? 0), paid: Number(row?.paid ?? 0) }
+}
 
 /**
  * Карточка заказа: позиции, их публикации и услуги. null — заказа нет или он

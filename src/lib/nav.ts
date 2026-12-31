@@ -28,6 +28,16 @@ export interface NavItem extends NavTab {
   tabs?: NavTab[]
 }
 
+/**
+ * Первым открывается реестр заказов. `clients.read` — сотрудники, которым видны
+ * деньги; рекламодателю раздел открывается на «Публикациях»: там его заявки. Это право —
+ * только о том, куда ведёт меню: страницы реестра проверяют право «Заказов».
+ */
+const ORDERS_ENTRIES: NavTab[] = [
+  { href: '/orders/plans', label: 'Заказы', right: 'clients.read' },
+  { href: '/orders', label: 'Публикации', right: 'money.read' },
+]
+
 export const SETTINGS_TABS: NavTab[] = [
   { href: '/staff', label: 'Сотрудники', right: 'staff.write' },
   { href: '/staff/roles', label: 'Роли и права', right: 'staff.write' },
@@ -39,16 +49,17 @@ export const NAV: NavItem[] = [
   {
     href: '/today',
     label: 'Главная',
-    description: 'Публикации на сегодня и что требует внимания',
+    description: 'Размещения на сегодня и что требует внимания',
     icon: Home,
     right: 'facts.read',
   },
   {
     href: '/orders',
     label: 'Заказы',
-    description: 'Публикации брендов: оплаты и статусы',
+    description: 'Реестр заказов, публикации и КП',
     icon: Briefcase,
     right: 'money.read',
+    tabs: ORDERS_ENTRIES,
   },
   {
     href: '/calendar',
