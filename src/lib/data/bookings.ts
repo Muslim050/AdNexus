@@ -228,7 +228,15 @@ export async function withDetails<T extends BookingRow>(rows: T[]) {
           reviewedAt: s.reviewedAt?.toISOString() ?? null,
           createdBy: s.createdBy,
           createdAt: s.createdAt.toISOString(),
-          mine: s.createdById === user.id,
+          // Как в reviewStat: то же число могло перейти в версию коллеги.
+          mine: stats.some(
+            (own) =>
+              own.createdById === user.id &&
+              own.bookingId === s.bookingId &&
+              own.value === s.value &&
+              own.measuredOn === s.measuredOn &&
+              own.source === s.source,
+          ),
         })),
       events: visibleEvents(
         events

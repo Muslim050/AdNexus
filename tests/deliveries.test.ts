@@ -6,7 +6,7 @@ import { desc, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookingFacts, bookingMaterials, factStats } from '@/db/schema'
 import { deleteBooking, updateBooking } from '@/app/actions/bookings'
-import { saveFact, saveImpressions } from '@/app/actions/facts'
+import { reviewStat, saveFact, saveImpressions } from '@/app/actions/facts'
 import {
   reviewMaterial,
   saveMaterialText,
@@ -369,6 +369,39 @@ describe('показы отдельной формой', () => {
     // Снова вышла: прежнее число само не возвращается.
     succeeded(await keep())
     assert.equal((await factOf(row.id)).impressions, null)
+  })
+
+  it('скриншот сменил коллега — своё число всё равно не подтвердить', async () => {
+    const { own, row } = await post(past)
+    succeeded(await release(editor, row.id))
+    succeeded(await count(data, row.id))
+    const screenshot = JSON.stringify({
+      ...file(),
+      pathname: 'facts/proof.png',
+    })
+    succeeded(await release(editor, row.id, { keepStats: '1', screenshot }))
+    const [last] = await getDb()
+      .select()
+      .from(factStats)
+      .where(eq(factStats.bookingId, row.id))
+      .orderBy(desc(factStats.version))
+    assert.deepEqual([last.version, last.createdById], [2, editor.id])
+    const approve = (who: Person) =>
+      as(who, () =>
+        reviewStat(
+          {},
+          formData({ statId: last.id, seen: 'pending', decision: 'approved' }),
+        ),
+      )
+    const mine = async (who: Person) => {
+      const found = await as(who, () => delivery(brandKey(own.id), 1))
+      const [o] = found?.obligations ?? []
+      return o?.kind === 'slot' && o.slot.stats[0].mine
+    }
+    assert.deepEqual([await mine(data), await mine(admin)], [true, false])
+    const state = await changesNothing(() => approve(data))
+    assert.match(state.error ?? '', /внесли вы/)
+    succeeded(await approve(admin))
   })
 
   it('факт удалили, пока сохраняли, — ни числа, ни версии', async () => {

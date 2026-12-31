@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { and, eq, ne, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { getDb } from '@/db'
 import {
   bookingFacts,
@@ -430,11 +431,24 @@ export async function reviewStat(
   }
 
   const db = getDb()
-  const [asked] = await db
-    .select({ authorId: factStats.createdById })
+  // Своё число — и в версии коллеги: она появляется, когда у факта сменили
+  // скриншот, а показы, дата и источник прежние.
+  const own = alias(factStats, 'own')
+  const [mine] = await db
+    .select({ id: own.id })
     .from(factStats)
-    .where(eq(factStats.id, id))
-  if (asked?.authorId === user.id) {
+    .innerJoin(
+      own,
+      and(
+        eq(own.bookingId, factStats.bookingId),
+        eq(own.value, factStats.value),
+        eq(own.source, factStats.source),
+        sql`${own.measuredOn} is not distinct from ${factStats.measuredOn}`,
+      ),
+    )
+    .where(and(eq(factStats.id, id), eq(own.createdById, user.id)))
+    .limit(1)
+  if (mine) {
     return {
       error: 'Эти показы внесли вы — проверить их должен другой сотрудник',
     }
