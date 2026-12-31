@@ -70,6 +70,9 @@ export interface NewOrderProps {
   /** Из адреса: '' — не передали. */
   client: string
   product: string
+  /** Когда выходит первая публикация продукта. */
+  date?: string
+  time?: string
   /** Принятое КП, из которого оформляют заказ. */
   offer: OfferToOrder | null
   /** Почему КП из ссылки не подошло. */

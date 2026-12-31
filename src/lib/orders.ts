@@ -75,6 +75,7 @@ const MAX_QUANTITY = 1_000_000
 export const MAX_AMOUNT = 1e13
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+export const isTime = (value: string) => TIME.test(value)
 
 /* ------------------------------- развёртка ------------------------------- */
 

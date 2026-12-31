@@ -96,7 +96,7 @@ export interface BookingEvent {
   createdAt: string
 }
 
-export const CALENDAR_VIEWS = ['month', 'week', 'day'] as const
+export const CALENDAR_VIEWS = ['slots', 'month', 'week', 'day'] as const
 export type CalendarView = (typeof CALENDAR_VIEWS)[number]
 
 /**
@@ -135,8 +135,11 @@ export interface ListPeriod {
   down: number
 }
 
-/** Параметры адреса, которыми живёт список: сетка их не сбрасывает. */
+/** Параметры адреса, которыми живёт список справа. */
 export const LIST_PARAMS = ['list', 'from', 'up', 'down'] as const
+
+/** Список и площадка «Слотов»: переходы по календарю их не сбрасывают. */
+export const KEPT_PARAMS = [...LIST_PARAMS, 'format'] as const
 
 /** Дальше лента не грузится: за остальным — в «Заказы». */
 export const FEED_MAX_PAGES = 20
@@ -144,14 +147,17 @@ export const FEED_MAX_PAGES = 20
 export const calendarHref = (
   view: CalendarView,
   date?: string,
-  list?: Iterable<[string, string]>,
+  kept?: Iterable<[string, string]>,
 ) => {
-  // Режим — в адресе всегда: без него телефон откроет день, а не неделю.
   const params = new URLSearchParams({ view })
   if (date) params.set('d', date)
-  for (const [key, value] of list ?? []) params.set(key, value)
+  for (const [key, value] of kept ?? []) params.set(key, value)
   return `/calendar?${params}`
 }
+
+/** Новый заказ с форматом и временем первой публикации. */
+export const orderHref = (formatId: string, date: string, time: string) =>
+  `/orders/new?${new URLSearchParams({ product: `format:${formatId}`, date, time })}`
 
 /**
  * «Баннеры» — отдельный экран, а не режим сетки: там месяц по местам, и видят

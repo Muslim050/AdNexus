@@ -18,8 +18,9 @@ import { orderCatalog } from '@/lib/data/orderCatalog'
 export const metadata: Metadata = { title: 'Новый заказ' }
 
 /**
- * Новый заказ. Клиента, продукт или принятое КП можно передать в адресе:
- * ?client=<id>&product=format:<id>|package:<id>&offer=<id>
+ * Новый заказ. Клиента, продукт, время первой публикации или принятое КП можно
+ * передать в адресе:
+ * ?client=<id>&product=format:<id>|package:<id>&date=2027-01-05&time=10:00&offer=<id>
  */
 export default function Page({ searchParams }: PageProps<'/orders/new'>) {
   return (
@@ -40,6 +41,8 @@ async function NewOrder({
   }
   const client = one('client')
   const product = one('product')
+  const date = one('date')
+  const time = one('time')
   const offerId = one('offer')
   const [catalog, managers, advertisers, contracts, found] = await Promise.all([
     orderCatalog(),
@@ -79,7 +82,7 @@ async function NewOrder({
       ) : (
         <NewOrderPage
           // Другой человек или другая ссылка — форма с начала.
-          key={JSON.stringify([user.id, client, product, offerId])}
+          key={JSON.stringify([user.id, client, product, date, time, offerId])}
           catalog={catalog}
           managers={managers}
           advertisers={placeable(advertisers, contracts)}
@@ -87,6 +90,8 @@ async function NewOrder({
           currentUserId={user.id}
           client={client}
           product={product}
+          date={date}
+          time={time}
           offer={offer}
           offerRefusal={found?.refusal ?? ''}
         />

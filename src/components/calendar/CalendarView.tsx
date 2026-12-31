@@ -15,6 +15,7 @@ import { createBooking, updateBooking } from '@/app/actions/bookings'
 import { FormDrawer } from '@/components/forms/CreateDrawer'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
+import type { BannerPlace } from '@/lib/data/banners'
 import type { CalendarBlock } from '@/lib/data/channels'
 import { formatPeriod } from '@/lib/dates'
 import { isSingleSlot } from '@/lib/formats'
@@ -44,6 +45,7 @@ import { GroupedDays } from './GroupedDays'
 import { MiniMonth } from './MiniMonth'
 import { MonthGrid } from './MonthGrid'
 import { SlotDetails } from './SlotDetails'
+import { SlotsView, type SlotsBoard } from './SlotsView'
 import { TimeGrid } from './TimeGrid'
 import {
   CALENDAR_VIEWS,
@@ -54,6 +56,7 @@ import {
 } from './types'
 import { useCalendarHref } from './useCalendarHref'
 import { UpcomingPanel } from './UpcomingPanel'
+import { VolumeTable } from './VolumeTable'
 
 /** Подписи режима: кнопка, стрелки и сдвиг на соседний период. */
 const VIEW: Record<
@@ -65,6 +68,12 @@ const VIEW: Record<
     shift: (day: string, by: 1 | -1) => string
   }
 > = {
+  slots: {
+    label: 'Слоты',
+    prev: 'Предыдущая неделя',
+    next: 'Следующая неделя',
+    shift: (day, by) => addDays(day, by * 7),
+  },
   month: {
     label: 'Месяц',
     prev: 'Предыдущий месяц',
@@ -87,6 +96,10 @@ const VIEW: Record<
 
 interface Props {
   view: View
+  /** Площадка и её правила для «Слотов»; в других видах — null. */
+  board: SlotsBoard | null
+  /** Баннеры месяца под «Слотами»; null — не показываем. */
+  volume: BannerPlace[] | null
   /** Выбранный день: в «Неделе» и «Месяце» — любой их день. */
   anchor: string
   weekStart: string
@@ -110,6 +123,8 @@ interface Props {
 
 export function CalendarView({
   view,
+  board,
+  volume,
   anchor,
   weekStart,
   today,
@@ -134,6 +149,7 @@ export function CalendarView({
   const formRole = role === 'advertiser' ? 'advertiser' : 'staff'
   // У месяца — его собственные дни, без хвостов соседних в сетке.
   const days = {
+    slots: () => [anchor],
     day: () => [anchor],
     week: () => weekDays(weekStart),
     month: () =>
@@ -142,6 +158,7 @@ export function CalendarView({
         .filter((day) => day.slice(0, 7) === anchor.slice(0, 7)),
   }[view]()
   const title = {
+    slots: weekTitle(weekStart),
     day: humanDate(anchor),
     week: weekTitle(weekStart),
     month: monthTitle(anchor),
@@ -192,7 +209,7 @@ export function CalendarView({
     const next = nextHalfHour()
     const day =
       days.includes(next.date) || days[0] < next.date ? next.date : days[0]
-    book(day, next.time)
+    book(day, next.time, board?.chosen?.format.id)
   }
 
   const visible = slots.filter((s) => !hidden.includes(s.formatId))
@@ -205,37 +222,46 @@ export function CalendarView({
   return (
     <div
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
-        !panelHidden && 'wide:grid-cols-[220px_minmax(0,1fr)_264px]',
+        board
+          ? 'space-y-5 wide:pb-5'
+          : 'grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] wide:min-h-0 wide:flex-1 wide:grid-rows-[minmax(0,1fr)]',
+        !board && !panelHidden && 'wide:grid-cols-[220px_minmax(0,1fr)_264px]',
       )}
     >
       {/* До трёх колонок фильтры тянутся рядом и с сеткой, и со списком под ней.
           -m-1 p-1 — чтобы прокрутка не обрезала рамку фокуса. */}
-      <aside className="hidden space-y-7 lg:row-span-2 lg:block wide:row-span-1 wide:-m-1 wide:overflow-y-auto wide:p-1">
-        {canBook && (
-          <Button
-            onClick={bookDefault}
-            disabled={!canCreate}
-            title={!canCreate ? createHint : undefined}
-            className="w-full justify-start"
-          >
-            <Plus size={17} />
-            Забронировать слот
-          </Button>
-        )}
-        <MiniMonth
-          key={`${view}-${anchor}`}
-          view={view}
-          anchor={anchor}
-          from={days[0]}
-          to={days[days.length - 1]}
-          today={today}
-        />
-        <FormatLegend formats={formats} hidden={hidden} onToggle={toggle} />
-        <StatusLegend />
-      </aside>
+      {!board && (
+        <aside className="hidden space-y-7 lg:row-span-2 lg:block wide:row-span-1 wide:-m-1 wide:overflow-y-auto wide:p-1">
+          {canBook && (
+            <Button
+              onClick={bookDefault}
+              disabled={!canCreate}
+              title={!canCreate ? createHint : undefined}
+              className="w-full justify-start"
+            >
+              <Plus size={17} />
+              Забронировать слот
+            </Button>
+          )}
+          <MiniMonth
+            key={`${view}-${anchor}`}
+            view={view}
+            anchor={anchor}
+            from={days[0]}
+            to={days[days.length - 1]}
+            today={today}
+          />
+          <FormatLegend formats={formats} hidden={hidden} onToggle={toggle} />
+          <StatusLegend />
+        </aside>
+      )}
 
-      <section className="min-w-0 rounded-xl border border-line bg-surface wide:flex wide:min-h-0 wide:flex-col">
+      <section
+        className={cn(
+          'min-w-0 rounded-xl border border-line bg-surface',
+          !board && 'wide:flex wide:min-h-0 wide:flex-col',
+        )}
+      >
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
           <Link
             href={calendarHref(view)}
@@ -265,10 +291,12 @@ export function CalendarView({
 
           {/* На телефоне — второй строкой во всю ширину: режим, группы, бронь. */}
           <div className="flex w-full items-center gap-2 flex-wrap sm:ml-auto sm:w-auto">
-            <span className="eyebrow hidden text-ink-muted 2xl:block">
-              {visible.length} {plural(visible.length)}
-            </span>
-            {view !== 'month' && (
+            {!board && (
+              <span className="eyebrow hidden text-ink-muted 2xl:block">
+                {visible.length} {plural(visible.length)}
+              </span>
+            )}
+            {(view === 'week' || view === 'day') && (
               <label
                 title="Слоты дня — по форматам, без шкалы времени"
                 className="flex h-9 cursor-pointer items-center gap-2 text-[13px] sm:px-1.5 font-semibold text-ink-soft transition-colors hover:text-ink"
@@ -293,7 +321,7 @@ export function CalendarView({
                 Группировать
               </label>
             )}
-            {/* Режим: месяц, неделя или день. */}
+            {/* Режим: слоты, месяц, неделя или день. */}
             <div
               className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-input"
               role="group"
@@ -323,7 +351,7 @@ export function CalendarView({
                 Баннеры
               </Link>
             )}
-            {panelHidden && (
+            {panelHidden && !board && (
               <Button
                 size="sm"
                 variant="secondary"
@@ -333,13 +361,17 @@ export function CalendarView({
                 Список
               </Button>
             )}
-            {canBook && (
+            {/* В «Слотах» сотрудник оформляет заказ — кнопка в заголовке. */}
+            {canBook && !(board && can(user, 'orders.write')) && (
               <Button
                 size="sm"
                 onClick={bookDefault}
                 disabled={!canCreate}
                 aria-label="Забронировать слот"
-                className="ml-auto max-sm:w-9 max-sm:px-0 lg:hidden"
+                className={cn(
+                  'ml-auto max-sm:w-9 max-sm:px-0',
+                  !board && 'lg:hidden',
+                )}
               >
                 <Plus size={15} />
                 <span className="max-sm:hidden">Слот</span>
@@ -362,7 +394,20 @@ export function CalendarView({
           </ul>
         )}
 
-        {view === 'month' ? (
+        {board ? (
+          <SlotsView
+            board={board}
+            day={anchor}
+            weekStart={weekStart}
+            today={today}
+            slots={slots}
+            ownBrand={ownBrand}
+            canCreate={canCreate}
+            createHint={createHint}
+            onBook={book}
+            onOpen={(s) => setOpenedId(s.id)}
+          />
+        ) : view === 'month' ? (
           <MonthGrid
             anchor={anchor}
             today={today}
@@ -409,7 +454,9 @@ export function CalendarView({
         )}
       </section>
 
-      {!panelHidden && (
+      {volume && <VolumeTable places={volume} day={anchor} />}
+
+      {!board && !panelHidden && (
         <div className="relative min-w-0 lg:col-start-2 wide:col-start-auto">
           <UpcomingPanel
             today={today}
@@ -426,9 +473,11 @@ export function CalendarView({
         </div>
       )}
 
-      <div className="lg:hidden">
-        <FormatLegend formats={formats} hidden={hidden} onToggle={toggle} />
-      </div>
+      {!board && (
+        <div className="lg:hidden">
+          <FormatLegend formats={formats} hidden={hidden} onToggle={toggle} />
+        </div>
+      )}
 
       {canBook && (
         <FormDrawer

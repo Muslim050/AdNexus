@@ -488,6 +488,47 @@ describe('с чего начинается страница заказа', () =>
     assert.deepEqual(picked('ведомый'), ['ведомый', 'к5', 0])
   })
 
+  it('дата и время из ссылки — у первой публикации', () => {
+    const slots = (over: Parameters<typeof from>[0]) => {
+      const { positions, notices } = from(over)
+      return [positions[0].slots.map((s) => [s.date, s.time]), notices.length]
+    }
+    const asked = { product: `format:${POST}`, date: '2027-01-05' }
+    assert.deepEqual(slots({ ...asked, time: '14:00' }), [
+      [['2027-01-05', '14:00']],
+      0,
+    ])
+    assert.deepEqual(slots(asked), [[['2027-01-05', '10:00']], 0])
+    // В пакете выходов несколько: остальные назначают в форме.
+    const [first, ...rest] = from({
+      ...asked,
+      product: `package:${START}`,
+      time: '14:00',
+    }).positions[0].slots
+    assert.deepEqual([first.date, first.time], ['2027-01-05', '14:00'])
+    assert.ok(rest.every((s) => s.date === ''))
+  })
+
+  it('дату не подставить: публикация пустая, причина названа', () => {
+    const product = `format:${POST}`
+    for (const [over, reason] of [
+      [{ product, date: '2027-02-30', time: '14:00' }, /не подошли/],
+      [{ product, date: '2027-01-05', time: '25:00' }, /не подошли/],
+      [{ product, time: '14:00' }, /не подошли/],
+      [{ date: '2027-01-05', time: '14:00' }, /сначала выберите продукт/],
+      [
+        { product: `format:${BANNER}`, date: '2027-01-05' },
+        /нет времени выхода/,
+      ],
+      [{ offer, date: '2027-01-05', time: '14:00' }, /из КП/],
+    ] as const) {
+      const { positions, notices } = from(over)
+      assert.equal(notices.length, 1)
+      assert.match(notices[0], reason)
+      assert.ok(positions[0].slots.every((s) => s.date === ''))
+    }
+  })
+
   it('неподходящий клиент: поле пустое, причина названа', () => {
     for (const [client, reason] of [
       ['агентство', /агентство. Выберите бренд, который оно ведёт/],

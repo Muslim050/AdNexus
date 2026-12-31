@@ -1,12 +1,19 @@
 import { useSearchParams } from 'next/navigation'
-import { LIST_PARAMS, calendarHref, type CalendarView } from './types'
+import { KEPT_PARAMS, calendarHref, type CalendarView } from './types'
 
-/** Ссылка на день или неделю сетки; список справа не сбрасывается. */
+/**
+ * Ссылка на вид и день календаря; список справа и площадка «Слотов» остаются.
+ * `format` — другая площадка.
+ */
 export function useCalendarHref() {
   const params = useSearchParams()
-  const list = LIST_PARAMS.flatMap((key): [string, string][] => {
-    const value = params.get(key)
-    return value ? [[key, value]] : []
-  })
-  return (view: CalendarView, date?: string) => calendarHref(view, date, list)
+  return (view: CalendarView, date?: string, format?: string) =>
+    calendarHref(
+      view,
+      date,
+      KEPT_PARAMS.flatMap((key): [string, string][] => {
+        const value = key === 'format' && format ? format : params.get(key)
+        return value ? [[key, value]] : []
+      }),
+    )
 }

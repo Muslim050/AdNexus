@@ -18,6 +18,7 @@ import {
   MAX_PUBLICATIONS,
   bannersOf,
   fitSlots,
+  isTime,
   orderRefusal,
   poolsFor,
   pricedOn,
@@ -32,6 +33,7 @@ import {
 } from '@/lib/orders'
 import type { OfferToOrder } from '@/lib/data/offers'
 import { toCents } from '@/lib/pricing'
+import { isIsoDate } from '@/lib/week'
 import type { CheckState } from './slotWatch'
 
 /*
@@ -388,6 +390,27 @@ function productRefusal(value: string, catalog: OrderCatalog) {
   return refusal ? `«${name}» заказать нельзя: ${refusal.message}.` : null
 }
 
+/** Почему дату из ссылки не подставить; null — можно. */
+function dateRefusal(
+  date: string,
+  time: string,
+  offer: boolean,
+  position: PositionState,
+) {
+  if (offer) {
+    return 'Дата из ссылки не подставлена: публикациям из КП даты назначают ниже.'
+  }
+  if (!isIsoDate(date) || (time && !isTime(time))) {
+    return 'Дата или время из ссылки не подошли. Назначьте их ниже.'
+  }
+  if (!position.target) {
+    return 'Дата из ссылки не подставлена: сначала выберите продукт.'
+  }
+  return position.slots.length
+    ? null
+    : 'Дата из ссылки не подставлена: у этого продукта нет времени выхода.'
+}
+
 /**
  * С чего начинается форма: пусто, клиент и продукт из ссылки или принятое КП.
  * КП важнее: состав и суммы клиент согласовал. Что не подошло, остаётся пустым,
@@ -396,6 +419,8 @@ function productRefusal(value: string, catalog: OrderCatalog) {
 export function orderStart({
   client,
   product,
+  date = '',
+  time = '',
   offer,
   catalog,
   advertisers,
@@ -404,6 +429,9 @@ export function orderStart({
   client: string
   /** 'format:<id>' или 'package:<id>'. */
   product: string
+  /** Когда выходит первая публикация продукта: '' — назначат в форме. */
+  date?: string
+  time?: string
   offer: OfferToOrder | null
   catalog: OrderCatalog
   advertisers: AdvertiserChoice[]
@@ -436,6 +464,17 @@ export function orderStart({
         () => ++lastKey,
       )
       start = { positions: [position], lastKey }
+    }
+  }
+  if (date || time) {
+    const refusal = dateRefusal(date, time, !!offer, start.positions[0])
+    if (refusal) notices.push(refusal)
+    else {
+      const [first, ...rest] = start.positions[0].slots
+      start.positions[0].slots = [
+        { ...first, date, time: time || first.time },
+        ...rest,
+      ]
     }
   }
   return {
