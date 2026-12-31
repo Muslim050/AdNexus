@@ -68,7 +68,7 @@ describe('proxy', () => {
 
   it('с сессией вход ведёт в кабинет', () => {
     assert.equal(target('/calendar', { headers: { cookie } }), null)
-    assert.equal(target('/login', { headers: { cookie } }), '/calendar')
+    assert.equal(target('/login', { headers: { cookie } }), '/')
   })
 
   it('поддельная cookie — как без сессии', () => {

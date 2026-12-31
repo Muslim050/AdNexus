@@ -3,7 +3,7 @@
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { canSwitchRole, getAccount } from '@/lib/auth'
-import { HOME, navFor } from '@/lib/nav'
+import { homeOf } from '@/lib/nav'
 import { settleLoginAttempt, takeLoginAttempt } from '@/lib/rateLimit'
 import { isRole } from '@/lib/roles'
 import { clearSession, setSession, setViewRole } from '@/lib/session'
@@ -57,7 +57,7 @@ export async function login(
 
   await settleLoginAttempt(ip, loginValue)
   await setSession({ sub: user.id, role: user.role })
-  redirect(HOME)
+  redirect(homeOf(user.role))
 }
 
 export async function logout() {
@@ -82,5 +82,5 @@ export async function switchRole(
     return { error: 'Нет ни одного действующего бренда — смотреть не от кого' }
   }
   await setViewRole(role === account.role ? null : role, brandId)
-  return { href: navFor(role).at(0)?.href ?? HOME }
+  return { href: homeOf(role) }
 }

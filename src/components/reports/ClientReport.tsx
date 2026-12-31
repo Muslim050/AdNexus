@@ -82,10 +82,12 @@ export function ReportSheet({
           </p>
         </div>
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-          <Fact label="Основание">
-            {reportSubject(d)}
-            {d.order !== null && `, договор № ${d.contract}`}
-          </Fact>
+          {(d.order !== null || d.contract) && (
+            <Fact label="Основание">
+              {reportSubject(d)}
+              {d.order !== null && `, договор № ${d.contract}`}
+            </Fact>
+          )}
           {d.agency && <Fact label="Агентство">{d.agency}</Fact>}
           {d.campaign && <Fact label="Кампания">{d.campaign}</Fact>}
           {(d.from || d.to) && (

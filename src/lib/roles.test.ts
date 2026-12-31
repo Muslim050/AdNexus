@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { activeSection, bottomNav, navFor, sectionRight } from './nav'
+import { activeSection, bottomNav, homeOf, navFor, sectionRight } from './nav'
 import {
   LEADS,
   RIGHTS,
@@ -35,6 +35,7 @@ const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
   'costs.read': [A, A, _, A, _, _, _, _],
   'costs.write': [A, A, _, A, _, _, _, _],
   'costs.approve': [A, A, _, _, _, _, _, _],
+  'reports.preview': [A, A, O, A, _, A, A, _],
   'reports.read': [A, A, O, A, _, _, A, _],
   'reports.write': [A, A, O, _, _, _, _, _],
   'documents.read': [A, A, O, A, _, _, A, _],
@@ -53,6 +54,7 @@ const MATRIX: Record<Right, ('all' | 'own' | null)[]> = {
   'channels.write': [A, A, A, _, _, _, _, _],
   'banners.read': [A, A, A, A, A, A, A, _],
   'banners.write': [A, A, _, _, _, _, _, _],
+  'rules.read': [A, A, A, _, _, _, _, _],
   'journal.read': [A, A, _, _, _, _, _, _],
   'staff.write': [A, _, _, _, _, _, _, _],
 }
@@ -113,7 +115,8 @@ describe('права ролей', () => {
       ['costs.write', ['costs.read']],
       ['costs.approve', ['costs.read']],
       ['reports.write', ['reports.read']],
-      ['reports.read', ['money.read']],
+      ['reports.read', ['money.read', 'reports.preview']],
+      ['journal.read', ['rules.read']],
     ]
     for (const [right, needs] of NEEDS) {
       for (const need of needs) {
@@ -148,9 +151,10 @@ describe('права ролей', () => {
 
   it('разделы меню: каждой роли — свои', () => {
     const sections = (role: Role) => navFor(role).map((n) => n.href)
-    for (const role of ['editor', 'data'] as const) {
-      assert.deepEqual(sections(role), ['/today', '/calendar', '/facts'], role)
-    }
+    // Как в прототипе: права у этих ролей шире меню.
+    assert.deepEqual(sections('editor'), ['/facts'])
+    assert.deepEqual(sections('data'), ['/facts', '/reports'])
+    assert.deepEqual(sections('finance'), ['/orders/finance', '/orders/plans'])
     assert.deepEqual(sections('advertiser'), [
       '/orders',
       '/calendar',
@@ -167,14 +171,22 @@ describe('права ролей', () => {
       '/orders/finance',
       '/reports',
     ]
-    for (const role of ['manager', 'finance', 'viewer'] as const) {
-      assert.deepEqual(sections(role), common, role)
-    }
+    assert.deepEqual(sections('viewer'), common)
     // «Настройки» ведут на первую доступную страницу раздела.
-    for (const role of ['admin', 'director'] as const) {
+    for (const role of ['admin', 'director', 'manager'] as const) {
       assert.deepEqual(sections(role), [...common, '/settings'], role)
     }
     assert.deepEqual(navFor(undefined), [])
+  })
+
+  it('стартовый раздел открыт каждой роли: отказ в доступе ведёт на него', () => {
+    for (const role of ROLES) {
+      const right = sectionRight(homeOf(role))
+      assert.ok(right && can({ role }, right), role)
+    }
+    assert.equal(homeOf('finance'), '/orders/finance')
+    assert.equal(homeOf('editor'), '/facts')
+    assert.equal(homeOf('manager'), '/today')
   })
 
   it('выбран один раздел: «Финансы» не подсвечивают «Заказы»', () => {
@@ -213,7 +225,7 @@ describe('права ролей', () => {
   })
 
   it('страницы «Настроек» открывают по своим правам', () => {
-    assert.equal(sectionRight('/settings'), 'journal.read')
+    assert.equal(sectionRight('/settings'), 'rules.read')
     assert.equal(sectionRight('/staff'), 'staff.write')
     assert.equal(sectionRight('/journal'), 'journal.read')
     assert.equal(sectionRight('/orders/finance'), 'money.read')

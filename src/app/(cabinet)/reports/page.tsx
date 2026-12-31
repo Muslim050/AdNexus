@@ -27,21 +27,16 @@ export default function Page({ searchParams }: PageProps<'/reports'>) {
       <div className="print:hidden">
         <PageHeader
           title="Клиентские отчёты"
-          subtitle="Отчёт по заказу, каким его увидит клиент. Ссылку для клиента создают в карточке заказа или договора."
+          subtitle="Отчёт по заказу, каким его увидит клиент."
         />
       </div>
       <ReportsNav>
         <Suspense fallback={<Loader />}>
           <Preview searchParams={searchParams} />
         </Suspense>
-        <section className="mt-8 print:hidden">
-          <h2 className="mb-3 font-display text-lg font-bold text-ink">
-            Ссылки для клиентов
-          </h2>
-          <Suspense fallback={<Loader />}>
-            <Reports searchParams={searchParams} />
-          </Suspense>
-        </section>
+        <Suspense>
+          <Links searchParams={searchParams} />
+        </Suspense>
       </ReportsNav>
     </>
   )
@@ -56,7 +51,31 @@ async function param(searchParams: Search['searchParams'], key: string) {
 async function Preview({ searchParams }: Search) {
   const user = await requireSection('/reports')
   const found = await reportPreview(await param(searchParams, 'order'))
-  return <ReportPreview {...found} canOrder={can(user, 'orders.write')} />
+  return (
+    <ReportPreview
+      {...found}
+      deals={can(user, 'money.read')}
+      canOrder={can(user, 'orders.write')}
+    />
+  )
+}
+
+/** Ссылки ведут на отчёты с суммами: кому они закрыты, раздела не видит. */
+async function Links({ searchParams }: Search) {
+  if (!can(await requireSection('/reports'), 'reports.read')) return null
+  return (
+    <section className="mt-8 print:hidden">
+      <h2 className="font-display text-lg font-bold text-ink">
+        Ссылки для клиентов
+      </h2>
+      <p className="mb-3 mt-1 text-sm text-ink-soft">
+        Ссылку создают в карточке заказа или договора.
+      </p>
+      <Suspense fallback={<Loader />}>
+        <Reports searchParams={searchParams} />
+      </Suspense>
+    </section>
+  )
 }
 
 async function Reports({ searchParams }: Search) {

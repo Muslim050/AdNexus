@@ -10,6 +10,7 @@ import { SwitchRow } from '@/components/ui/Switch'
 import { cn } from '@/lib/cn'
 import { MAX_REPORT_ROWS, hideMoney } from '@/lib/clientReport'
 import type { Preview, ReportOrder } from '@/lib/data/clientReports'
+import { formatDay } from '@/lib/dates'
 import { fileHref } from '@/lib/files'
 import { ReportSheet } from './ClientReport'
 import { PrintButton } from './PrintButton'
@@ -20,12 +21,20 @@ interface Props {
   /** null — заказов нет или просили тот, которого нет. */
   order: ReportOrder | null
   preview: Preview | null
+  /** Видит суммы и карточку заказа. */
+  deals: boolean
   /** Вправе оформить заказ. */
   canOrder: boolean
 }
 
 /** Отчёт по заказу, каким его увидит клиент: посмотреть и напечатать. */
-export function ReportPreview({ options, order, preview, canOrder }: Props) {
+export function ReportPreview({
+  options,
+  order,
+  preview,
+  deals,
+  canOrder,
+}: Props) {
   const { pending, go } = useReportsNav()
   const [withMoney, setWithMoney] = useState(false)
 
@@ -68,14 +77,23 @@ export function ReportPreview({ options, order, preview, canOrder }: Props) {
             }
             options={listed.map((o) => ({
               value: o.id,
-              label: `№ ${o.number} · ${o.brand}`,
-              hint: o.campaign,
+              ...(o.number === null
+                ? {
+                    label: [
+                      o.brand,
+                      o.campaign,
+                      o.from && `с ${formatDay(o.from)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  }
+                : { label: `№ ${o.number} · ${o.brand}`, hint: o.campaign }),
             }))}
           />
         </div>
         {order && (
           <>
-            {data && (
+            {data && deals && (
               <SwitchRow
                 name="withMoney"
                 label="Показывать стоимость"
@@ -96,12 +114,14 @@ export function ReportPreview({ options, order, preview, canOrder }: Props) {
                   disabled={pending}
                 />
               )}
-              <Link
-                href={`/orders/plans/${order.id}`}
-                className="text-[13px] font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
-              >
-                Карточка заказа
-              </Link>
+              {deals && (
+                <Link
+                  href={`/orders/plans/${order.id}`}
+                  className="text-[13px] font-semibold text-indigo-600 underline-offset-2 hover:underline focus-ring"
+                >
+                  Карточка заказа
+                </Link>
+              )}
             </div>
           </>
         )}

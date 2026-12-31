@@ -7,6 +7,8 @@ import { createElement, isValidElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Reports from '@/app/(cabinet)/reports/page'
 import Settings from '@/app/(cabinet)/settings/page'
+import { requireRight } from '@/lib/auth'
+import { listReports, reportPreview } from '@/lib/data/clientReports'
 import { ConfirmProvider } from '@/components/ui/Confirm'
 import { ToastProvider } from '@/components/ui/Toast'
 import {
@@ -101,10 +103,41 @@ it('заказ есть — отчёт по нему, суммы скрыты, �
   assert.doesNotMatch(lost, /Печать \/ PDF/)
 })
 
-it('«Правила» — админу и директору, остальных уводит', async () => {
-  for (const role of ['admin', 'director'] as const) {
+it('менеджеру данных — тот же отчёт без сумм, номера, договора и ссылок', async () => {
+  const own = await brand()
+  const plan = await placed(own, manager, [slot(await format(), day(0))])
+  const data = await person('data')
+  const page = await reports(data, plan.id)
+  assert.match(text(page), /Печать \/ PDF.*Промежуточный.*Публикации/)
+  assert.ok(page.includes(own.name))
+  assert.doesNotMatch(
+    text(page),
+    /№|Договор|Показывать стоимость|Карточка заказа|Ссылки для клиентов/i,
+  )
+  // Не только на экране: в браузер это не уходит вовсе.
+  const { order, options, preview } = await as(data, () =>
+    reportPreview(plan.id),
+  )
+  assert.equal(order?.number, null)
+  assert.ok(options.every((o) => o.number === null))
+  assert.ok(preview?.state === 'ready')
+  assert.equal(preview.data.order, null)
+  assert.equal(preview.data.contract, '')
+  assert.doesNotMatch(JSON.stringify(preview), /"(amount|money|paid)":/)
+  // Тому, кому суммы открыты, они приходят.
+  const full = await as(viewer, () => reportPreview(plan.id))
+  assert.match(JSON.stringify(full.preview), /"money":/)
+  await forbidden(data, () => listReports({ page: 1 }))
+  const editor = await person('editor')
+  await forbidden(editor, () => reportPreview(plan.id))
+})
+
+it('«Правила» — админу, директору и менеджеру, остальных уводит', async () => {
+  for (const role of ['admin', 'director', 'manager'] as const) {
     const page = text(await html(await person(role), Settings))
     assert.match(page, /Asia\/Tashkent.*180 минут.*причиной.*Согласование/)
   }
-  await forbidden(manager, () => html(manager, Settings))
+  await forbidden(viewer, () => html(viewer, Settings))
+  // Журнал менеджеру закрыт: в нём и чужие клиенты.
+  await forbidden(manager, () => requireRight('journal.read'))
 })

@@ -15,6 +15,7 @@ import { requireRight } from '@/lib/auth'
 import {
   MAX_REPORT_ROWS,
   buildReport,
+  hideDeal,
   reportState,
   reportSubject,
   type ReportData,
@@ -22,6 +23,7 @@ import {
 } from '@/lib/clientReport'
 import { formatPeriod } from '@/lib/dates'
 import { isUuid } from '@/lib/packages'
+import { can } from '@/lib/roles'
 import { isReportKey, reportHref } from '@/lib/reportLink'
 import { bookingsQuery } from './bookings'
 import { ownContract } from './clientScope'
@@ -148,9 +150,14 @@ const ordersQuery = (where: SQL | undefined) =>
   getDb()
     .select({
       id: orders.id,
-      number: orders.number,
+      number: sql<number | null>`${orders.number}`,
       brand: advertisers.name,
       campaign: orders.campaignName,
+      /** Первый выход: без номера два заказа одной кампании различает дата. */
+      from: sql<string | null>`(
+        select min(b.date)::text from bookings b
+        join order_items i on i.id = b.order_item_id
+        where i.order_id = ${orders.id})`,
     })
     .from(orders)
     .innerJoin(advertisers, eq(advertisers.id, orders.advertiserId))
@@ -168,18 +175,24 @@ export type Preview =
 /**
  * Предпросмотр: заказы на выбор, новые сверху, и отчёт по выбранному — тот же,
  * что получит клиент по ссылке. Без выбора — самый новый заказ. order: null —
- * заказа нет или он чужой. Суммы внутри есть всегда, показ решает экран.
+ * заказа нет или он чужой. Кому видны суммы, получает их всегда, показ решает
+ * экран; остальным сервер не отдаёт ни их, ни номер заказа с договором.
  */
 export async function reportPreview(asked: string) {
-  const user = await requireRight('reports.read')
-  const own = ownContract(orders.contractId, user, 'reports.read')
-  const options = await ordersQuery(own)
+  const user = await requireRight('reports.preview')
+  const deals = can(user, 'money.read')
+  const own = ownContract(orders.contractId, user, 'reports.preview')
+  const found = async (where: SQL | undefined) => {
+    const rows = await ordersQuery(where)
+    return deals ? rows : rows.map((o) => ({ ...o, number: null }))
+  }
+  const options = await found(own)
   const id = asked.toLowerCase()
   const order = !id
     ? options.at(0)
     : (options.find((o) => o.id === id) ??
       (isUuid(id)
-        ? (await ordersQuery(and(eq(orders.id, id), own))).at(0)
+        ? (await found(and(eq(orders.id, id), own))).at(0)
         : undefined))
   if (!order) return { options, order: null, preview: null }
 
@@ -200,7 +213,7 @@ export async function reportPreview(asked: string) {
     ? { state: 'empty' }
     : rows > MAX_REPORT_ROWS
       ? { state: 'long', rows }
-      : { state: 'ready', data }
+      : { state: 'ready', data: deals ? data : hideDeal(data) }
   return { options, order, preview }
 }
 

@@ -4,6 +4,7 @@ import { useRef, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { ClipboardList } from 'lucide-react'
+import { linkButton } from '@/components/errors/ErrorScreen'
 import { Pager } from '@/components/orders/Pager'
 import { ReportsBlock } from '@/components/reports/ReportsBlock'
 import { Badge } from '@/components/ui/Badge'
@@ -15,7 +16,7 @@ import type { ReportRow } from '@/lib/data/clientReports'
 import type { Delivery, DeliveryOption } from '@/lib/data/deliveries'
 import { draftWithin } from '@/lib/draft'
 import { formatSum } from '@/lib/forms'
-import { can, type Role } from '@/lib/roles'
+import { can, grantOf, type Role } from '@/lib/roles'
 import { useLeaveGuard } from '@/lib/useLeaveGuard'
 import { useNow } from '@/lib/useNow'
 import { ObligationCard } from './ObligationCard'
@@ -179,6 +180,16 @@ export function DeliveryView({
               createLabel="Сформировать отчёт"
             />
           )}
+          {!d.single &&
+            !d.orderId &&
+            grantOf(role, 'reports.preview') === 'all' && (
+              <Link
+                href={`/reports?${new URLSearchParams({ order: d.key })}`}
+                className={linkButton(true)}
+              >
+                Сформировать отчёт
+              </Link>
+            )}
           {contracts.length > 0 && can({ role }, 'reports.read') && (
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-soft">
               Отчёт по броням без заказа формируют в договоре:

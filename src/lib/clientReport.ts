@@ -292,6 +292,18 @@ export const hideMoney = (data: ReportData): ReportData => ({
   services: data.services.map((s) => ({ ...s, amount: undefined })),
 })
 
+/**
+ * Отчёт для того, кому закрыты сделки клиента: без сумм, договора, агентства,
+ * номера заказа и названий пакетов.
+ */
+export const hideDeal = (data: ReportData): ReportData => ({
+  ...hideMoney(data),
+  contract: '',
+  order: null,
+  agency: undefined,
+  services: data.services.map((s) => ({ ...s, amount: undefined, pack: '' })),
+})
+
 export type ReportState = 'live' | 'expired' | 'revoked'
 
 /** Открывается ли ссылка. В сам момент срока — уже нет. */

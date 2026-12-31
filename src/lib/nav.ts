@@ -12,8 +12,6 @@ import {
 } from 'lucide-react'
 import { can, type Right, type Role } from './roles'
 
-export { HOME } from './routes'
-
 export interface NavTab {
   href: string
   label: string
@@ -39,7 +37,7 @@ const ORDERS_ENTRIES: NavTab[] = [
 ]
 
 export const SETTINGS_TABS: NavTab[] = [
-  { href: '/settings', label: 'Правила', right: 'journal.read' },
+  { href: '/settings', label: 'Правила', right: 'rules.read' },
   { href: '/staff', label: 'Сотрудники', right: 'staff.write' },
   { href: '/staff/roles', label: 'Роли и права', right: 'staff.write' },
   { href: '/journal', label: 'Журнал изменений', right: 'journal.read' },
@@ -102,7 +100,7 @@ export const NAV: NavItem[] = [
     label: 'Отчёты',
     description: 'Отчёты клиентам и ссылки на них',
     icon: FileChartColumn,
-    right: 'reports.read',
+    right: 'reports.preview',
   },
   {
     ...SETTINGS_TABS[0],
@@ -113,14 +111,33 @@ export const NAV: NavItem[] = [
   },
 ]
 
+/**
+ * Роли, чьё меню короче их прав, — как в прототипе MEDIA ADS. Первым стоит
+ * стартовый раздел. Доступ это не закрывает: ссылки изнутри разделов ведут и на
+ * страницы, которых в меню нет, их открывают по праву.
+ */
+const MENU: Partial<Record<Role, string[]>> = {
+  finance: ['/orders/finance', '/orders'],
+  editor: ['/facts'],
+  data: ['/facts', '/reports'],
+}
+
 /** Разделы меню. */
-export const navFor = (role: Role | undefined): NavItem[] =>
-  NAV.flatMap((item) => {
+export const navFor = (role: Role | undefined): NavItem[] => {
+  const menu = role && MENU[role]
+  const items = menu
+    ? menu.flatMap((href) => NAV.find((item) => item.href === href) ?? [])
+    : NAV
+  return items.flatMap((item) => {
     const open = (item.tabs ?? [item]).find(
       (t) => role && can({ role }, t.right),
     )
     return open ? [{ ...item, href: open.href, right: open.right }] : []
   })
+}
+
+/** Стартовый раздел роли — первый в её меню. */
+export const homeOf = (role: Role) => navFor(role)[0].href
 
 /** Право, с которым открывают страницу раздела. */
 export const sectionRight = (href: string): Right | undefined =>
