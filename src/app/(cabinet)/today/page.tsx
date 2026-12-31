@@ -12,7 +12,7 @@ import { formatOptions } from '@/lib/data/formats'
 import { ordersMoney } from '@/lib/data/plans'
 import { workday } from '@/lib/data/today'
 import { can, grantOf } from '@/lib/roles'
-import { humanDate, todayTashkent } from '@/lib/week'
+import { TIME_ZONE, humanDate, todayTashkent } from '@/lib/week'
 import { NewOrderAction } from '../orders/NewOrderAction'
 
 export const metadata: Metadata = { title: 'Главная' }
@@ -42,7 +42,7 @@ export default function Page() {
 
 async function TodayLine() {
   await requireSection('/today')
-  return `${humanDate(todayTashkent())} · Asia/Tashkent`
+  return `${humanDate(todayTashkent())} · ${TIME_ZONE}`
 }
 
 async function Today() {

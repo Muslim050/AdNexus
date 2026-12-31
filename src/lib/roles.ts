@@ -264,7 +264,7 @@ export const RIGHTS = {
     all: COMMERCE,
   },
   'journal.read': {
-    label: 'Смотреть журнал изменений',
+    label: 'Смотреть правила площадки и журнал изменений',
     all: COMMERCE,
   },
   'staff.write': {

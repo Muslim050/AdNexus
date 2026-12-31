@@ -39,6 +39,7 @@ const ORDERS_ENTRIES: NavTab[] = [
 ]
 
 export const SETTINGS_TABS: NavTab[] = [
+  { href: '/settings', label: 'Правила', right: 'journal.read' },
   { href: '/staff', label: 'Сотрудники', right: 'staff.write' },
   { href: '/staff/roles', label: 'Роли и права', right: 'staff.write' },
   { href: '/journal', label: 'Журнал изменений', right: 'journal.read' },
@@ -106,7 +107,7 @@ export const NAV: NavItem[] = [
   {
     ...SETTINGS_TABS[0],
     label: 'Настройки',
-    description: 'Сотрудники, роли и журнал изменений',
+    description: 'Правила площадки, сотрудники, роли и журнал изменений',
     icon: SlidersHorizontal,
     tabs: SETTINGS_TABS,
   },

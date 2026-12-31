@@ -171,8 +171,9 @@ describe('права ролей', () => {
       assert.deepEqual(sections(role), common, role)
     }
     // «Настройки» ведут на первую доступную страницу раздела.
-    assert.deepEqual(sections('admin'), [...common, '/staff'])
-    assert.deepEqual(sections('director'), [...common, '/journal'])
+    for (const role of ['admin', 'director'] as const) {
+      assert.deepEqual(sections(role), [...common, '/settings'], role)
+    }
     assert.deepEqual(navFor(undefined), [])
   })
 
@@ -187,6 +188,7 @@ describe('права ролей', () => {
       ['/orders/finance', 'Финансы'],
       ['/orders/finance/import', 'Финансы'],
       ['/reports', 'Отчёты'],
+      ['/settings', 'Настройки'],
       ['/staff', 'Настройки'],
       ['/staff/roles', 'Настройки'],
       ['/journal', 'Настройки'],
@@ -211,6 +213,7 @@ describe('права ролей', () => {
   })
 
   it('страницы «Настроек» открывают по своим правам', () => {
+    assert.equal(sectionRight('/settings'), 'journal.read')
     assert.equal(sectionRight('/staff'), 'staff.write')
     assert.equal(sectionRight('/journal'), 'journal.read')
     assert.equal(sectionRight('/orders/finance'), 'money.read')

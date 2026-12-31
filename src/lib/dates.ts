@@ -1,3 +1,5 @@
+import { TIME_ZONE } from './week'
+
 /** 'YYYY-MM-DD' → 'дд.мм.гггг' без часовых поясов: дата календарная. */
 export function formatDay(value: string | null | undefined): string {
   if (!value) return '—'
@@ -16,7 +18,7 @@ export function formatPeriod(
 /** Момент создания по Ташкенту: серверы Vercel живут в UTC. */
 export function formatMoment(value: Date | string): string {
   return new Date(value).toLocaleString('ru-RU', {
-    timeZone: 'Asia/Tashkent',
+    timeZone: TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
