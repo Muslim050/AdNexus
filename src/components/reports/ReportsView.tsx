@@ -1,8 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
 import { FileChartColumn } from 'lucide-react'
 import { ListSearch } from '@/components/advertisers/ListSearch'
 import { linkButton } from '@/components/errors/ErrorScreen'
@@ -11,6 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/lib/cn'
 import type { ReportRow } from '@/lib/data/clientReports'
 import { ReportItem } from './ReportsBlock'
+import { useReportsNav } from './ReportsNav'
 
 interface Props {
   rows: ReportRow[]
@@ -30,10 +30,8 @@ export function ReportsView({
   query,
   canEdit,
 }: Props) {
-  const router = useRouter()
-  const pathname = usePathname()
+  const { pending, go: navigate } = useReportsNav()
   const heading = useRef<HTMLHeadingElement>(null)
-  const [pending, start] = useTransition()
   const [q, setQ] = useState(query)
   // Запрос в адресе сменили не отсюда («Назад», вкладка) — поле идёт за ним.
   const [sent, setSent] = useState(query)
@@ -43,12 +41,10 @@ export function ReportsView({
   }
 
   const go = (next: { q: string; page?: number }) => {
-    const params = new URLSearchParams()
     const value = next.q.trim().slice(0, 100)
     setSent(value)
-    if (value) params.set('q', value)
-    if (next.page && next.page > 1) params.set('page', String(next.page))
-    start(() => router.replace(`${pathname}?${params}`, { scroll: false }))
+    const page = next.page && next.page > 1 ? String(next.page) : ''
+    navigate({ q: value, page }, 'replace')
   }
 
   // Поиск по мере ввода, с небольшой паузой. Ушли со страницы — не ищем.
@@ -88,13 +84,13 @@ export function ReportsView({
       />
       {rows.length > 0 && (
         <>
-          <h2
+          <h3
             ref={heading}
             tabIndex={-1}
-            className="mb-3 font-display text-lg font-bold text-ink outline-none"
+            className="mb-3 font-display text-[15px] font-bold text-ink outline-none"
           >
             {query ? 'Найдено' : 'Всего'}: {total}
-          </h2>
+          </h3>
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {rows.map((r) => (
               <ReportItem

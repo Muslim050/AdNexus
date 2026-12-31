@@ -4,11 +4,16 @@ export function SwitchRow({
   label,
   hint,
   defaultChecked,
+  checked,
+  onChange,
 }: {
   name: string
   label: string
   hint?: string
   defaultChecked?: boolean
+  /** Управляемый режим — вместе с onChange. */
+  checked?: boolean
+  onChange?: (checked: boolean) => void
 }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-line bg-paper/60 px-4 py-3">
@@ -23,6 +28,8 @@ export function SwitchRow({
         role="switch"
         name={name}
         defaultChecked={defaultChecked}
+        checked={checked}
+        onChange={onChange && ((e) => onChange(e.target.checked))}
         className="peer sr-only"
       />
       <span

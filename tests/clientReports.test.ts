@@ -12,6 +12,7 @@ import {
   REPORTS_PAGE_SIZE,
   listReports,
   publicReport,
+  reportPreview,
   reportsOf,
   type ReportTarget,
 } from '@/lib/data/clientReports'
@@ -20,6 +21,7 @@ import { encodeSession, sign } from '@/lib/token'
 import {
   agency,
   as,
+  assign,
   brand,
   changesNothing,
   day,
@@ -76,6 +78,72 @@ async function reported(more = {}) {
   const [report] = await list(own)
   return { own, booking, report }
 }
+
+describe('reportPreview', () => {
+  const look = (who: typeof manager, id = '') =>
+    as(who, () => reportPreview(id))
+
+  it('совпадает с отчётом, который создадут по этому заказу', async () => {
+    const own = await brand()
+    const plan = await placed(own, manager, [
+      slot(await format(), day(2)),
+      service(await format({ kind: 'service' })),
+    ])
+    const { order, preview } = await changesNothing(() =>
+      look(manager, plan.id.toUpperCase()),
+    )
+    assert.equal(order?.id, plan.id)
+    assert.ok(preview?.state === 'ready')
+    succeeded(await create(form({ orderId: plan.id }, { withMoney: 'on' })))
+    const [report] = await as(manager, () => reportsOf({ orderId: plan.id }))
+    const { data } = (await openHref(report.href))!
+    assert.deepEqual({ ...preview.data, takenAt: '' }, { ...data, takenAt: '' })
+  })
+
+  it('без выбора — самый новый заказ', async () => {
+    const own = await brand()
+    await placed(own, manager, [slot(await format(), day(3))])
+    const last = await placed(own, manager, [slot(await format(), day(3))])
+    const { options, order } = await look(viewer)
+    assert.equal(order?.id, last.id)
+    assert.equal(options[0].id, last.id)
+  })
+
+  it('чужой заказ менеджеру не виден, мусор — «не найден»', async () => {
+    const own = await brand()
+    const plan = await placed(own, manager, [slot(await format(), day(4))])
+    await assign(own, await person('manager'))
+    assert.equal((await look(viewer, plan.id)).order?.id, plan.id)
+    for (const id of [plan.id, crypto.randomUUID(), 'мусор']) {
+      const { options, order, preview } = await look(manager, id)
+      assert.deepEqual([order, preview], [null, null])
+      assert.ok(!options.some((o) => o.id === plan.id))
+    }
+    await forbidden(await person('editor'), () => reportPreview(plan.id))
+    await forbidden(await person('advertiser', own.id), () =>
+      reportPreview(plan.id),
+    )
+  })
+
+  it('только заявки — показывать нечего; 301 строка — слишком длинный', async () => {
+    const own = await brand()
+    const plan = await placed(own, manager, [slot(await format(), day(5))])
+    const mine = sql`order_item_id in (select i.id from order_items i where i.order_id = ${plan.id}::uuid)`
+    await getDb().execute(
+      sql`insert into bookings (date, time, format_id, status, amount, advertiser_id, contract_id, campaign_name, created_by, order_item_id)
+        select b.date + n, b.time, b.format_id, b.status, b.amount, b.advertiser_id, b.contract_id, b.campaign_name, b.created_by, b.order_item_id
+        from bookings b, generate_series(1, ${MAX_REPORT_ROWS}::int) n where ${mine}`,
+    )
+    assert.deepEqual((await look(manager, plan.id)).preview, {
+      state: 'long',
+      rows: MAX_REPORT_ROWS + 1,
+    })
+    await getDb().execute(
+      sql`update bookings set status = 'sent' where ${mine}`,
+    )
+    assert.deepEqual((await look(manager, plan.id)).preview, { state: 'empty' })
+  })
+})
 
 describe('createReport', () => {
   it('суммы сходятся с «Финансами»', async () => {
