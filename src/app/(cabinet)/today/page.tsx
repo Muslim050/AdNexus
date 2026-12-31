@@ -9,8 +9,11 @@ import { advertiserOptions } from '@/lib/data/advertisers'
 import { managerOptions } from '@/lib/data/bookings'
 import { contractOptions } from '@/lib/data/contracts'
 import { formatOptions } from '@/lib/data/formats'
+import { ordersMoney } from '@/lib/data/plans'
 import { workday } from '@/lib/data/today'
-import { can } from '@/lib/roles'
+import { can, grantOf } from '@/lib/roles'
+import { humanDate, todayTashkent } from '@/lib/week'
+import { NewOrderAction } from '../orders/NewOrderAction'
 
 export const metadata: Metadata = { title: 'Главная' }
 
@@ -18,9 +21,18 @@ export default function Page() {
   return (
     <>
       <PageHeader
-        title="Главная"
-        subtitle="Публикации на сегодня и то, что нужно сделать до выхода."
-      />
+        title="Рабочий день"
+        // Дата известна только на запросе, заголовок готов сразу.
+        subtitle={
+          <Suspense fallback={'\u00a0'}>
+            <TodayLine />
+          </Suspense>
+        }
+      >
+        <Suspense>
+          <NewOrderAction />
+        </Suspense>
+      </PageHeader>
       <Suspense fallback={<Loader />}>
         <Today />
       </Suspense>
@@ -28,16 +40,23 @@ export default function Page() {
   )
 }
 
+async function TodayLine() {
+  await requireSection('/today')
+  return `${humanDate(todayTashkent())} · Asia/Tashkent`
+}
+
 async function Today() {
   const user = await requireSection('/today')
   const canManage = can(user, 'bookings.write')
-  const [{ today, rows }, formats, managers, advertisers, contracts] =
+  const [{ today, rows }, formats, managers, advertisers, contracts, money] =
     await Promise.all([
       workday(),
       formatOptions(),
       canManage ? managerOptions() : Promise.resolve([]),
       canManage ? advertiserOptions() : Promise.resolve([]),
       canManage ? contractOptions() : Promise.resolve([]),
+      // Выручка всех клиентов — тем, кто за неё отвечает.
+      grantOf(user.role, 'orders.write') === 'all' ? ordersMoney() : null,
     ])
 
   return (
@@ -48,6 +67,7 @@ async function Today() {
       managers={managers}
       advertisers={placeable(advertisers, contracts)}
       contracts={contracts}
+      money={money}
       role={user.role}
       currentUserId={user.id}
     />
