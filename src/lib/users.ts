@@ -1,5 +1,5 @@
 import 'server-only'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { AdvertiserKind, AdvertiserStatus } from './advertisers'
 import { getDb } from '@/db'
 import { advertisers, users } from '@/db/schema'
@@ -59,4 +59,24 @@ export async function getUserById(id: string): Promise<SessionUser | null> {
   return row && canSignIn(row.user, row.brand)
     ? toSessionUser(row.user, row.kind)
     : null
+}
+
+/**
+ * Бренд для «Роль (демо): Рекламодатель»: выбранный раньше, пока он действует,
+ * иначе — у кого больше броней.
+ */
+export async function demoBrand(
+  chosen: string | null = null,
+): Promise<string | null> {
+  const [found] = await getDb()
+    .select({ id: advertisers.id })
+    .from(advertisers)
+    .where(and(eq(advertisers.kind, 'brand'), eq(advertisers.status, 'active')))
+    .orderBy(
+      sql`(advertisers.id::text = ${chosen ?? ''}) desc`,
+      sql`(select count(*) from bookings b where b.advertiser_id = advertisers.id) desc`,
+      advertisers.id,
+    )
+    .limit(1)
+  return found?.id ?? null
 }

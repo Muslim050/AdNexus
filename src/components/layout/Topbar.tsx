@@ -14,9 +14,12 @@ const WORKSPACE = 'Daryo.uz'
 /** Белая полоса над страницей: площадка, колокольчик и профиль. */
 export function Topbar({
   bell,
+  roleSwitch,
 }: {
   /** Колокольчик — только у тех, кому есть что разбирать. */
   bell?: ReactNode
+  /** «Роль (демо)» — только у администратора. */
+  roleSwitch?: ReactNode
 }) {
   const user = useSessionUser()
   const [menu, setMenu] = useState(false)
@@ -56,6 +59,7 @@ export function Topbar({
 
         {/* Не хватило места — сжимается имя, а не вылезает вся шапка. */}
         <div className="ml-auto flex min-w-0 items-center gap-1">
+          {roleSwitch}
           {bell}
 
           <div

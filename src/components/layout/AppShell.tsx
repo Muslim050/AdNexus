@@ -13,9 +13,11 @@ import { BottomNav, Sidebar } from './Navigation'
 export function AppShell({
   children,
   bell,
+  roleSwitch,
 }: {
   children: ReactNode
   bell?: ReactNode
+  roleSwitch?: ReactNode
 }) {
   const pathname = usePathname()
   // Календарю с панелями нужна вся ширина, иначе дни недели узкие. На широком
@@ -32,7 +34,7 @@ export function AppShell({
           wide && 'wide:h-dvh wide:min-h-[640px]',
         )}
       >
-        <Topbar bell={bell} />
+        <Topbar bell={bell} roleSwitch={roleSwitch} />
 
         <main
           className={cn(

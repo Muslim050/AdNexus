@@ -13,6 +13,8 @@ export interface SessionPayload {
 }
 
 export const SESSION_COOKIE = 'adnexus_session'
+/** Роль, под которой администратор смотрит кабинет. */
+export const VIEW_ROLE_COOKIE = 'adnexus_view_role'
 /** Неделя. */
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7
 

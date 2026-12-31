@@ -3,8 +3,8 @@ import { cache } from 'react'
 import { redirect } from 'next/navigation'
 import { HOME, sectionRight } from './nav'
 import { can, type Right, type SessionUser } from './roles'
-import { getSession } from './session'
-import { getUserById } from './users'
+import { getSession, getViewRole } from './session'
+import { demoBrand, getUserById } from './users'
 
 /*
   Слой доступа (DAL): каждая страница и каждое действие кабинета проходит
@@ -12,13 +12,33 @@ import { getUserById } from './users'
   удалённый пользователь теряет доступ сразу, даже с живой cookie.
 */
 
-/** Текущий пользователь или null. Один запрос к БД на рендер. */
-export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+/** Кто вошёл, со своей ролью из базы. Права — у `getCurrentUser`. */
+export const getAccount = cache(async (): Promise<SessionUser | null> => {
   const session = await getSession()
   if (!session) return null
-  const user = await getUserById(session.sub)
   // Роль берём из базы, а не из cookie: её могли сменить после входа.
-  return user
+  return getUserById(session.sub)
+})
+
+/** Переключать роль может только администратор: любая другая — уже его. */
+export const canSwitchRole = (account: SessionUser | null) =>
+  account?.role === 'admin'
+
+/**
+ * Текущий пользователь или null. Администратор мог выбрать «Роль (демо)»: тогда
+ * это он же, но с её правами. Так все проверки кабинета видят одну роль.
+ */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const account = await getAccount()
+  if (!account || !canSwitchRole(account)) return account
+  const view = await getViewRole()
+  if (!view || view.role === account.role) return account
+  const { role, brandId } = view
+  return {
+    ...account,
+    role,
+    advertiserId: role === 'advertiser' ? await demoBrand(brandId) : null,
+  }
 })
 
 /** Пользователь обязателен — иначе на вход. */
