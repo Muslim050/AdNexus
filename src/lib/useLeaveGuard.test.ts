@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { leavingLink } from './useLeaveGuard'
+import { leaveAnswer, leavingLink } from './useLeaveGuard'
 
 const here = {
   origin: 'https://a.uz',
@@ -75,4 +75,20 @@ it('клик мимо ссылок ничего не спрашивает', () =
   }
   assert.equal(leavingLink({ ...plain, target }, here), null)
   assert.equal(leavingLink({ ...plain, target: null }, here), null)
+})
+
+it('не спрашивали — остаётся; спросили — как ответит', async () => {
+  const answer = leaveAnswer()
+  assert.equal(await answer.staying(), true)
+  for (const leaving of [false, true]) {
+    let reply!: (leaving: boolean) => void
+    answer.ask(new Promise((resolve) => (reply = resolve)))
+    let known: boolean | undefined
+    const waiting = answer.staying().then((stays) => (known = stays))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.equal(known, undefined)
+    reply(leaving)
+    await waiting
+    assert.equal(known, !leaving)
+  }
 })

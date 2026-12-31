@@ -152,7 +152,7 @@ function OrderForm({
   const staying = useLeaveGuard(formRef, {
     off: !!state.ok,
     body: sending
-      ? 'Заказ ещё отправляется. Если сервер его не примет, введённое пропадёт.'
+      ? 'Заказ уже отправлен, итог придёт уведомлением. Если сервер его не примет, введённое пропадёт.'
       : 'Введённое в заказ пропадёт.',
   })
   // Без `useActionState`: пока идёт его действие, React придерживает и переходы,
@@ -161,7 +161,13 @@ function OrderForm({
     if (inFlight.current) return
     inFlight.current = true
     setSending(true)
-    const fields = { advertiserId, contractId, campaignName, paymentDue: due }
+    const fields = {
+      advertiserId,
+      contractId,
+      campaignName,
+      paymentDue: due,
+      reason,
+    }
     try {
       const result = await submitOrder({
         send: () => safeAction(createOrder({}, fd), LOST),
@@ -260,7 +266,13 @@ function OrderForm({
     state.sent,
     {
       positions,
-      fields: { advertiserId, contractId, campaignName, paymentDue: due },
+      fields: {
+        advertiserId,
+        contractId,
+        campaignName,
+        paymentDue: due,
+        reason,
+      },
     },
     check,
   )

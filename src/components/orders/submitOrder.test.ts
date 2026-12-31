@@ -79,6 +79,27 @@ it('отказ после ухода виден уведомлением: фор
   }
 })
 
+it('сервер отправил на вход: ушедшему говорим, что заказа нет', async () => {
+  for (const [stays, seen] of [
+    [true, []],
+    [false, ['Заказ не оформлен: нет доступа. Войдите в кабинет заново.']],
+  ] as const) {
+    const log: string[] = []
+    const login = new Error('NEXT_REDIRECT')
+    const done = submitOrder({
+      send: () => Promise.reject(login),
+      here: async () => stays,
+      toast: { success: () => {}, error: (text) => log.push(text) },
+      open: () => {},
+      reset: () => {},
+      recheck: () => {},
+    })
+    // Переход на вход остаётся за Next.
+    await assert.rejects(done, login)
+    assert.deepEqual(log, seen)
+  }
+})
+
 it('ответ пришёл, пока спрашиваем об уходе: ждём, что решит человек', async () => {
   for (const [stays, seen] of [
     [true, ['карточка 7']],

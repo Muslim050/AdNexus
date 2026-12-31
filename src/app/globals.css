@@ -265,7 +265,8 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Поле с фокусом не должно остаться под полосой «К оплате» нового заказа. */
+  /* Поле с фокусом не должно остаться под полосой «К оплате» на странице
+     нового заказа. */
   @media (width < 78rem) {
     html:has([data-order-bar]) {
       scroll-padding-bottom: 11rem;

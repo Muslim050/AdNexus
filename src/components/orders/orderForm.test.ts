@@ -587,7 +587,7 @@ describe('проверка и цена', () => {
     orderMoney(positions.map((p) => positionQuote(p, catalog, discount)))
 
   it('прайс − скидка + своя цена = к оплате', () => {
-    const zero = { price: 0, discount: 0, manual: 0, total: 0 }
+    const zero = { price: null, discount: 0, manual: 0, total: 0 }
     assert.deepEqual(money([]), { ...zero, counted: 0, uncounted: 0 })
     assert.deepEqual(money([emptyPosition(0)]), {
       ...zero,
@@ -619,7 +619,17 @@ describe('проверка и цена', () => {
       counted: 4,
       uncounted: 1,
     })
-    assert.equal(all.price - all.discount + all.manual, all.total)
+    assert.equal(all.price! - all.discount + all.manual, all.total)
+  })
+
+  it('цены на дату нет, вписана своя: прайс неизвестен, а не ноль', () => {
+    const p = ready(`format:${POST}`, { amount: '500' })
+    const early = {
+      ...p,
+      slots: p.slots.map((s) => ({ ...s, date: '2026-12-31' })),
+    }
+    const { price, total } = money([early])
+    assert.deepEqual([price, total], [null, 500])
   })
 
   it('копейки в строках сходятся с итогом', () => {

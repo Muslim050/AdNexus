@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import { useRouter } from 'next/navigation'
 import { useConfirm } from '@/components/ui/Confirm'
 import { hasDraft } from './draft'
@@ -42,6 +42,18 @@ export function leavingLink(
   return link.pathname + link.search + link.hash
 }
 
+/** Остаётся ли человек на странице. Открыт вопрос — ждём, что он ответит. */
+export function leaveAnswer() {
+  let answer = Promise.resolve(true)
+  return {
+    /** Спросили; ответ — уходит ли. */
+    ask: (leaving: Promise<boolean>) => {
+      answer = leaving.then((sure) => !sure)
+    },
+    staying: () => answer,
+  }
+}
+
 /**
  * Страница с формой не уходит молча с введёнными данными — как боковая панель.
  * Клик по ссылке спрашивает сам, закрытие вкладки — браузер. Кнопку «Назад»
@@ -51,7 +63,7 @@ export function useLeaveGuard(
   form: RefObject<HTMLFormElement | null>,
   { off, body }: { off: boolean; body: string },
 ) {
-  const answer = useRef(Promise.resolve(true))
+  const [answer] = useState(leaveAnswer)
   const confirm = useConfirm()
   const router = useRouter()
   useEffect(() => {
@@ -70,7 +82,7 @@ export function useLeaveGuard(
         body,
         confirmText: 'Уйти',
       })
-      answer.current = asked.then((leaving) => !leaving)
+      answer.ask(asked)
       if (await asked) router.push(href)
     }
     window.addEventListener('beforeunload', onUnload)
@@ -80,7 +92,6 @@ export function useLeaveGuard(
       window.removeEventListener('beforeunload', onUnload)
       document.removeEventListener('click', onClick, true)
     }
-  }, [form, off, body, confirm, router])
-  /** Остаётся ли человек: открыт вопрос — ждём, что он ответит. */
-  return useCallback(() => answer.current, [])
+  }, [form, off, body, answer, confirm, router])
+  return answer.staying
 }

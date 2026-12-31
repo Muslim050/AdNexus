@@ -459,7 +459,10 @@ export function orderMoney(quotes: (Quote | null)[]) {
     toCents(counted.reduce((n, q) => n + of(q), 0))
   const extra = (q: (typeof counted)[number]) => q.amount - (q.price ?? 0)
   return {
-    price: sum((q) => q.price ?? 0),
+    /** null — цены нет ни у одной позиции. */
+    price: counted.some((q) => q.price !== null)
+      ? sum((q) => q.price ?? 0)
+      : null,
     /** Скидка договора суммой. */
     discount: sum((q) => (q.discount > 0 ? -extra(q) : 0)),
     /** Насколько вписанные суммы отличаются от прайса. */

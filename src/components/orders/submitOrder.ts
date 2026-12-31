@@ -30,7 +30,17 @@ export async function submitOrder({
   reset: () => void
   recheck: () => void
 }): Promise<FormState> {
-  const result = await send()
+  let result: FormState
+  try {
+    result = await send()
+  } catch (err) {
+    // Сервер отправил на вход: на этой странице переход сделает Next, а
+    // ушедший с неё иначе не узнал бы, что заказа нет.
+    if (!(await here())) {
+      toast.error('Заказ не оформлен: нет доступа. Войдите в кабинет заново.')
+    }
+    throw err
+  }
   const stays = await here()
   if (result.ok) {
     toast.success(result.message ?? 'Заказ оформлен')

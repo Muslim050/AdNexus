@@ -51,7 +51,10 @@ export function OrderPrice({
   return (
     <>
       <dl className="space-y-1.5 text-sm">
-        <Line label="Прайс" value={sum(money.price)} />
+        <Line
+          label="Прайс"
+          value={money.price === null ? '—' : solidSum(money.price)}
+        />
         <Line
           label="Скидка договора"
           value={
