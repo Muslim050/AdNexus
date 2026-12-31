@@ -93,7 +93,7 @@ export function ReportsView({
           >
             {query ? 'Найдено' : 'Всего'}: {total}
           </h2>
-          <ul className="divide-y divide-line border border-line bg-surface">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {rows.map((r) => (
               <ReportItem
                 key={r.id}

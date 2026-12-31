@@ -36,7 +36,7 @@ export function Tooltip({ label, children, className }) {
           <span
             role="tooltip"
             style={{ left: point.x, top: point.y }}
-            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-[calc(100%+8px)] whitespace-nowrap bg-forest px-2.5 py-1.5 text-[12px] font-semibold text-white shadow-lift"
+            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-[calc(100%+8px)] whitespace-nowrap rounded-md bg-forest px-2.5 py-1.5 text-[12px] font-semibold text-white shadow-lift"
           >
             {label}
             <span className="absolute left-1/2 top-full h-0 w-0 -translate-x-1/2 border-x-[5px] border-t-[5px] border-x-transparent border-t-forest" />

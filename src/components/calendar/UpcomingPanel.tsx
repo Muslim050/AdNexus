@@ -216,13 +216,13 @@ export function UpcomingPanel({
   return (
     <aside
       aria-label="Публикации списком"
-      className="flex max-h-[560px] flex-col border border-line bg-surface wide:absolute wide:inset-0 wide:max-h-none"
+      className="flex max-h-[560px] flex-col rounded-xl border border-line bg-surface wide:absolute wide:inset-0 wide:max-h-none"
     >
       <div className="space-y-2 border-b border-line px-3 py-3">
         <div
           role="group"
           aria-label="Период списка"
-          className="flex border border-ink/20"
+          className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-ink/20"
         >
           {MODES.map((m) => {
             const on =

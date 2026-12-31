@@ -1,102 +1,149 @@
 'use client'
 
+import { useState } from 'react'
 import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
-import { activeSection, navFor, sectionNo } from '@/lib/nav'
+import { Menu } from 'lucide-react'
+import { Logo } from '@/components/Logo'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/shadcn/popover'
 import { useSessionUser } from '@/components/session/SessionProvider'
 import { cn } from '@/lib/cn'
+import { HOME, activeSection, bottomNav, navFor } from '@/lib/nav'
 
-/** Разделы, доступные роли текущего пользователя, в порядке меню. */
-export function useNavItems() {
-  return navFor(useSessionUser()?.role)
+/** Разделы, доступные роли текущего пользователя, и открытый сейчас. */
+function useNav() {
+  const items = navFor(useSessionUser()?.role)
+  return { items, current: activeSection(items, usePathname()) }
 }
 
-/**
- * Разделы в строку, на тёмной шапке. Выбранный — светлый текст
- * с мятной планкой по нижнему краю шапки. Без номеров: девять разделов с ними
- * шире самой шапки.
- */
-export function DesktopNav() {
-  const items = useNavItems()
-  const current = activeSection(items, usePathname())
-
+/** Меню слева: держится на месте при прокрутке страницы. */
+export function Sidebar() {
+  const { items, current } = useNav()
   return (
-    <nav className="hidden h-full items-stretch xl:flex">
-      {items.map((it) => {
-        const active = it === current
-        return (
+    <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-forest px-3.5 py-6 text-white side:flex print:hidden">
+      <Link href={HOME} className="rounded-md px-2.5 focus-ring">
+        <Logo inverted />
+      </Link>
+      <p
+        id="nav-title"
+        className="mx-2.5 mb-2 mt-7 text-[10px] font-bold uppercase tracking-[0.12em] text-white/60"
+      >
+        Рабочее пространство
+      </p>
+      <nav aria-labelledby="nav-title" className="space-y-1">
+        {items.map((it) => (
           <Link
             key={it.href}
             href={it.href}
-            aria-current={active ? 'page' : undefined}
+            aria-current={it === current ? 'page' : undefined}
             className={cn(
-              'group relative flex items-center px-2.5 text-[13px] font-semibold transition-colors focus-ring',
-              active ? 'text-white' : 'text-white/70 hover:text-white',
+              'flex min-h-[42px] items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-ring',
+              it === current
+                ? 'bg-forest-soft text-white'
+                : 'text-white/75 hover:bg-forest-soft hover:text-white',
             )}
           >
-            <span className="whitespace-nowrap">{it.label}</span>
-            <NavBar active={active} />
+            <it.icon
+              size={19}
+              strokeWidth={1.6}
+              aria-hidden="true"
+              className="shrink-0"
+            />
+            <span className="min-w-0 flex-1">{it.label}</span>
+            <Pending />
           </Link>
-        )
-      })}
-    </nav>
+        ))}
+      </nav>
+    </aside>
   )
 }
 
-/** Планка под пунктом: мигает, пока раздел открывается, — клик виден сразу. */
-function NavBar({ active }: { active: boolean }) {
+/** Точка мигает, пока раздел открывается, — клик виден сразу. */
+function Pending() {
   const { pending } = useLinkStatus()
   return (
     <span
+      aria-hidden="true"
       className={cn(
-        'absolute inset-x-2.5 bottom-0 h-[3px] transition-colors',
-        active
-          ? 'bg-lime-300'
-          : pending
-            ? 'bg-lime-300/70 motion-safe:animate-pulse'
-            : 'bg-transparent group-hover:bg-white/15',
+        'h-1.5 w-1.5 shrink-0 rounded-full bg-lime-300',
+        pending ? 'motion-safe:animate-pulse' : 'invisible',
       )}
     />
   )
 }
 
-/** Мобильное меню: крупные строки-указатели на тёмном фоне. */
-export function MobileNav({ onNavigate }: { onNavigate: () => void }) {
-  const items = useNavItems()
-  const current = activeSection(items, usePathname())
+const TAB =
+  'flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-[10px] font-semibold transition-colors focus-ring'
+
+/** Панель снизу на телефоне: первые разделы и «Ещё» с остальными. */
+export function BottomNav() {
+  const { items, current } = useNav()
+  const [open, setOpen] = useState(false)
+  const { shown, more } = bottomNav(items)
+  const inMore = !!current && more.includes(current)
 
   return (
-    <nav className="border-b border-forest-line bg-forest px-5 pb-6 pt-2 shadow-lift">
-      {items.map((it, index) => {
-        const active = it === current
-        const Icon = it.icon
-        return (
-          <Link
-            key={it.href}
-            href={it.href}
-            onClick={onNavigate}
-            aria-current={active ? 'page' : undefined}
+    <nav
+      aria-label="Разделы"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface px-1 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 side:hidden print:hidden"
+    >
+      {shown.map((it) => (
+        <Link
+          key={it.href}
+          href={it.href}
+          aria-current={it === current ? 'page' : undefined}
+          className={cn(
+            TAB,
+            it === current ? 'text-indigo-500' : 'text-ink-muted',
+          )}
+        >
+          <it.icon size={21} strokeWidth={1.6} aria-hidden="true" />
+          <span className="max-w-full truncate">{it.label}</span>
+        </Link>
+      ))}
+      {more.length > 0 && (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger
             className={cn(
-              'group flex items-center gap-4 border-b border-forest-line py-4 transition-colors focus-ring',
-              active ? 'text-white' : 'text-white/70 hover:text-white',
+              TAB,
+              inMore || open ? 'text-indigo-500' : 'text-ink-muted',
             )}
           >
-            <span
-              className={cn(
-                'font-mono text-[11px] font-semibold',
-                active ? 'text-lime-300' : 'text-white/50',
-              )}
-            >
-              {sectionNo(index)}
-            </span>
-            <Icon size={18} strokeWidth={1.75} className="shrink-0" />
-            <span className="flex-1 font-display text-base font-semibold">
-              {it.label}
-            </span>
-            {active && <span className="h-2 w-2 bg-lime-300" />}
-          </Link>
-        )
-      })}
+            <Menu size={21} strokeWidth={1.6} aria-hidden="true" />
+            Ещё
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="end"
+            sideOffset={12}
+            className="w-60 gap-0.5 rounded-xl border border-line p-2 shadow-lift ring-0"
+          >
+            <PopoverTitle className="sr-only">Ещё разделы</PopoverTitle>
+            {more.map((it) => (
+              <Link
+                key={it.href}
+                href={it.href}
+                onClick={() => setOpen(false)}
+                aria-current={it === current ? 'page' : undefined}
+                className={cn(
+                  'flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-semibold focus-ring',
+                  it === current
+                    ? 'bg-indigo-50 text-indigo-500'
+                    : 'text-ink hover:bg-paper',
+                )}
+              >
+                <it.icon size={19} strokeWidth={1.6} aria-hidden="true" />
+                {it.label}
+              </Link>
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
     </nav>
   )
 }

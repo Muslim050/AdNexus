@@ -187,7 +187,7 @@ function Items({
               <li
                 key={r.key}
                 data-row={r.key}
-                className="space-y-3 border border-line bg-paper/70 p-3"
+                className="space-y-3 rounded-lg border border-line bg-paper/70 p-3"
               >
                 <Field
                   label={`Позиция ${i + 1}`}

@@ -27,7 +27,7 @@ export function OrderCards({
         return (
           <li
             key={b.id}
-            className="flex min-w-0 flex-col border border-line bg-surface"
+            className="flex min-w-0 flex-col rounded-xl border border-line bg-surface"
           >
             <button
               type="button"

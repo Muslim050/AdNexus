@@ -34,7 +34,7 @@ export function DropdownMenu({ items, trigger, align = 'right' }) {
       {open && (
         <div
           className={cn(
-            'absolute top-full z-20 mt-1 w-48 overflow-hidden border border-line border-t-[3px] border-t-indigo-500 bg-surface py-1 shadow-lift',
+            'absolute top-full z-20 mt-1 w-48 overflow-hidden rounded-xl border border-line border-t-[3px] border-t-indigo-500 bg-surface py-1 shadow-lift',
             align === 'right' ? 'right-0' : 'left-0',
           )}
         >

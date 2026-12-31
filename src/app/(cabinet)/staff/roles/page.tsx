@@ -32,7 +32,10 @@ async function Roles() {
     <>
       <dl className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {ROLES.map((role) => (
-          <div key={role} className="border border-line bg-surface p-4">
+          <div
+            key={role}
+            className="rounded-xl border border-line bg-surface p-4"
+          >
             <dt className="font-display text-[15px] font-bold text-ink">
               {ROLE_INFO[role].label}
             </dt>

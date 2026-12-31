@@ -85,7 +85,7 @@ export function CostsBlock({
                 .join(' · ')}
             </p>
           </div>
-          <ul className="divide-y divide-line border border-line bg-surface">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {costs.map((c) => (
               <Cost
                 key={c.id}

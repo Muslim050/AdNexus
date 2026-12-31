@@ -377,7 +377,7 @@ export function OrdersView({
       </div>
 
       {rows.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 border border-line bg-hatch px-5 py-14 text-center">
+        <div className="flex flex-col items-center gap-4 rounded-xl border border-line bg-hatch px-5 py-14 text-center">
           <p className="text-sm text-ink-muted">
             {filtered
               ? 'Под эти условия публикаций нет.'

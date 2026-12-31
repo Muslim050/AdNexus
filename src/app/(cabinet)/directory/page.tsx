@@ -135,7 +135,7 @@ async function Formats({
               return (
                 <article
                   key={f.id}
-                  className="flex flex-col border border-line bg-surface"
+                  className="flex flex-col rounded-xl border border-line bg-surface"
                 >
                   <FormatMedia
                     format={{
@@ -200,7 +200,7 @@ async function Formats({
                       </div>
                     )}
 
-                    <dl className="mt-auto grid grid-cols-2 gap-px border border-line bg-line [&>div:nth-last-child(2):nth-child(odd)]:col-span-2">
+                    <dl className="mt-auto grid grid-cols-2 gap-px rounded-xl overflow-hidden border border-line bg-line [&>div:nth-last-child(2):nth-child(odd)]:col-span-2">
                       {f.channel && <Stat label="Канал" value={f.channel} />}
                       {f.unit && <Stat label="Единица" value={f.unit} />}
                       {f.slotsPerUnit > 1 && (
@@ -310,7 +310,7 @@ function CategoryLink({
       scroll={false}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-9 items-center gap-2 border px-3 text-[13px] font-semibold transition-colors focus-ring',
+        'flex h-9 items-center gap-2 rounded-md border px-3 text-[13px] font-semibold transition-colors focus-ring',
         active
           ? 'border-forest bg-forest text-white'
           : 'border-ink/20 text-ink-soft hover:border-ink hover:text-ink',

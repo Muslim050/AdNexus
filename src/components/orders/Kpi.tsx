@@ -19,7 +19,7 @@ export function Kpi({
     // На телефоне — строкой: подпись и цифра, чтобы список начинался выше.
     <div
       className={cn(
-        'flex items-start gap-3 border px-4 py-2.5 sm:py-3.5',
+        'flex items-start gap-3 rounded-xl border px-4 py-2.5 sm:py-3.5',
         alert ? 'border-warning/30 bg-warning/8' : 'border-line bg-surface',
       )}
     >

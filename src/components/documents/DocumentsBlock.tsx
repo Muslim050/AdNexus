@@ -90,7 +90,7 @@ export function DocumentsBlock({
             : 'Документов пока нет. Их создают в карточке заказа'}
         </p>
       ) : (
-        <ul className="divide-y divide-line border border-line bg-surface">
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
           {documents.map((d) => (
             <Document
               key={d.id}

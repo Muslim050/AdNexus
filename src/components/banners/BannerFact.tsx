@@ -265,7 +265,7 @@ function FactForm({
       ref={formRef}
       onSubmit={submit}
       noValidate
-      className="space-y-4 border border-indigo-200 bg-indigo-50/50 p-4"
+      className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"
     >
       <input type="hidden" name="serviceId" value={banner.id} />
       <input type="hidden" name="requestKey" value={requestKey} />

@@ -7,7 +7,7 @@ import { hiddenMoney } from '@/lib/visibility'
 
 export function OrderStatus({ status }: { status: BookingStatus }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 border border-line px-2 py-1 text-xs font-semibold text-ink">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-line px-2 py-1 text-xs font-semibold text-ink">
       <span
         className="h-2 w-2"
         style={{ background: BOOKING_STATUS[status].dot }}

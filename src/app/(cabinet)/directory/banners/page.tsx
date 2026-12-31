@@ -59,7 +59,7 @@ async function Pools() {
         {pools.map((p) => (
           <article
             key={p.id}
-            className="flex flex-col gap-4 border border-line bg-surface p-4"
+            className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4"
           >
             <div className="flex items-start justify-between gap-3">
               <h3 className="min-w-0 font-display text-[17px] font-bold leading-snug text-ink [overflow-wrap:anywhere]">
@@ -67,7 +67,7 @@ async function Pools() {
               </h3>
               {!p.isActive && <Badge tone="muted">Отключено</Badge>}
             </div>
-            <dl className="grid grid-cols-1 gap-px border border-line bg-line">
+            <dl className="grid grid-cols-1 gap-px rounded-xl overflow-hidden border border-line bg-line">
               <Stat
                 label="Продукты"
                 value={

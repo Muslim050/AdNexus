@@ -46,13 +46,13 @@ export function Bell({ items }: { items: AttentionItem[] | null }) {
               ? `Ваши дела: ${total}`
               : 'Дел нет'
         }
-        className="relative flex h-10 w-10 shrink-0 items-center justify-center text-white/70 transition-colors hover:bg-white/5 hover:text-white data-popup-open:bg-white/5 data-popup-open:text-white focus-ring"
+        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-paper hover:text-ink data-popup-open:bg-paper data-popup-open:text-ink focus-ring"
       >
         <BellIcon size={18} aria-hidden="true" />
         {total > 0 && (
           <span
             aria-hidden="true"
-            className="absolute right-1 top-1 min-w-4 bg-lime-300 px-1 text-center font-mono text-[10px] font-bold leading-4 text-forest tnum"
+            className="absolute right-1 top-1 min-w-4 rounded-full bg-indigo-500 px-1 text-center font-mono text-[10px] font-bold leading-4 text-white tnum"
           >
             {total > 99 ? '99+' : total}
           </span>
@@ -61,9 +61,8 @@ export function Bell({ items }: { items: AttentionItem[] | null }) {
       <PopoverContent
         align="end"
         sideOffset={10}
-        className="w-[min(24rem,calc(100vw-1.5rem))] gap-0 rounded-none border border-line p-0 shadow-lift ring-0"
+        className="w-[min(24rem,calc(100vw-1.5rem))] gap-0 overflow-hidden rounded-xl border border-line p-0 shadow-lift ring-0"
       >
-        <div className="h-[3px] shrink-0 bg-indigo-500" />
         <PopoverTitle
           ref={heading}
           tabIndex={-1}
@@ -114,7 +113,7 @@ function Group({
   return (
     <section className="border-b border-line last:border-0">
       <div className="flex items-center gap-3 bg-paper/70 px-4 py-2">
-        <span className="min-w-8 bg-forest px-1.5 py-0.5 text-center font-mono text-xs font-bold text-white tnum">
+        <span className="min-w-8 rounded-sm bg-forest px-1.5 py-0.5 text-center font-mono text-xs font-bold text-white tnum">
           {it.count}
         </span>
         <h3 className="min-w-0 flex-1 text-[13px] font-semibold text-ink">

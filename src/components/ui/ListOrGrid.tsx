@@ -37,7 +37,7 @@ export function ViewSwitch({
       <div
         role="group"
         aria-label="Вид списка"
-        className="flex border border-ink/20 bg-surface"
+        className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-ink/20 bg-surface"
       >
         <Mode
           icon={List}

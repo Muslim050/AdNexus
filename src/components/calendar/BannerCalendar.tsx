@@ -72,11 +72,11 @@ export function BannerCalendar({
   const marked = places.some((p) => p.booked.some((s) => isMarked(s, today)))
 
   return (
-    <section className="min-w-0 border border-line bg-surface">
+    <section className="min-w-0 rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
         <Link
           href={bannersHref(today)}
-          className="flex h-9 items-center border border-ink/20 px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:px-4"
+          className="flex h-9 items-center rounded-md border border-ink/20 px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:px-4"
         >
           Сегодня
         </Link>
@@ -101,7 +101,7 @@ export function BannerCalendar({
         </h2>
         <Link
           href={calendarHref('month', anchor)}
-          className="flex h-9 items-center border border-ink/20 px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:ml-auto sm:px-4"
+          className="flex h-9 items-center rounded-md border border-ink/20 px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring sm:ml-auto sm:px-4"
         >
           К публикациям
         </Link>
@@ -266,7 +266,7 @@ function PlaceRow({
                   e.currentTarget.focus()
                   onOpen(sale.id)
                 }}
-                className="flex w-full min-w-0 items-start gap-1.5 border border-indigo-200 bg-indigo-50 px-3 py-2 text-left text-[13px] text-ink transition-colors hover:border-indigo-500 focus-ring lg:items-center lg:px-1.5 lg:py-1 lg:text-xs"
+                className="flex w-full min-w-0 items-start gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-left text-[13px] text-ink transition-colors hover:border-indigo-500 focus-ring lg:items-center lg:px-1.5 lg:py-1 lg:text-xs"
               >
                 {isMarked(sale, today) && (
                   <TriangleAlert

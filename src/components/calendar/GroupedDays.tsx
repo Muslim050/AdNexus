@@ -160,7 +160,7 @@ export function GroupedDays({
                     onClick={() => onBook(day)}
                     aria-label={`Забронировать слот: ${longDay(day)}`}
                     title="Забронировать слот"
-                    className="flex min-h-9 shrink-0 items-center justify-center border border-dashed border-ink/15 text-ink-muted transition-colors hover:border-indigo-500 hover:bg-indigo-50/70 hover:text-indigo-600 focus-ring"
+                    className="flex min-h-9 shrink-0 items-center justify-center rounded-md border border-dashed border-ink/15 text-ink-muted transition-colors hover:border-indigo-500 hover:bg-indigo-50/70 hover:text-indigo-600 focus-ring"
                   >
                     <Plus size={15} />
                   </button>

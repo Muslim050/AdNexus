@@ -2,7 +2,7 @@ import { Logo } from '@/components/Logo'
 import { cn } from '@/lib/cn'
 
 /**
- * Ожидание: знак AdNexus с подписью, под ней бежит изумрудная полоса
+ * Ожидание: название платформы, под ним бежит синяя полоса
  * по тонкой направляющей. `full` растягивает лоадер на весь экран — это вход
  * в платформу; без него лоадер занимает место содержимого, пока данные
  * раздела не пришли.
@@ -31,10 +31,10 @@ export function Loader({ label, full = false, className }) {
         className,
       )}
     >
-      <Logo size={52} />
+      <Logo size={30} className="items-center" />
 
       {/* Направляющая с бегущим отрезком. */}
-      <div className="relative h-[3px] w-48 overflow-hidden bg-ink/10">
+      <div className="relative h-[3px] w-48 overflow-hidden rounded-full bg-ink/10">
         <span className="absolute inset-y-0 left-0 w-2/5 animate-scan bg-indigo-500" />
       </div>
 

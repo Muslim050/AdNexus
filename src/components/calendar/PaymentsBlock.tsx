@@ -45,7 +45,7 @@ export function PaymentsBlock({
 
   return (
     <div className="space-y-4">
-      <dl className="grid gap-px border border-line bg-line sm:grid-cols-3">
+      <dl className="grid gap-px rounded-xl overflow-hidden border border-line bg-line sm:grid-cols-3">
         <Money
           label="Сумма"
           value={amount}
@@ -124,7 +124,7 @@ export function PaymentsBlock({
             Поступлений пока нет
           </p>
         ) : (
-          <ol className="divide-y divide-line border border-line">
+          <ol className="divide-y divide-line rounded-xl border border-line">
             {slot.payments.map((p, i) => (
               <PaymentRow
                 key={p.id}

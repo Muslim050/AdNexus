@@ -223,7 +223,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
       )}
       <fieldset
         disabled={busy === 'save'}
-        className="grid gap-4 border border-line bg-surface p-4 lg:grid-cols-[1fr_1fr_auto] lg:items-start"
+        className="grid gap-4 rounded-xl border border-line bg-surface p-4 lg:grid-cols-[1fr_1fr_auto] lg:items-start"
       >
         <Field
           label="Файл выписки"
@@ -270,7 +270,7 @@ export function StatementImport({ accounts }: { accounts: string[] }) {
       {preview && (
         <fieldset
           disabled={busy === 'save'}
-          className="space-y-3 border border-line bg-surface p-4"
+          className="space-y-3 rounded-xl border border-line bg-surface p-4"
         >
           <legend className="sr-only">Столбцы файла</legend>
           <p className="text-sm text-ink-soft">

@@ -130,7 +130,7 @@ export function FactsView({
       />
 
       {olderWaiting > 0 && (
-        <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 border border-warning/30 bg-warning/8 px-4 py-2.5 text-sm text-ink">
+        <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-warning/30 bg-warning/8 px-4 py-2.5 text-sm text-ink">
           В прошлых месяцах ожидают стыковки: {olderWaiting}
           <button
             type="button"
@@ -266,7 +266,7 @@ export function FactsView({
             href={`/api/facts/export?${params.toString()}`}
             download
             title="Скачать отчёт по этим фильтрам"
-            className="flex h-11 items-center justify-center gap-2 border border-ink/20 bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:border-ink focus-ring"
+            className="flex h-11 items-center justify-center gap-2 rounded-md border border-ink/20 bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:border-ink focus-ring"
           >
             <Download size={16} aria-hidden="true" />
             Excel
@@ -275,7 +275,7 @@ export function FactsView({
       </div>
 
       {/* relative — иначе sr-only подпись в шапке растягивает страницу. */}
-      <div className="relative overflow-x-auto border border-line bg-surface">
+      <div className="relative overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full min-w-[980px] border-collapse text-sm">
           <thead>
             <tr>
@@ -396,7 +396,7 @@ function Row({
           ) : (
             <span
               aria-hidden="true"
-              className="h-10 w-10 shrink-0 border border-dashed border-ink/20"
+              className="h-10 w-10 shrink-0 rounded-md border border-dashed border-ink/20"
             />
           )}
           <span className="min-w-0">

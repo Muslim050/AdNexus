@@ -98,7 +98,7 @@ function InlineForm({
       ref={formRef}
       onSubmit={submit}
       noValidate
-      className="space-y-4 border border-indigo-200 bg-indigo-50/50 p-4"
+      className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"
     >
       <p className="flex items-center gap-2 text-sm font-semibold text-ink">
         <FileText size={16} className="text-indigo-600" />

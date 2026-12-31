@@ -125,7 +125,7 @@ function PoolFields({
         error={errors?.device}
       >
         {pool ? (
-          <p className="flex min-h-11 items-center border border-line bg-paper/70 px-3.5 py-2 text-sm font-semibold text-ink">
+          <p className="flex min-h-11 items-center rounded-md border border-line bg-paper/70 px-3.5 py-2 text-sm font-semibold text-ink">
             {DEVICE[pool.device]}
           </p>
         ) : (
@@ -163,7 +163,7 @@ function PoolFields({
             на вкладке «Форматы».
           </p>
         ) : (
-          <ul className="divide-y divide-line border border-line">
+          <ul className="divide-y divide-line rounded-xl border border-line">
             {offered.map((f) => (
               <li key={f.id}>
                 <label className="flex cursor-pointer items-start gap-3 px-4 py-3 text-sm">

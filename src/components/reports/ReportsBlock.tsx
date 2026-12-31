@@ -100,7 +100,7 @@ export function ReportsBlock({
       ) : (
         <ul
           ref={list}
-          className="divide-y divide-line border border-line bg-surface"
+          className="divide-y divide-line rounded-xl border border-line bg-surface"
         >
           {reports.map((r) => (
             <ReportItem

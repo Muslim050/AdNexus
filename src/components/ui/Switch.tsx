@@ -11,7 +11,7 @@ export function SwitchRow({
   defaultChecked?: boolean
 }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 border border-line bg-paper/60 px-4 py-3">
+    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-line bg-paper/60 px-4 py-3">
       <span className="min-w-0">
         <span className="block text-[13.5px] font-semibold text-ink">
           {label}

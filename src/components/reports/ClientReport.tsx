@@ -37,9 +37,9 @@ export function ClientReport({
   return (
     <main className="min-h-dvh bg-paper px-4 py-6 [print-color-adjust:exact] sm:py-10 print:bg-white print:p-0">
       <div className="mx-auto max-w-[900px] space-y-6 print:max-w-none">
-        <header className="space-y-5 border border-line bg-surface p-5 sm:p-7 print:border-0 print:p-0">
+        <header className="space-y-5 rounded-xl border border-line bg-surface p-5 sm:p-7 print:border-0 print:p-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Logo size={36} />
+            <Logo />
             <PrintButton />
           </div>
           <div>
@@ -258,7 +258,7 @@ function Publication({
             <img
               src={shot}
               alt={`Скриншот публикации «${p.name}» от ${formatDay(p.date)}`}
-              className="max-h-64 max-w-full border border-line object-contain sm:max-w-56"
+              className="max-h-64 max-w-full rounded-xl border border-line object-contain sm:max-w-56"
             />
           </a>
         )}
@@ -283,7 +283,7 @@ const Total = ({
   value: string
   note?: string
 }) => (
-  <div className="border border-line bg-surface px-4 py-3">
+  <div className="rounded-xl border border-line bg-surface px-4 py-3">
     <p className="text-xs text-ink-muted">{label}</p>
     <p className="mt-0.5 font-display text-lg font-bold text-ink tnum">
       {value}
@@ -305,7 +305,7 @@ const Section = ({
     </h2>
     {/* В печати рамка у каждой строки: общая осталась бы пустой, когда карточка
         уходит на следующую страницу. */}
-    <ul className="divide-y divide-line border border-line bg-surface print:space-y-3 print:divide-y-0 print:border-0 print:[&>li]:border print:[&>li]:border-line">
+    <ul className="divide-y divide-line rounded-xl border border-line bg-surface print:space-y-3 print:divide-y-0 print:border-0 print:[&>li]:border print:[&>li]:border-line">
       {children}
     </ul>
   </section>

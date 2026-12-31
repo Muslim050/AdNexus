@@ -52,7 +52,7 @@ async function Channels() {
       {channels.map((c) => (
         <article
           key={c.channel}
-          className="flex flex-col gap-4 border border-line bg-surface p-4"
+          className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4"
         >
           <div>
             <h3 className="font-display text-[17px] font-bold leading-snug text-ink [overflow-wrap:anywhere]">
@@ -63,7 +63,7 @@ async function Channels() {
                 'Форматов с этим каналом не осталось'}
             </p>
           </div>
-          <dl className="grid grid-cols-2 gap-px border border-line bg-line">
+          <dl className="grid grid-cols-2 gap-px rounded-xl overflow-hidden border border-line bg-line">
             <Stat
               label="В день"
               value={c.dailyLimit ? `до ${c.dailyLimit}` : 'Без лимита'}

@@ -188,7 +188,7 @@ export function JournalView({
         />
       )}
       {events.length > 0 && (
-        <ol className="border border-line bg-surface">
+        <ol className="rounded-xl border border-line bg-surface">
           {events.map((event) => (
             <Event key={event.id} event={event} />
           ))}

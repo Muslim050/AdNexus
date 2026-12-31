@@ -13,7 +13,7 @@ export function AreaChart({
   data = [],
   labels = [],
   height = 240,
-  color = '#0E7745',
+  color = '#126BA5',
   formatValue = (v) => v,
   className,
 }) {
@@ -146,7 +146,7 @@ export function AreaChart({
       {/* Тултип */}
       {hp && (
         <div
-          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full bg-forest px-3 py-1.5 text-white shadow-lift"
+          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md bg-forest px-3 py-1.5 text-white shadow-lift"
           style={{ left: hp.x, top: hp.y - 10 }}
         >
           <div className="font-mono text-[9.5px] uppercase tracking-wider text-white/55">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { activeSection, navFor, sectionRight } from './nav'
+import { activeSection, bottomNav, navFor, sectionRight } from './nav'
 import {
   LEADS,
   RIGHTS,
@@ -193,6 +193,19 @@ describe('права ролей', () => {
       assert.equal(active('admin', pathname), label, pathname)
     }
     assert.equal(active('director', '/journal'), 'Настройки')
+  })
+
+  it('панель на телефоне: до пяти разделов — все, больше — четыре и «Ещё»', () => {
+    const all = navFor('admin')
+    const split = (n: number) => {
+      const { shown, more } = bottomNav(all.slice(0, n))
+      return [shown.length, more.length]
+    }
+    assert.deepEqual(split(0), [0, 0])
+    assert.deepEqual(split(5), [5, 0])
+    assert.deepEqual(split(6), [4, 2])
+    const { shown, more } = bottomNav(all)
+    assert.deepEqual([...shown, ...more], all)
   })
 
   it('страницы «Настроек» открывают по своим правам', () => {

@@ -1,15 +1,16 @@
-# AdNexus · CRM Platform
+# MEDIA ADS · Advertising operations
 
 Рекламная платформа: кампании, договоры и оплаты, рекламодатели, площадки,
-пользователи и отчёты. Визуальный язык «Павильон» перенесён из проекта
-Global Expo: тёмная верхняя «вывеска» с номерами разделов, прямые углы,
-тонкие линии и чертёжная сетка, изумрудный акцент.
+пользователи и отчёты. Вид — по прототипу MEDIA ADS: тёмно-синее меню слева
+(на телефоне — панель снизу), белые скруглённые карточки на светло-сером фоне,
+синий акцент. Все цвета, скругления и пороги ширины — токены в
+[src/app/globals.css](src/app/globals.css).
 
 ## Стек
 
 Next.js 16 (App Router, Turbopack, Cache Components) · React 19 ·
-Tailwind CSS 4 · Framer Motion · lucide-react. Шрифты — Montserrat,
-Manrope и JetBrains Mono из `@fontsource-variable/*`.
+Tailwind CSS 4 · Framer Motion · lucide-react. Шрифт — Inter
+из `@fontsource-variable/inter`.
 
 База — Postgres (Neon через Vercel Marketplace) и Drizzle ORM, как в
 проекте yakasaroy. Файлы — Vercel Blob.

@@ -53,7 +53,7 @@ export function PeriodTabs({
 
   return (
     <div className="mb-5 flex flex-wrap items-center gap-2 lg:flex-nowrap">
-      <div className="inline-flex w-fit shrink-0 items-center border border-line bg-surface p-1">
+      <div className="inline-flex w-fit shrink-0 items-center rounded-md border border-line bg-surface p-1">
         <button
           type="button"
           aria-label="Предыдущий год"
@@ -78,7 +78,7 @@ export function PeriodTabs({
         ref={strip}
         role="group"
         aria-label="Месяц"
-        className="no-scrollbar order-last flex w-full min-w-0 gap-0.5 overflow-x-auto border border-line bg-surface p-1 lg:order-none lg:w-auto lg:flex-1"
+        className="no-scrollbar order-last flex w-full min-w-0 gap-0.5 overflow-x-auto rounded-md border border-line bg-surface p-1 lg:order-none lg:w-auto lg:flex-1"
       >
         <button
           type="button"

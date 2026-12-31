@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn'
 
 /**
  * Показатель-«табло»: подпись моноширинным капсом сверху, крупная цифра
- * Montserrat снизу, изменение — табличкой справа.
+ * Inter снизу, изменение — табличкой справа.
  */
 export function StatCard({
   label,
@@ -15,7 +15,7 @@ export function StatCard({
   delta,
   deltaTone = 'success',
   spark,
-  sparkColor = '#0E7745',
+  sparkColor = '#126BA5',
   icon: Icon,
   index = 0,
 }) {
@@ -42,7 +42,7 @@ export function StatCard({
           {delta != null && (
             <span
               className={cn(
-                'tnum border px-1.5 py-px font-mono text-[10.5px] font-semibold',
+                'tnum rounded-sm border px-1.5 py-px font-mono text-[10.5px] font-semibold',
                 deltaTone === 'success'
                   ? 'border-success/25 bg-success/8 text-success'
                   : 'border-danger/25 bg-danger/8 text-danger',

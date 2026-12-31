@@ -65,7 +65,7 @@ export function AdvertiserAccount({
   const [open, setOpen] = useState(false)
   const [round, setRound] = useState(0)
   const look = cn(
-    'border border-line bg-paper px-2 py-0.5 font-mono text-[12px]',
+    'rounded-sm border border-line bg-paper px-2 py-0.5 font-mono text-[12px]',
     account.isActive ? 'text-ink' : 'text-ink-muted line-through',
   )
   const title = account.isActive ? undefined : 'Отключён — войти не сможет'

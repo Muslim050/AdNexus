@@ -3,8 +3,7 @@
 import { forwardRef, type ButtonHTMLAttributes } from 'react'
 import { cn } from '@/lib/cn'
 
-// Кнопки прямоугольные, плотные, без теней: основная — фирменный изумруд
-// с белой надписью, при нажатии «проседает» нижней кромкой.
+// Кнопки плотные, без теней: основная — синяя с белой надписью.
 const variants = {
   primary:
     'bg-indigo-500 text-white shadow-inset hover:bg-indigo-600 active:translate-y-px',

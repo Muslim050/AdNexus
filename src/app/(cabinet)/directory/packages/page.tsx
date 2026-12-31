@@ -85,7 +85,7 @@ async function Packages() {
       {packages.map((pkg) => (
         <article
           key={pkg.id}
-          className="flex flex-col gap-4 border border-line bg-surface p-4"
+          className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4"
         >
           <PackageCard pkg={pkg} today={shared.today} />
           {canManage && (
@@ -172,7 +172,7 @@ function PackageCard({ pkg, today }: { pkg: PackageRow; today: string }) {
         </p>
       )}
 
-      <dl className="mt-auto grid grid-cols-2 gap-px border border-line bg-line">
+      <dl className="mt-auto grid grid-cols-2 gap-px rounded-xl overflow-hidden border border-line bg-line">
         <Stat
           label="Цена пакета"
           value={now !== null ? solidSum(now) : (nextText ?? 'Цена не задана')}

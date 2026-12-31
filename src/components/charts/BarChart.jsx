@@ -24,7 +24,7 @@ export function BarChart({ data = [], formatValue = (v) => v, className }) {
             onMouseLeave={() => setHover(null)}
           >
             {active && (
-              <div className="pointer-events-none absolute -top-9 z-10 whitespace-nowrap bg-forest px-2 py-1 text-[11px] font-bold text-white shadow-lift tnum">
+              <div className="pointer-events-none absolute -top-9 z-10 whitespace-nowrap rounded-md bg-forest px-2 py-1 text-[11px] font-bold text-white shadow-lift tnum">
                 {formatValue(d.value)}
               </div>
             )}
@@ -34,7 +34,7 @@ export function BarChart({ data = [], formatValue = (v) => v, className }) {
                 className="w-full max-w-14 transition-all duration-300"
                 style={{
                   height: `${h}%`,
-                  background: d.color || '#0E7745',
+                  background: d.color || '#126BA5',
                   opacity: hover == null || active ? 1 : 0.4,
                 }}
               />

@@ -33,7 +33,7 @@ export function NetworkMap() {
   return (
     <div className="relative">
       <div className="eyebrow mb-3 text-white/60">Рабочий кабинет</div>
-      <div className="grid grid-cols-6 grid-rows-[repeat(4,64px)] gap-1.5 border border-white/15 p-1.5 xl:grid-rows-[repeat(4,76px)]">
+      <div className="grid grid-cols-6 grid-rows-[repeat(4,64px)] gap-1.5 rounded-xl border border-white/15 p-1.5 min-[80rem]:grid-rows-[repeat(4,76px)]">
         {SLOTS.map((slot, index) => (
           <motion.div
             key={slot.code}
@@ -41,7 +41,7 @@ export function NetworkMap() {
             animate={{ opacity: 1 }}
             transition={{ delay: 0.25 + index * 0.05, duration: 0.3 }}
             className={cn(
-              'relative flex flex-col justify-between p-2.5',
+              'relative flex flex-col justify-between rounded-md p-2.5',
               slot.area,
               slot.highlight
                 ? 'bg-lime-300 text-forest'

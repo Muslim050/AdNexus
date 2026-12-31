@@ -77,7 +77,7 @@ export function TimePicker({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-auto gap-0 rounded-none border border-line p-0 shadow-lift ring-0"
+          className="w-auto gap-0 overflow-hidden rounded-xl border border-line p-0 shadow-lift ring-0"
         >
           <div className="grid grid-cols-2 divide-x divide-line">
             <Column

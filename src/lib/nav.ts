@@ -101,7 +101,7 @@ export const NAV: NavItem[] = [
   },
 ]
 
-/** Разделы в шапке. */
+/** Разделы меню. */
 export const navFor = (role: Role | undefined): NavItem[] =>
   NAV.flatMap((item) => {
     const open = (item.tabs ?? [item]).find(
@@ -133,5 +133,8 @@ export function activeSection(items: NavItem[], pathname: string) {
   return best
 }
 
-/** Номер раздела на «указателе»: 01, 02… */
-export const sectionNo = (index: number) => String(index + 1).padStart(2, '0')
+/** Панель на телефоне: пять мест, лишние разделы уходят в «Ещё». */
+export const bottomNav = (items: NavItem[]) =>
+  items.length > 5
+    ? { shown: items.slice(0, 4), more: items.slice(4) }
+    : { shown: items, more: [] }

@@ -116,7 +116,7 @@ export function OrderPositionRow({
   return (
     <li
       data-row={row}
-      className="space-y-4 border border-line bg-paper/70 p-3 sm:p-4"
+      className="space-y-4 rounded-lg border border-line bg-paper/70 p-3 sm:p-4"
     >
       <div className="flex flex-wrap items-start gap-3">
         <Field
@@ -574,7 +574,7 @@ function Arrange({
   const [time, setTime] = useState('10:00')
   const [mode, setMode] = useState<ArrangeMode>('daily')
   return (
-    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 border border-dashed border-ink/20 p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
+    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 rounded-xl border border-dashed border-ink/20 p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
       <Field label="Первый выход" className="col-span-full sm:col-span-1">
         <DatePicker
           name={`arrange-date-${row}`}

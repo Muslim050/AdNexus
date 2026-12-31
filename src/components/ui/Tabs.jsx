@@ -5,7 +5,7 @@ import { motion } from 'framer-motion'
 import { cn } from '@/lib/cn'
 import { useHorizontalScroll } from '@/lib/useHorizontalScroll'
 
-// Планка выбранной вкладки: обычная — толстая изумрудная, «soft» — тоньше,
+// Планка выбранной вкладки: обычная — толстая синяя, «soft» — тоньше,
 // для длинных рядов вроде названий договоров.
 const BARS = {
   accent: 'h-[3px] bg-indigo-500',

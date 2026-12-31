@@ -361,7 +361,7 @@ export function OrderFields({
         <Textarea name="comment" rows={3} maxLength={1000} />
       </Field>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-line bg-paper/70 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-line bg-paper/70 px-4 py-3">
         <span>
           <span className="eyebrow block text-ink-muted">Итого</span>
           <span className="text-xs text-ink-muted">

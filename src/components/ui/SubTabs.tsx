@@ -21,7 +21,7 @@ export function SubTabs({
   const user = useSessionUser()
   const shown = tabs.filter((t) => !t.right || can(user, t.right))
   return (
-    <div className="-mt-4 mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
       <nav className="flex flex-wrap gap-x-1">
         {shown.map((tab) => {
           const active = pathname === tab.href

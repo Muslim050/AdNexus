@@ -4,9 +4,9 @@ import { ConfirmProvider } from '@/components/ui/Confirm'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: { default: 'AdNexus', template: '%s · AdNexus' },
+  title: { default: 'MEDIA ADS', template: '%s · MEDIA ADS' },
   description:
-    'AdNexus — рекламная платформа: кампании, договоры, оплаты и отчёты.',
+    'MEDIA ADS — рекламная платформа: кампании, договоры, оплаты и отчёты.',
 }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {

@@ -483,7 +483,7 @@ function OrderPayments({
           Поступлений пока нет
         </p>
       ) : (
-        <ol className="divide-y divide-line border border-line bg-surface">
+        <ol className="divide-y divide-line rounded-xl border border-line bg-surface">
           {payments.map((p, i) => (
             <PaymentRow
               key={p.id}
@@ -535,7 +535,7 @@ function Position({
   onPay: () => void
 }) {
   return (
-    <li className="border border-line bg-surface">
+    <li className="rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-line bg-paper/70 px-4 py-3">
         <div className="min-w-0 flex-1 basis-60">
           <h3 className="font-semibold text-ink [overflow-wrap:anywhere]">

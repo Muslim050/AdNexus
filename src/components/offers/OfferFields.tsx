@@ -189,7 +189,7 @@ export function OfferFields({
           return (
             <li
               key={p.row}
-              className="grid gap-3 border border-line bg-paper/70 p-3 sm:grid-cols-[1fr_8rem_11rem_auto] sm:p-4"
+              className="grid gap-3 rounded-lg border border-line bg-paper/70 p-3 sm:grid-cols-[1fr_8rem_11rem_auto] sm:p-4"
             >
               <Field
                 label={`Позиция ${index + 1}`}

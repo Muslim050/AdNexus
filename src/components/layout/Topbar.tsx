@@ -1,28 +1,20 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import Link from 'next/link'
-import { ChevronDown, LogOut, Menu, X } from 'lucide-react'
-import { Logo } from '@/components/Logo'
+import { ChevronDown, LogOut } from 'lucide-react'
 import { Avatar } from '@/components/ui/Avatar'
 import { useSessionUser } from '@/components/session/SessionProvider'
-import { HOME } from '@/lib/nav'
 import { logout } from '@/app/actions/auth'
 import { cn } from '@/lib/cn'
 import { ROLE_INFO } from '@/lib/roles'
-import { DesktopNav } from './Navigation'
 
-/**
- * Тёмная шапка-«вывеска»: логотип, разделы в строку, профиль. Держится
- * сверху при прокрутке — это единственная навигация приложения.
- */
+/** Площадка, на которой работает кабинет. */
+const WORKSPACE = 'Daryo.uz'
+
+/** Белая полоса над страницей: площадка, колокольчик и профиль. */
 export function Topbar({
-  onBurger,
-  mobileNavOpen,
   bell,
 }: {
-  onBurger: () => void
-  mobileNavOpen: boolean
   /** Колокольчик — только у тех, кому есть что разбирать. */
   bell?: ReactNode
 }) {
@@ -44,25 +36,11 @@ export function Topbar({
     : ''
 
   return (
-    <header className="sticky top-0 z-30 border-b border-forest-line bg-forest text-white">
-      <div className="mx-auto flex h-16 max-w-[1344px] items-stretch gap-2 px-4 sm:px-6 xl:gap-3">
-        <button
-          onClick={onBurger}
-          aria-label={mobileNavOpen ? 'Закрыть меню' : 'Открыть меню'}
-          aria-expanded={mobileNavOpen}
-          className="-ml-1 flex w-10 items-center justify-center text-white/70 transition-colors hover:text-white xl:hidden focus-ring"
-        >
-          {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
-
-        <Link
-          href={HOME}
-          className="flex shrink-0 items-center pr-2 focus-ring xl:border-r xl:border-forest-line xl:pr-5"
-        >
-          <Logo size={36} inverted />
-        </Link>
-
-        <DesktopNav />
+    <header className="sticky top-0 z-30 border-b border-line bg-surface text-ink print:hidden">
+      <div className="flex h-16 items-stretch gap-3 px-4 sm:px-7">
+        <strong className="shrink-0 self-center text-sm font-bold">
+          {WORKSPACE}
+        </strong>
 
         {/* Не хватило места — сжимается имя, а не вылезает вся шапка. */}
         <div className="ml-auto flex min-w-0 items-center gap-1">
@@ -72,32 +50,32 @@ export function Topbar({
             <button
               onClick={() => setMenu((v) => !v)}
               aria-expanded={menu}
+              aria-label={`Профиль: ${title}`}
               className={cn(
-                'flex max-w-full items-center gap-2.5 py-1 pl-1 pr-2 transition-colors hover:bg-white/5 focus-ring',
-                menu && 'bg-white/5',
+                'flex max-w-full items-center gap-2.5 rounded-md py-1 pl-1 pr-2 transition-colors hover:bg-paper focus-ring',
+                menu && 'bg-paper',
               )}
             >
-              <Avatar name={title} color="#0E7745" size="sm" />
-              <span className="hidden min-w-0 max-w-[140px] text-left 2xl:block">
+              <Avatar name={title} color="#DBE9F4" size="sm" />
+              <span className="hidden min-w-0 max-w-[220px] text-left side:block">
                 <span className="block truncate text-[12.5px] font-semibold leading-tight">
                   {title}
                 </span>
-                <span className="block truncate text-[11px] leading-tight text-white/60">
+                <span className="block truncate text-[11px] leading-tight text-ink-muted">
                   {subtitle}
                 </span>
               </span>
               <ChevronDown
                 size={15}
                 className={cn(
-                  'shrink-0 text-white/50 transition-transform',
+                  'shrink-0 text-ink-muted transition-transform',
                   menu && 'rotate-180',
                 )}
               />
             </button>
 
             {menu && (
-              <div className="absolute right-0 top-[calc(100%+10px)] w-64 border border-line bg-surface text-ink shadow-lift">
-                <div className="h-[3px] bg-indigo-500" />
+              <div className="absolute right-0 top-[calc(100%+10px)] w-64 overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-lift">
                 <div className="px-4 py-3.5">
                   <p className="eyebrow text-ink-muted">Учётная запись</p>
                   <p className="mt-1.5 truncate text-sm font-semibold text-ink">

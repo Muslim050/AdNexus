@@ -234,11 +234,11 @@ export function CalendarView({
         <StatusLegend />
       </aside>
 
-      <section className="min-w-0 border border-line bg-surface wide:flex wide:min-h-0 wide:flex-col">
+      <section className="min-w-0 rounded-xl border border-line bg-surface wide:flex wide:min-h-0 wide:flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
           <Link
             href={calendarHref(view)}
-            className="flex h-9 items-center border border-ink/20 px-3 sm:px-4 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
+            className="flex h-9 items-center rounded-md border border-ink/20 px-3 sm:px-4 text-[13px] font-semibold text-ink transition-colors hover:border-ink focus-ring"
           >
             Сегодня
           </Link>
@@ -294,7 +294,7 @@ export function CalendarView({
             )}
             {/* Режим: месяц, неделя или день. */}
             <div
-              className="flex border border-ink/20"
+              className="flex rounded-md *:first:rounded-l-[7px] *:last:rounded-r-[7px] border border-ink/20"
               role="group"
               aria-label="Режим"
             >
@@ -317,7 +317,7 @@ export function CalendarView({
             {can(user, 'banners.read') && (
               <Link
                 href={bannersHref(anchor)}
-                className="flex h-9 items-center border border-ink/20 px-2.5 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring sm:px-3.5"
+                className="flex h-9 items-center rounded-md border border-ink/20 px-2.5 text-[13px] font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink focus-ring sm:px-3.5"
               >
                 Баннеры
               </Link>

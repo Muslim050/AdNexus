@@ -18,7 +18,7 @@ export const FORMAT_COLORS = [
 export const isPaletteColor = (value: string) =>
   FORMAT_COLORS.some((c) => c.value === value)
 
-const INK = '#0b1a13'
+const INK = '#192a3d'
 
 /** Относительная яркость цвета по WCAG. */
 function luminance(hex: string) {

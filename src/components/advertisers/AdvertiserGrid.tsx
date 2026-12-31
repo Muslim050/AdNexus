@@ -27,7 +27,7 @@ export function AdvertiserGrid({
         <article
           key={a.id}
           onClick={(e) => opensCard(e) && onOpen(a.id)}
-          className="flex min-w-0 cursor-pointer flex-col border border-line bg-surface transition-colors hover:border-indigo-500"
+          className="flex min-w-0 cursor-pointer flex-col rounded-xl border border-line bg-surface transition-colors hover:border-indigo-500"
         >
           <div className="border-b border-line p-4">
             <Brand advertiser={a} large onOpen={() => onOpen(a.id)} />

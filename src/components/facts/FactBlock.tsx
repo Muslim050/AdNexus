@@ -97,7 +97,7 @@ export function FactBlock({
         )}
       </div>
 
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] border border-line text-sm">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] rounded-xl border border-line text-sm">
         <Head />
         <Row
           label="Выход"
@@ -252,7 +252,7 @@ function FactForm({
       ref={formRef}
       onSubmit={submit}
       noValidate
-      className="space-y-4 border border-indigo-200 bg-indigo-50/50 p-4"
+      className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"
     >
       <input type="hidden" name="bookingId" value={slot.id} />
       <Field label="Публикация" required>

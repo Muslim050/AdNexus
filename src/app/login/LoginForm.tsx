@@ -34,7 +34,7 @@ export function LoginForm() {
         Добро пожаловать
       </h1>
       <p className="mt-2 text-sm text-ink-muted">
-        Войдите под учётной записью, которую выдал менеджер AdNexus.
+        Войдите под учётной записью, которую выдал менеджер MEDIA ADS.
       </p>
 
       <form

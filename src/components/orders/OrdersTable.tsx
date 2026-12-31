@@ -24,7 +24,10 @@ export function OrdersTable({
 }) {
   return (
     <div
-      className={cn('overflow-x-auto border border-line bg-surface', className)}
+      className={cn(
+        'overflow-x-auto rounded-xl border border-line bg-surface',
+        className,
+      )}
     >
       <table className="w-full border-collapse text-sm">
         <thead>
@@ -94,7 +97,7 @@ export function OrdersTable({
                     ) : (
                       <span
                         aria-hidden="true"
-                        className="h-10 w-10 shrink-0 border border-dashed border-ink/20"
+                        className="h-10 w-10 shrink-0 rounded-md border border-dashed border-ink/20"
                       />
                     )}
                     <span className="min-w-0">

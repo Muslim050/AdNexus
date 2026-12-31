@@ -80,7 +80,7 @@ export function ContractClearance({
         )}
       </div>
 
-      <div className="space-y-2 border border-line bg-surface px-4 py-3 text-sm text-ink">
+      <div className="space-y-2 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink">
         <Badge tone={badge.tone} dot>
           {badge.label}
         </Badge>
@@ -118,7 +118,7 @@ export function ContractClearance({
       )}
 
       {permits.length > 0 && (
-        <ul className="divide-y divide-line border border-line bg-surface">
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
           {permits.map((p) => (
             <PermitRow
               key={p.id}
@@ -179,7 +179,7 @@ function PermitForm({
       ref={formRef}
       onSubmit={submit}
       noValidate
-      className="space-y-4 border border-indigo-200 bg-indigo-50/50 p-4"
+      className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"
     >
       <input type="hidden" name="contractId" value={contractId} />
       <input type="hidden" name="requestKey" value={requestKey} />

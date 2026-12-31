@@ -99,7 +99,7 @@ export function OffersView({
           if (e.currentTarget.contains(e.target)) focused.current = e.target
         }}
         aria-label="Коммерческие предложения"
-        className="divide-y divide-line border border-line bg-surface outline-none"
+        className="divide-y divide-line rounded-xl border border-line bg-surface outline-none"
       >
         {offers.map((o) => (
           <Offer

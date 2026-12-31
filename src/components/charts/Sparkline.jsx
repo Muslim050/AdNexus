@@ -6,7 +6,7 @@ export function Sparkline({
   data = [],
   width = 116,
   height = 40,
-  color = '#0E7745',
+  color = '#126BA5',
 }) {
   const gid = useId().replace(/:/g, '')
   const { line, area } = buildArea(data, width, height, 3)

@@ -253,7 +253,7 @@ export function TimeGrid({
                         // Часовые линии плотнее получасовых.
                         onHour
                           ? 'shadow-[inset_0_1px_0_var(--color-line)]'
-                          : 'shadow-[inset_0_1px_0_rgba(11,26,19,0.05)]',
+                          : 'shadow-[inset_0_1px_0_rgba(25,42,61,0.05)]',
                         weekend && 'bg-paper/50',
                       )}
                     >
@@ -325,7 +325,7 @@ function BeyondTag({
       type="button"
       onClick={() => onPick(beyond.row)}
       className={cn(
-        'absolute left-1/2 z-30 flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap bg-forest px-3 text-[12px] font-semibold text-white shadow-lift transition-colors hover:bg-forest-soft focus-ring',
+        'absolute left-1/2 z-30 flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-md bg-forest px-3 text-[12px] font-semibold text-white shadow-lift transition-colors hover:bg-forest-soft focus-ring',
         // Под шапкой с днями, чтобы её не закрыть.
         side === 'above' ? 'top-[92px]' : 'bottom-4',
       )}

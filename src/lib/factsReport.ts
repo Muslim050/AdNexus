@@ -24,9 +24,9 @@ interface Cell {
   borderColor?: string
 }
 
-const INK = '#0B1A13'
-const MUTED = '#5A665F'
-const LINE = '#D5DAD7'
+const INK = '#192A3D'
+const MUTED = '#5F6D82'
+const LINE = '#D5DDE5'
 const VERDICT_COLOR: Record<Verdict, string> = {
   waiting: '#1E6FD9',
   mismatch: '#B26A00',
@@ -188,7 +188,7 @@ export async function buildFactsReport({
       value: header,
       fontWeight: 'bold',
       textColor: '#FFFFFF',
-      backgroundColor: '#0B1A13',
+      backgroundColor: '#162638',
       alignVertical: 'center',
       wrap: true,
     })),
