@@ -663,19 +663,41 @@ describe('проверка и цена', () => {
       ...p,
       slots: p.slots.map((s) => ({ ...s, date: '2027-01-05' })),
     }
+    const as = (...positions: PositionState[]) => ({
+      positions,
+      fields: { campaignName: '' },
+    })
     const free = { status: 'done', blocked: {}, over: {} } as const
     const failed = { status: 'failed' } as const
 
     it('ответ сервера держится, пока строку не поправили', () => {
       const errors = { [`${slot}.time`]: 'Занято', campaignName: 'Укажите' }
-      assert.deepEqual(fieldErrors(errors, [p], [p], failed), errors)
-      assert.deepEqual(fieldErrors(errors, [p], [moved], failed), {
+      assert.deepEqual(fieldErrors(errors, as(p), as(p), failed), errors)
+      assert.deepEqual(fieldErrors(errors, as(p), as(moved), failed), {
         campaignName: 'Укажите',
       })
       // Позицию убрали — и ошибки её больше нет.
-      assert.deepEqual(fieldErrors(errors, [p], [], failed), {
+      assert.deepEqual(fieldErrors(errors, as(p), as(), failed), {
         campaignName: 'Укажите',
       })
+    })
+
+    it('поправили поле шапки или позиции — его ошибка уходит, остальные нет', () => {
+      const errors = {
+        campaignName: 'Укажите',
+        managerId: 'Выберите',
+        [`positions.${p.row}.target`]: 'Выберите',
+        [`positions.${p.row}.amount`]: 'Число',
+      }
+      const fixed = {
+        positions: [{ ...p, amount: '5' }],
+        fields: { campaignName: 'Весна' },
+      }
+      assert.deepEqual(fieldErrors(errors, as(p), as(p), failed), errors)
+      assert.deepEqual(Object.keys(fieldErrors(errors, as(p), fixed, failed)), [
+        'managerId',
+        `positions.${p.row}.target`,
+      ])
     })
 
     it('о местах точнее знает живая проверка, о ролике и сроке — нет', () => {
@@ -684,13 +706,13 @@ describe('проверка и цена', () => {
         [`${slot}.file`]: 'Нужен ролик',
         [`${service}.due`]: 'Раньше начала',
       }
-      assert.deepEqual(fieldErrors(errors, [p], [p], free), {
+      assert.deepEqual(fieldErrors(errors, as(p), as(p), free), {
         [`${slot}.file`]: 'Нужен ролик',
         [`${service}.due`]: 'Раньше начала',
       })
-      assert.deepEqual(fieldErrors(errors, [p], [p], failed), errors)
+      assert.deepEqual(fieldErrors(errors, as(p), as(p), failed), errors)
       // Файл грузят отдельно от даты.
-      assert.deepEqual(fieldErrors(errors, [p], [moved], free), {
+      assert.deepEqual(fieldErrors(errors, as(p), as(moved), free), {
         [`${slot}.file`]: 'Нужен ролик',
         [`${service}.due`]: 'Раньше начала',
       })
@@ -699,7 +721,7 @@ describe('проверка и цена', () => {
     it('занятое место видно у поля до отправки', () => {
       const blocked = { [`${slot}.time`]: 'Занято' }
       const check = { ...free, blocked }
-      assert.deepEqual(fieldErrors(undefined, undefined, [p], check), blocked)
+      assert.deepEqual(fieldErrors(undefined, undefined, as(p), check), blocked)
     })
   })
 

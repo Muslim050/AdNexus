@@ -52,6 +52,12 @@ it('отказ: форма остаётся, места проверяются �
   assert.deepEqual(s.log, ['проверка мест'])
 })
 
+it('ответа нет: места не проверяем — их мог занять этот же заказ', async () => {
+  const s = sending()
+  await s.answer({ error: LOST })
+  assert.deepEqual(s.log, [])
+})
+
 it('связь оборвалась после ухода: не говорим, что заказа нет', async () => {
   const s = sending()
   s.page.here = false

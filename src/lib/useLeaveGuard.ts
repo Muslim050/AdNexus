@@ -49,7 +49,16 @@ export function leavingLink(
  */
 export function useLeaveGuard(
   form: RefObject<HTMLFormElement | null>,
-  { off, body }: { off: boolean; body: string },
+  {
+    off,
+    body,
+    onLeave,
+  }: {
+    off: boolean
+    body: string
+    /** Уход подтвердили, переход начинается. */
+    onLeave: () => void
+  },
 ) {
   const confirm = useConfirm()
   const router = useRouter()
@@ -69,7 +78,9 @@ export function useLeaveGuard(
         body,
         confirmText: 'Уйти',
       })
-      if (sure) router.push(href)
+      if (!sure) return
+      onLeave()
+      router.push(href)
     }
     window.addEventListener('beforeunload', onUnload)
     // Раньше ссылки: она увидит отменённый клик и не перейдёт.
@@ -78,5 +89,5 @@ export function useLeaveGuard(
       window.removeEventListener('beforeunload', onUnload)
       document.removeEventListener('click', onClick, true)
     }
-  }, [form, off, body, confirm, router])
+  }, [form, off, body, onLeave, confirm, router])
 }

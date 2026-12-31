@@ -507,15 +507,21 @@ export const waitingCount = (
     0,
   )
 
+/** Что ушло на сервер: позиции и поля шапки, чтобы видеть, что поправили. */
+export interface SentOrder {
+  positions: PositionState[]
+  fields: Record<string, string>
+}
+
 /**
  * Ошибки у полей: последний ответ на отправку и живая проверка мест. Ответ
- * стареет: строку, которую с тех пор поправили, он уже не описывает, а о местах,
+ * стареет: поле, которое с тех пор поправили, он уже не описывает, а о местах,
  * которые проверка успела посмотреть, точнее знает она.
  */
 export function fieldErrors(
   errors: Record<string, string> | undefined,
-  sent: PositionState[] | undefined,
-  positions: PositionState[],
+  sent: SentOrder | undefined,
+  form: SentOrder,
   check: CheckState,
 ): Record<string, string> {
   const lines = (list: PositionState[]) =>
@@ -533,13 +539,27 @@ export function fieldErrors(
         ),
       ]),
     )
-  const before = lines(sent ?? [])
-  const now = lines(positions)
+  // Поля шапки и позиции: своё у каждого.
+  const values = (order: SentOrder | undefined): Record<string, string> => ({
+    ...order?.fields,
+    ...Object.fromEntries(
+      (order?.positions ?? []).flatMap((p) =>
+        (['target', 'quantity', 'amount'] as const).map((field) => [
+          `positions.${p.row}.${field}`,
+          p[field],
+        ]),
+      ),
+    ),
+  })
+  const [was, is] = [values(sent), values(form)]
+  const before = lines(sent?.positions ?? [])
+  const now = lines(form.positions)
   const live = check.status === 'done'
   const actual = Object.entries(errors ?? {}).filter(([key]) => {
     const [, line, field] = /^((?:slots|services)\.\d+)\.(\w+)$/.exec(key) ?? []
     // Ролик грузят отдельно: дата его ошибку не снимает.
-    if (!line || field === 'file') return true
+    if (field === 'file') return true
+    if (!line) return was[key] === is[key]
     const row = now.get(line)
     if (!row) return false
     const same = JSON.stringify(row.as) === JSON.stringify(before.get(line)?.as)

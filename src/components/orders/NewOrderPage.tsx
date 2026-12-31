@@ -1,8 +1,7 @@
 'use client'
 
 import {
-  startTransition,
-  useActionState,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
@@ -57,6 +56,7 @@ import {
   toRequest,
   waitingCount,
   type PositionState,
+  type SentOrder,
 } from './orderForm'
 import { LOST, submitOrder } from './submitOrder'
 import { useAvailability } from './useAvailability'
@@ -146,30 +146,50 @@ function OrderForm({
 
   const { check, recheck } = useAvailability(placesToCheck(positions, catalog))
   const [waitUpload, setWaitUpload] = useState(false)
-  const [state, formAction, sending] = useActionState<
-    // Ошибки сервера — о тех позициях, что ушли вместе с ними.
-    FormState & { sent?: PositionState[] },
-    FormData
-  >(async (_, fd) => {
-    const result = await submitOrder({
-      send: () => safeAction(createOrder({}, fd), LOST),
-      here: () => here.current,
-      toast,
-      open: (id) => {
-        done.current = true
-        // replace: «Назад» из карточки не вернёт на уже записанную форму.
-        router.replace(id ? `/orders/plans/${id}` : '/orders/plans')
-      },
-      reset: onReset,
-      recheck,
-    })
-    return { ...result, sent: positions }
-  }, {})
+  // Ошибки сервера — о том, что ушло вместе с ними.
+  const [state, setState] = useState<FormState & { sent?: SentOrder }>({})
+  const [sending, setSending] = useState(false)
+  const inFlight = useRef(false)
+  // Без `useActionState`: пока идёт его действие, React придерживает и переходы,
+  // и уйти со страницы было бы нельзя до ответа сервера.
+  const send = async (fd: FormData) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setSending(true)
+    const fields = { advertiserId, contractId, campaignName, paymentDue: due }
+    try {
+      const result = await submitOrder({
+        send: () => safeAction(createOrder({}, fd), LOST),
+        here: () => here.current,
+        toast,
+        open: (id) => {
+          done.current = true
+          // replace: «Назад» из карточки не вернёт на уже записанную форму.
+          router.replace(id ? `/orders/plans/${id}` : '/orders/plans')
+        },
+        reset: onReset,
+        recheck,
+      })
+      setState({ ...result, sent: { positions, fields } })
+    } catch (err) {
+      // Сессия кончилась: переход на вход Next ждёт из отрисовки.
+      setState(() => {
+        throw err
+      })
+    } finally {
+      inFlight.current = false
+      setSending(false)
+    }
+  }
   // После успеха открывается карточка: второй раз нажимать уже нечего.
   const busy = sending || !!state.ok
   useFocusFirstError(formRef, state)
   useLeaveGuard(formRef, {
     off: !!state.ok,
+    // Новый раздел ещё грузится, а ответ уже не должен увести на карточку.
+    onLeave: useCallback(() => {
+      here.current = false
+    }, []),
     body: sending
       ? 'Заказ ещё отправляется. Если сервер его не примет, введённое пропадёт.'
       : 'Введённое в заказ пропадёт.',
@@ -185,8 +205,7 @@ function OrderForm({
       return
     }
     setWaitUpload(false)
-    const fd = new FormData(event.currentTarget)
-    startTransition(() => formAction(fd))
+    send(new FormData(event.currentTarget))
   }
 
   /* ------------------------------- выбор -------------------------------- */
@@ -241,7 +260,15 @@ function OrderForm({
 
   const slots = positions.flatMap((p) => shownSlots(p, catalog))
   const { clock, late, lateCount, outOfTerm } = useSlotChecks(slots, contract)
-  const errors = fieldErrors(state.errors, state.sent, positions, check)
+  const errors = fieldErrors(
+    state.errors,
+    state.sent,
+    {
+      positions,
+      fields: { advertiserId, contractId, campaignName, paymentDue: due },
+    },
+    check,
+  )
   // Дедлайн мог пройти, пока форму заполняли: тогда о причине просит сервер.
   const askReason = late || !!errors.reason
 

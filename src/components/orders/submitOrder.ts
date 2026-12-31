@@ -37,8 +37,10 @@ export async function submitOrder({
     else reset()
     return result
   }
-  if (here()) recheck()
-  else if (result.error === LOST) {
+  if (here()) {
+    // Без ответа не спрашиваем: заказ мог записаться и сам занять свои места.
+    if (result.error !== LOST) recheck()
+  } else if (result.error === LOST) {
     // Формы с её ключом уже нет: новая отправка могла бы записать второй заказ.
     toast.error(
       'Не удалось узнать, записан ли заказ. Проверьте список заказов.',
