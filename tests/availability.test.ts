@@ -121,7 +121,7 @@ describe('ответ тот же, что у записи заказа', () => {
   it('баннеру не хватает показов', async () => {
     const f = await format({ kind: 'service', banner: 'cpm', unit: '1000 cpm' })
     const pool = await place(f.id, 100_000)
-    const banner = (quantity: number): Position => ({
+    const banner = (quantity: number, due = '2027-01-31'): Position => ({
       id: f.id,
       quantity,
       services: [
@@ -130,7 +130,7 @@ describe('ответ тот же, что у записи заказа', () => {
           banner: 'cpm',
           poolId: pool,
           start: '2027-01-01',
-          due: '2027-01-31',
+          due,
         },
       ],
       amount: 1000,
@@ -138,6 +138,11 @@ describe('ответ тот же, что у записи заказа', () => {
     const answer = await agrees([banner(101)])
     assert.deepEqual(Object.keys(answer.blocked), ['services.0.pool'])
     assert.deepEqual(await check(raw([banner(100)])), free)
+    // 367 дней и годы вперёд до базы не доходят.
+    for (const due of ['2028-01-02', '9999-12-31']) {
+      const long = await agrees([banner(1, due)])
+      assert.deepEqual(Object.keys(long.blocked), ['services.0.due'])
+    }
   })
 
   it('состав пакета сменился под открытой формой', async () => {

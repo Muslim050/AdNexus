@@ -11,17 +11,28 @@ import {
   type OrderFormat,
   type OrderPool,
 } from '@/lib/orders'
+import type {
+  AdvertiserChoice,
+  ContractChoice,
+} from '@/components/calendar/BookingFields'
 import {
   bannerStock,
+  checkAlerts,
   emptyPosition,
+  fieldErrors,
   newRequestKey,
   nextDue,
+  orderBrands,
+  orderMoney,
+  orderStart,
+  placesToCheck,
   positionQuote,
   settle,
   shownSlots,
   suggestedDue,
   toRequest,
   shownServices,
+  waitingCount,
   withQuantity,
   withStart,
   withTarget,
@@ -383,5 +394,330 @@ describe('баннер в форме', () => {
       services: p.services.map((s) => ({ ...s, start: '' })),
     }
     assert.equal(positionQuote(open, catalog, 0)?.date, null)
+  })
+})
+
+describe('с чего начинается страница заказа', () => {
+  const advertiser = (
+    id: string,
+    over: Partial<AdvertiserChoice> = {},
+  ): AdvertiserChoice => ({
+    id,
+    kind: 'brand',
+    name: id,
+    status: 'active',
+    creativeRequired: false,
+    ...over,
+  })
+  const contract = (
+    id: string,
+    advertiserId: string,
+    brandIds: string[] = [],
+  ): ContractChoice => ({
+    id,
+    advertiserId,
+    number: id,
+    campaignName: '',
+    startDate: null,
+    endDate: null,
+    paymentDate: null,
+    status: 'active',
+    discount: '0',
+    file: null,
+    agencyName: null,
+    brandIds,
+  })
+  const advertisers = [
+    advertiser('один'),
+    advertiser('два'),
+    advertiser('ведомый'),
+    advertiser('пустой'),
+    advertiser('отключён', { status: 'paused' as AdvertiserChoice['status'] }),
+    advertiser('агентство', { kind: 'agency' }),
+  ]
+  const contracts = [
+    contract('к1', 'один'),
+    contract('к2', 'два'),
+    contract('к3', 'два'),
+    contract('к4', 'отключён'),
+    contract('к5', 'агентство', ['ведомый']),
+  ]
+  const OFF = '77777777-7777-4777-8777-777777777777'
+  const ONLY = '88888888-8888-4888-8888-888888888888'
+  const from = (over: Partial<Parameters<typeof orderStart>[0]>) =>
+    orderStart({
+      client: '',
+      product: '',
+      offer: null,
+      catalog: {
+        ...catalog,
+        formats: [
+          ...catalog.formats,
+          format(OFF, { name: 'Старый', isActive: false }),
+          format(ONLY, { name: 'Пакетный', packageOnly: true }),
+        ],
+      },
+      advertisers,
+      contracts,
+      ...over,
+    })
+  const offer = {
+    id: 'кп',
+    number: 5,
+    advertiserId: 'два' as string | null,
+    campaign: 'Весна',
+    rows: [{ kind: 'format' as const, id: POST, units: 3, amount: 700 }],
+  }
+
+  it('без параметров — пустая позиция и ни одного пояснения', () => {
+    const start = from({})
+    assert.deepEqual(
+      [start.advertiserId, start.contract, start.notices],
+      ['', undefined, []],
+    )
+    assert.deepEqual(start.positions, [emptyPosition(0)])
+  })
+
+  it('клиент подставлен; единственный договор — тоже, из двух выбирает человек', () => {
+    const picked = (client: string) => {
+      const { advertiserId, contract, notices } = from({ client })
+      return [advertiserId, contract?.id, notices.length]
+    }
+    assert.deepEqual(picked('один'), ['один', 'к1', 0])
+    assert.deepEqual(picked('два'), ['два', undefined, 0])
+    assert.deepEqual(picked('ведомый'), ['ведомый', 'к5', 0])
+  })
+
+  it('неподходящий клиент: поле пустое, причина названа', () => {
+    for (const [client, reason] of [
+      ['агентство', /агентство. Выберите бренд, который оно ведёт/],
+      ['отключён', /отключён/],
+      ['пустой', /нет договора/],
+      ['чужой', /не найден/],
+      ['<script>', /не найден/],
+    ] as const) {
+      const start = from({ client })
+      assert.equal(start.advertiserId, '', client)
+      assert.equal(start.contract, undefined, client)
+      assert.equal(start.notices.length, 1, client)
+      assert.match(start.notices[0], reason)
+    }
+  })
+
+  it('в списке — только те, кому можно оформить заказ', () => {
+    assert.deepEqual(
+      orderBrands(advertisers, contracts).map((a) => a.id),
+      ['один', 'два', 'ведомый'],
+    )
+  })
+
+  it('продукт подставлен с наименьшим количеством и строками под даты', () => {
+    const one = from({ product: `format:${BANNER}` })
+    assert.deepEqual(
+      [one.positions[0].quantity, one.positions[0].services.length],
+      ['300', 1],
+    )
+    const pack = from({ product: `package:${START}` })
+    const [p] = pack.positions
+    assert.deepEqual([p.slots.length, p.services.length], [1, 1])
+    // Следующий ключ не повторит выданные: по ним возвращаются ошибки.
+    const used = [...p.slots, ...p.services].map((s) => s.key)
+    assert.equal(new Set(used).size, 2)
+    assert.equal(pack.lastKey, Math.max(...used))
+    assert.deepEqual([...one.notices, ...pack.notices], [])
+  })
+
+  it('неподходящий продукт: позиция пустая, причина названа', () => {
+    for (const [product, reason] of [
+      [`format:${OFF}`, /«Старый» заказать нельзя/],
+      [`format:${ONLY}`, /«Пакетный» заказать нельзя/],
+      [`format:${START}`, /не найден/],
+      [`package:${POST}`, /не найден/],
+      [`foo:${POST}`, /не найден/],
+      [`format:${POST}:1`, /не найден/],
+      [POST, /не найден/],
+      ['format:', /не найден/],
+    ] as const) {
+      const start = from({ product, client: 'один' })
+      assert.deepEqual(start.positions, [emptyPosition(0)], product)
+      assert.equal(start.notices.length, 1, product)
+      assert.match(start.notices[0], reason)
+      // Клиенту чужая ошибка не мешает.
+      assert.equal(start.advertiserId, 'один')
+    }
+  })
+
+  it('КП важнее клиента и продукта из ссылки', () => {
+    const start = from({
+      offer,
+      client: 'один',
+      product: `package:${START}`,
+    })
+    assert.equal(start.advertiserId, 'два')
+    const [p] = start.positions
+    assert.deepEqual(
+      [start.positions.length, p.target, p.quantity, p.amount, p.slots.length],
+      [1, `format:${POST}`, '3', '700', 3],
+    )
+    assert.deepEqual(start.notices, [])
+  })
+
+  it('клиент КП — агентство, новый или без договора: его выбирают в форме', () => {
+    for (const advertiserId of [null, 'агентство', 'пустой', 'чужой']) {
+      const start = from({
+        offer: { ...offer, advertiserId },
+        client: 'один',
+      })
+      assert.equal(start.advertiserId, '', String(advertiserId))
+      assert.equal(start.positions[0].amount, '700')
+    }
+  })
+})
+
+describe('проверка и цена', () => {
+  const ready = (value: string, over: Partial<PositionState> = {}) => {
+    const { p } = setup(value)
+    return {
+      ...p,
+      services: p.services.map((s) => ({ ...s, due: '2027-01-20' })),
+      ...over,
+    }
+  }
+  const money = (positions: PositionState[], discount = 10) =>
+    orderMoney(positions.map((p) => positionQuote(p, catalog, discount)))
+
+  it('прайс − скидка + своя цена = к оплате', () => {
+    const zero = { price: 0, discount: 0, manual: 0, total: 0 }
+    assert.deepEqual(money([]), { ...zero, counted: 0, uncounted: 0 })
+    assert.deepEqual(money([emptyPosition(0)]), {
+      ...zero,
+      counted: 0,
+      uncounted: 1,
+    })
+    const post = ready(`format:${POST}`)
+    assert.deepEqual(money([post]), {
+      price: 1000,
+      discount: 100,
+      manual: 0,
+      total: 900,
+      counted: 1,
+      uncounted: 0,
+    })
+    // Скидка на пакет и на вписанную сумму не действует.
+    const all = money([
+      post,
+      ready(`package:${START}`),
+      ready(`format:${POST}`, { amount: '1200' }),
+      ready(`format:${POST}`, { amount: '0' }),
+      emptyPosition(9),
+    ])
+    assert.deepEqual(all, {
+      price: 8000,
+      discount: 100,
+      manual: -800,
+      total: 7100,
+      counted: 4,
+      uncounted: 1,
+    })
+    assert.equal(all.price - all.discount + all.manual, all.total)
+  })
+
+  it('копейки в строках сходятся с итогом', () => {
+    const all = money(
+      Array.from({ length: 3 }, () =>
+        ready(`format:${POST}`, { amount: '0,1' }),
+      ),
+      0,
+    )
+    assert.deepEqual([all.manual, all.total], [-2999.7, 0.3])
+  })
+
+  it('спрашиваем только о назначенных местах, сумма тут ни при чём', () => {
+    const p = ready(`format:${POST}`)
+    const blank = { ...p, slots: p.slots.map((s) => ({ ...s, date: '' })) }
+    assert.equal(placesToCheck([], catalog), '')
+    assert.equal(placesToCheck([emptyPosition(0), blank], catalog), '')
+    const body = placesToCheck([blank, p], catalog)
+    assert.equal(JSON.parse(body).length, 1)
+    assert.equal(placesToCheck([{ ...p, amount: '5' }], catalog), body)
+    const moved = { ...p, slots: p.slots.map((s) => ({ ...s, time: '11:00' })) }
+    assert.notEqual(placesToCheck([moved], catalog), body)
+  })
+
+  it('сколько ещё назначить: даты и сроки', () => {
+    const p = ready(`package:${START}`)
+    assert.equal(waitingCount([p, emptyPosition(9)], catalog), 0)
+    const bare = {
+      ...p,
+      slots: p.slots.map((s) => ({ ...s, date: '' })),
+      services: p.services.map((s) => ({ ...s, due: '' })),
+    }
+    assert.equal(waitingCount([bare, p], catalog), 2)
+  })
+
+  describe('ошибки у полей', () => {
+    const p = ready(`package:${START}`)
+    const slot = `slots.${p.slots[0].key}`
+    const service = `services.${p.services[0].key}`
+    const moved = {
+      ...p,
+      slots: p.slots.map((s) => ({ ...s, date: '2027-01-05' })),
+    }
+    const free = { status: 'done', blocked: {}, over: {} } as const
+    const failed = { status: 'failed' } as const
+
+    it('ответ сервера держится, пока строку не поправили', () => {
+      const errors = { [`${slot}.time`]: 'Занято', campaignName: 'Укажите' }
+      assert.deepEqual(fieldErrors(errors, [p], [p], failed), errors)
+      assert.deepEqual(fieldErrors(errors, [p], [moved], failed), {
+        campaignName: 'Укажите',
+      })
+      // Позицию убрали — и ошибки её больше нет.
+      assert.deepEqual(fieldErrors(errors, [p], [], failed), {
+        campaignName: 'Укажите',
+      })
+    })
+
+    it('о местах точнее знает живая проверка, о ролике и сроке — нет', () => {
+      const errors = {
+        [`${slot}.time`]: 'Занято',
+        [`${slot}.file`]: 'Нужен ролик',
+        [`${service}.due`]: 'Раньше начала',
+      }
+      assert.deepEqual(fieldErrors(errors, [p], [p], free), {
+        [`${slot}.file`]: 'Нужен ролик',
+        [`${service}.due`]: 'Раньше начала',
+      })
+      assert.deepEqual(fieldErrors(errors, [p], [p], failed), errors)
+      // Файл грузят отдельно от даты.
+      assert.deepEqual(fieldErrors(errors, [p], [moved], free), {
+        [`${slot}.file`]: 'Нужен ролик',
+        [`${service}.due`]: 'Раньше начала',
+      })
+    })
+
+    it('занятое место видно у поля до отправки', () => {
+      const blocked = { [`${slot}.time`]: 'Занято' }
+      const check = { ...free, blocked }
+      assert.deepEqual(fieldErrors(undefined, undefined, [p], check), blocked)
+    })
+  })
+
+  it('предупреждение называет позицию и публикацию', () => {
+    const { p } = setup(`format:${POST}`, '2')
+    const pack = { ...ready(`package:${START}`), row: 50 }
+    const far = {
+      ...pack,
+      slots: pack.slots.map((s) => ({ ...s, key: 51 })),
+      services: pack.services.map((s) => ({ ...s, key: 52 })),
+    }
+    const text = (key: string) => checkAlerts({ [key]: 'Занято' }, [p, far])
+    assert.deepEqual(text(`slots.${p.slots[1].key}.time`), [
+      'Позиция 1, публикация 2. Занято',
+    ])
+    assert.deepEqual(text('slots.51'), ['Позиция 2, публикация 1. Занято'])
+    assert.deepEqual(text('services.52.pool'), ['Позиция 2. Занято'])
+    assert.deepEqual(text('positions.50'), ['Позиция 2. Занято'])
+    assert.deepEqual(text('slots.999.time'), ['Занято'])
   })
 })

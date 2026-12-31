@@ -10,16 +10,18 @@ export function useSlotChecks(
 ) {
   const now = useNow()
   const clock = now && plannedAt(now.date, now.time)
+  const lateCount = slots.filter(
+    (s) =>
+      clock &&
+      s.date &&
+      bookingRule({ slot: s, previous: null, staff: true, now: clock })
+        .needsReason,
+  ).length
   return {
     /** Сейчас по Ташкенту; null — на сервере. */
     clock,
-    late: slots.some(
-      (s) =>
-        clock &&
-        s.date &&
-        bookingRule({ slot: s, previous: null, staff: true, now: clock })
-          .needsReason,
-    ),
+    late: lateCount > 0,
+    lateCount,
     outOfTerm:
       !!contract &&
       slots.some(

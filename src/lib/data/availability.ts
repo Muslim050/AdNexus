@@ -2,7 +2,12 @@ import 'server-only'
 import { and, inArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { bookings } from '@/db/schema'
-import { issueText } from '@/lib/banners'
+import {
+  MAX_BANNER_DAYS,
+  PERIOD_TOO_LONG,
+  daysIn,
+  issueText,
+} from '@/lib/banners'
 import { blockText, isOver, overText, type ChannelIssue } from '@/lib/channels'
 import { formatDay } from '@/lib/dates'
 import type { AttachedFile } from '@/lib/files'
@@ -186,14 +191,17 @@ export async function availability(raw: string): Promise<Availability> {
         late: false,
       })
     }
-    banners.push(
-      ...bannersOf(
-        target,
-        position.quantity,
-        position.services,
-        catalog.pools,
-      ).map((b) => ({ ...b, id: crypto.randomUUID() })),
-    )
+    for (const banner of bannersOf(
+      target,
+      position.quantity,
+      position.services,
+      catalog.pools,
+    )) {
+      // База считает остаток по дням: период в тысячи лет её бы занял надолго.
+      if (daysIn(banner.startDate, banner.endDate) > MAX_BANNER_DAYS) {
+        blocked[`services.${banner.key}.due`] = PERIOD_TOO_LONG
+      } else banners.push({ ...banner, id: crypto.randomUUID() })
+    }
   }
 
   const [taken, issues, short] = await Promise.all([

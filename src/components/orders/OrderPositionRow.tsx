@@ -69,8 +69,125 @@ interface Props {
 const caption = 'eyebrow text-ink-muted'
 
 /** Позиция заказа: что, сколько, даты публикаций, сроки услуг и сумма. */
-export function OrderPositionRow({
+export function OrderPositionRow(props: Props) {
+  return (
+    <li
+      data-row={props.position.row}
+      className="space-y-4 rounded-lg border border-line bg-paper/70 p-3 sm:p-4"
+    >
+      <PositionProduct {...props} />
+      <PositionSchedule {...props} />
+    </li>
+  )
+}
+
+/** Количество годное — состав можно развернуть в публикации. */
+const canExpand = (target: Target | undefined, quantity: number) =>
+  !!target &&
+  Number.isInteger(quantity) &&
+  orderRefusal(target, quantity)?.field !== 'quantity'
+
+/** Что продаём и сколько. */
+export function PositionProduct({
   index,
+  position,
+  catalog,
+  errors,
+  newKey,
+  onChange,
+  onRemove,
+}: Pick<
+  Props,
+  | 'index'
+  | 'position'
+  | 'catalog'
+  | 'errors'
+  | 'newKey'
+  | 'onChange'
+  | 'onRemove'
+>) {
+  const { row } = position
+  const target = findTarget(position.target, catalog)
+  const refusal = target
+    ? orderRefusal(target, Number(position.quantity))
+    : null
+  const errorOf = (field: string) => errors?.[`positions.${row}.${field}`]
+
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <Field
+        label={`Позиция ${index + 1}`}
+        required
+        error={errorOf('target')}
+        warning={refusal?.field === 'target' ? refusal.message : undefined}
+        // На телефоне название в поле обрезано, а отличается оно концом.
+        hint={
+          target?.kind === 'format' && target.format.name.length > 34 ? (
+            <span className="sm:hidden">{target.format.name}</span>
+          ) : undefined
+        }
+        className="min-w-0 basis-full sm:flex-1 sm:basis-0"
+      >
+        <SelectField
+          name={`target-${row}`}
+          value={position.target}
+          onChange={(value) =>
+            onChange(withTarget(position, value, catalog, newKey))
+          }
+          options={targetOptions(catalog)}
+          placeholder="Пакет, публикация или услуга"
+          emptyText="В каталоге пока нет позиций"
+        />
+      </Field>
+      {/* Из поля вышли — лишние даты больше не нужны. Ушли в другое
+            окно — число могли не дописать, даты и ролики бережём. */}
+      <div
+        className="w-32 shrink-0"
+        onBlur={() => {
+          if (document.hasFocus()) onChange(settle(position, catalog))
+        }}
+      >
+        <Field
+          label="Количество"
+          error={errorOf('quantity')}
+          warning={
+            refusal?.field === 'quantity' && position.quantity
+              ? refusal.message
+              : undefined
+          }
+          hint={
+            target?.kind === 'format' && target.format.unit
+              ? `Единица: ${target.format.unit}`
+              : undefined
+          }
+        >
+          <MoneyInput
+            name={`quantity-${row}`}
+            decimals={0}
+            value={position.quantity}
+            onChange={(value) =>
+              onChange(withQuantity(position, value, catalog, newKey))
+            }
+          />
+        </Field>
+      </div>
+      {onRemove && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ml-auto mt-[23px] h-11 w-11 shrink-0"
+          aria-label={`Убрать позицию ${index + 1}`}
+          onClick={onRemove}
+        >
+          <Trash2 size={17} />
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** Когда выходит и сколько стоит: публикации, услуги и сумма позиции. */
+export function PositionSchedule({
   position,
   positions,
   quote,
@@ -80,21 +197,18 @@ export function OrderPositionRow({
   now,
   fileRequired,
   brandId,
-  newKey,
   onChange,
-  onRemove,
-}: Props) {
+}: Omit<Props, 'index' | 'newKey' | 'onRemove'>) {
   const { row } = position
   const target = findTarget(position.target, catalog)
   const quantity = Number(position.quantity)
-  const refusal = target ? orderRefusal(target, quantity) : null
   const slots = shownSlots(position, catalog)
   // Состав — для названий и пометок; строки — по самим датам.
-  const fits =
-    !!target && refusal?.field !== 'quantity' && Number.isInteger(quantity)
-  const publications = fits ? publicationsOf(target, quantity) : []
+  const publications =
+    target && canExpand(target, quantity)
+      ? publicationsOf(target, quantity)
+      : []
   const services = target ? servicesOf(target, Math.max(quantity || 1, 1)) : []
-  const errorOf = (field: string) => errors?.[`positions.${row}.${field}`]
 
   const changeSlot = (key: number, patch: Partial<SlotState>) =>
     onChange({
@@ -114,80 +228,7 @@ export function OrderPositionRow({
     })
 
   return (
-    <li
-      data-row={row}
-      className="space-y-4 rounded-lg border border-line bg-paper/70 p-3 sm:p-4"
-    >
-      <div className="flex flex-wrap items-start gap-3">
-        <Field
-          label={`Позиция ${index + 1}`}
-          required
-          error={errorOf('target')}
-          warning={refusal?.field === 'target' ? refusal.message : undefined}
-          // На телефоне название в поле обрезано, а отличается оно концом.
-          hint={
-            target?.kind === 'format' && target.format.name.length > 34 ? (
-              <span className="sm:hidden">{target.format.name}</span>
-            ) : undefined
-          }
-          className="min-w-0 basis-full sm:flex-1 sm:basis-0"
-        >
-          <SelectField
-            name={`target-${row}`}
-            value={position.target}
-            onChange={(value) =>
-              onChange(withTarget(position, value, catalog, newKey))
-            }
-            options={targetOptions(catalog)}
-            placeholder="Пакет, публикация или услуга"
-            emptyText="В каталоге пока нет позиций"
-          />
-        </Field>
-        {/* Из поля вышли — лишние даты больше не нужны. Ушли в другое
-            окно — число могли не дописать, даты и ролики бережём. */}
-        <div
-          className="w-32 shrink-0"
-          onBlur={() => {
-            if (document.hasFocus()) onChange(settle(position, catalog))
-          }}
-        >
-          <Field
-            label="Количество"
-            error={errorOf('quantity')}
-            warning={
-              refusal?.field === 'quantity' && quantity
-                ? refusal.message
-                : undefined
-            }
-            hint={
-              target?.kind === 'format' && target.format.unit
-                ? `Единица: ${target.format.unit}`
-                : undefined
-            }
-          >
-            <MoneyInput
-              name={`quantity-${row}`}
-              decimals={0}
-              value={position.quantity}
-              onChange={(value) =>
-                onChange(withQuantity(position, value, catalog, newKey))
-              }
-            />
-          </Field>
-        </div>
-        {onRemove && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-auto mt-[23px] h-11 w-11 shrink-0"
-            aria-label={`Убрать позицию ${index + 1}`}
-            onClick={onRemove}
-          >
-            <Trash2 size={17} />
-          </Button>
-        )}
-      </div>
-
+    <>
       {slots.length > 0 && (
         <div className="space-y-3">
           <p className={caption}>Публикации: {slots.length}</p>
@@ -292,7 +333,7 @@ export function OrderPositionRow({
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <Field
             label="Своя сумма, сум"
-            error={errorOf('amount')}
+            error={errors?.[`positions.${row}.amount`]}
             hint="Пусто — по расчёту."
             className="w-full sm:w-56"
           >
@@ -313,7 +354,7 @@ export function OrderPositionRow({
           />
         </div>
       )}
-    </li>
+    </>
   )
 }
 

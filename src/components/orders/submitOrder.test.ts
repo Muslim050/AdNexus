@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { it } from 'node:test'
+import type { FormState } from '@/lib/forms'
+import { submitOrder } from './submitOrder'
+
+/** Отправка, на которую сервер отвечает по команде теста. */
+function sending() {
+  const log: string[] = []
+  const page = { here: true }
+  let answer!: (result: FormState) => void
+  const reply = new Promise<FormState>((resolve) => (answer = resolve))
+  const done = submitOrder({
+    send: () => reply,
+    here: () => page.here,
+    toast: {
+      success: (text) => log.push(`успех: ${text}`),
+      error: (text) => log.push(`ошибка: ${text}`),
+    },
+    open: (id) => log.push(`карточка ${id}`),
+    reset: () => log.push('новая форма'),
+    recheck: () => log.push('проверка мест'),
+  })
+  return {
+    log,
+    page,
+    answer: async (result: FormState) => {
+      answer(result)
+      assert.equal(await done, result)
+    },
+  }
+}
+
+it('записали — открывается карточка, повтор той же отправки ведёт туда же', async () => {
+  for (const message of ['Заказ оформлен', 'Заказ уже сохранён']) {
+    const s = sending()
+    assert.deepEqual(s.log, [])
+    await s.answer({ ok: true, message, id: '7' })
+    assert.deepEqual(s.log, [`успех: ${message}`, 'карточка 7'])
+  }
+})
+
+it('ушли, пока сервер думал: на карточку не уводим, форма начинается заново', async () => {
+  const s = sending()
+  s.page.here = false
+  await s.answer({ ok: true, message: 'Заказ оформлен', id: '7' })
+  assert.deepEqual(s.log, ['успех: Заказ оформлен', 'новая форма'])
+})
+
+it('отказ: форма остаётся, места проверяются ещё раз', async () => {
+  const s = sending()
+  await s.answer({ errors: { 'slots.1.time': 'Занято' } })
+  assert.deepEqual(s.log, ['проверка мест'])
+})
+
+it('отказ после ухода виден уведомлением: формы на экране уже нет', async () => {
+  for (const [result, text] of [
+    [{ error: 'Прайс изменился' }, 'Прайс изменился'],
+    [{ errors: { 'slots.1.time': 'Занято' } }, 'Занято'],
+  ] as const) {
+    const s = sending()
+    s.page.here = false
+    await s.answer(result)
+    assert.deepEqual(s.log, [`ошибка: Заказ не оформлен. ${text}`])
+  }
+})

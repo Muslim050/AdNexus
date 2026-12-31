@@ -1,4 +1,9 @@
+import type {
+  AdvertiserChoice,
+  ContractChoice,
+} from '@/components/calendar/BookingFields'
 import { plainNumber } from '@/components/ui/MoneyInput'
+import { contractsFor } from '@/lib/agencies'
 import {
   BANNER_UNIT,
   MAX_BANNER_DAYS,
@@ -13,6 +18,7 @@ import {
   MAX_PUBLICATIONS,
   bannersOf,
   fitSlots,
+  orderRefusal,
   poolsFor,
   pricedOn,
   publicationCount,
@@ -24,6 +30,9 @@ import {
   type ServiceInput,
   type Target,
 } from '@/lib/orders'
+import type { OfferToOrder } from '@/lib/data/offers'
+import { toCents } from '@/lib/pricing'
+import type { CheckState } from './slotWatch'
 
 /*
   Состояние позиции в форме заказа. Даты хранятся у самих публикаций, а не
@@ -326,4 +335,240 @@ export function toRequest(position: PositionState, catalog: OrderCatalog) {
     slots: shownSlots(position, catalog),
     services: shownServices(position, catalog),
   }
+}
+
+/* ---------------------------- страница заказа ---------------------------- */
+
+/**
+ * Кого можно выбрать в заказе: без договора его не оформить, отключённым не
+ * продаём, а агентство — сторона договора, не бренд.
+ */
+export const orderBrands = <A extends AdvertiserChoice>(
+  advertisers: A[],
+  contracts: ContractChoice[],
+) =>
+  advertisers.filter(
+    (a) =>
+      a.kind === 'brand' &&
+      a.status === 'active' &&
+      contractsFor(a.id, contracts).length > 0,
+  )
+
+/** Почему клиента из ссылки не подставить; null — можно. */
+function clientRefusal(
+  id: string,
+  advertisers: AdvertiserChoice[],
+  contracts: ContractChoice[],
+) {
+  const found = advertisers.find((a) => a.id === id)
+  if (!found) {
+    return 'Клиент из ссылки не найден среди тех, кого вы ведёте. Выберите рекламодателя.'
+  }
+  if (found.kind === 'agency') {
+    return `«${found.name}» — агентство. Выберите бренд, который оно ведёт, и его договор.`
+  }
+  if (found.status !== 'active') {
+    return `«${found.name}» отключён: новых заказов не оформить.`
+  }
+  return contractsFor(id, contracts).length
+    ? null
+    : `У «${found.name}» нет договора — сначала заведите его.`
+}
+
+/** Почему продукт из ссылки не подставить; null — можно. */
+function productRefusal(value: string, catalog: OrderCatalog) {
+  const target = findTarget(value, catalog)
+  const id = target?.kind === 'package' ? target.pkg.id : target?.format.id
+  if (!target || value !== `${target.kind}:${id}`) {
+    return 'Продукт из ссылки не найден в каталоге. Выберите его из списка.'
+  }
+  const min = target.kind === 'format' ? target.format.minQuantity : 1
+  const refusal = orderRefusal(target, min)
+  const name = target.kind === 'package' ? target.pkg.name : target.format.name
+  return refusal ? `«${name}» заказать нельзя: ${refusal.message}.` : null
+}
+
+/**
+ * С чего начинается форма: пусто, клиент и продукт из ссылки или принятое КП.
+ * КП важнее: состав и суммы клиент согласовал. Что не подошло, остаётся пустым,
+ * а причина — в `notices`.
+ */
+export function orderStart({
+  client,
+  product,
+  offer,
+  catalog,
+  advertisers,
+  contracts,
+}: {
+  client: string
+  /** 'format:<id>' или 'package:<id>'. */
+  product: string
+  offer: OfferToOrder | null
+  catalog: OrderCatalog
+  advertisers: AdvertiserChoice[]
+  contracts: ContractChoice[]
+}) {
+  const notices: string[] = []
+  let advertiserId = ''
+  if (offer) {
+    // Агентство, новый клиент и бренд без договора: выберут в форме.
+    const id = offer.advertiserId ?? ''
+    if (id && !clientRefusal(id, advertisers, contracts)) advertiserId = id
+  } else if (client) {
+    const refusal = clientRefusal(client, advertisers, contracts)
+    if (refusal) notices.push(refusal)
+    else advertiserId = client
+  }
+  const own = advertiserId ? contractsFor(advertiserId, contracts) : []
+
+  let start = { positions: [emptyPosition(0)], lastKey: 0 }
+  if (offer) start = offerPositions(offer.rows, catalog)
+  else if (product) {
+    const refusal = productRefusal(product, catalog)
+    if (refusal) notices.push(refusal)
+    else {
+      let lastKey = 0
+      const position = withTarget(
+        emptyPosition(0),
+        product,
+        catalog,
+        () => ++lastKey,
+      )
+      start = { positions: [position], lastKey }
+    }
+  }
+  return {
+    advertiserId,
+    // Единственный договор выбираем сами, из нескольких — человек.
+    contract: own.length === 1 ? own[0] : undefined,
+    ...start,
+    notices,
+  }
+}
+
+/**
+ * Из чего сложилось «К оплате»: прайс − скидка + своя цена = итог. Позиции без
+ * суммы в расчёт не входят, их число — в `uncounted`.
+ */
+export function orderMoney(quotes: (Quote | null)[]) {
+  const counted = quotes.flatMap((q) =>
+    q && q.amount !== null ? [{ ...q, amount: q.amount }] : [],
+  )
+  const sum = (of: (q: (typeof counted)[number]) => number) =>
+    toCents(counted.reduce((n, q) => n + of(q), 0))
+  const extra = (q: (typeof counted)[number]) => q.amount - (q.price ?? 0)
+  return {
+    price: sum((q) => q.price ?? 0),
+    /** Скидка договора суммой. */
+    discount: sum((q) => (q.discount > 0 ? -extra(q) : 0)),
+    /** Насколько вписанные суммы отличаются от прайса. */
+    manual: sum((q) => (q.discount > 0 ? 0 : extra(q))),
+    total: sum((q) => q.amount),
+    counted: counted.length,
+    uncounted: quotes.length - counted.length,
+  }
+}
+
+const placed = (s: { date: string; time: string }) => !!(s.date && s.time)
+
+/**
+ * Что спросить о занятости: позиции, где уже назначено хоть одно место. Сумма
+ * на занятость не влияет — без неё её правка не вызывает новую проверку.
+ */
+export function placesToCheck(
+  positions: PositionState[],
+  catalog: OrderCatalog,
+) {
+  const chosen = positions.filter(
+    (p) =>
+      findTarget(p.target, catalog) &&
+      (shownSlots(p, catalog).some(placed) || bannersIn(p, catalog).length),
+  )
+  return chosen.length
+    ? JSON.stringify(
+        chosen.map((p) => toRequest({ ...p, amount: '' }, catalog)),
+      )
+    : ''
+}
+
+/** Сколько дат, сроков и мест ещё не назначено. */
+export const waitingCount = (
+  positions: PositionState[],
+  catalog: OrderCatalog,
+) =>
+  positions.reduce(
+    (n, p) =>
+      n +
+      shownSlots(p, catalog).filter((s) => !placed(s)).length +
+      shownServices(p, catalog).filter(
+        (s) => !s.due || (s.banner && (!s.start || !s.poolId)),
+      ).length,
+    0,
+  )
+
+/**
+ * Ошибки у полей: последний ответ на отправку и живая проверка мест. Ответ
+ * стареет: строку, которую с тех пор поправили, он уже не описывает, а о местах,
+ * которые проверка успела посмотреть, точнее знает она.
+ */
+export function fieldErrors(
+  errors: Record<string, string> | undefined,
+  sent: PositionState[] | undefined,
+  positions: PositionState[],
+  check: CheckState,
+): Record<string, string> {
+  const lines = (list: PositionState[]) =>
+    new Map<string, { set: boolean; as: SlotState | ServiceState }>(
+      list.flatMap((p) => [
+        ...p.slots.map(
+          (s) => [`slots.${s.key}`, { set: placed(s), as: s }] as const,
+        ),
+        ...p.services.map(
+          (s) =>
+            [
+              `services.${s.key}`,
+              { set: !!(s.poolId && s.start && s.due), as: s },
+            ] as const,
+        ),
+      ]),
+    )
+  const before = lines(sent ?? [])
+  const now = lines(positions)
+  const live = check.status === 'done'
+  const actual = Object.entries(errors ?? {}).filter(([key]) => {
+    const [, line, field] = /^((?:slots|services)\.\d+)\.(\w+)$/.exec(key) ?? []
+    // Ролик грузят отдельно: дата его ошибку не снимает.
+    if (!line || field === 'file') return true
+    const row = now.get(line)
+    if (!row) return false
+    const same = JSON.stringify(row.as) === JSON.stringify(before.get(line)?.as)
+    const place = field === 'date' || field === 'time' || field === 'pool'
+    return same && !(live && place && row.set)
+  })
+  return { ...(live ? check.blocked : {}), ...Object.fromEntries(actual) }
+}
+
+/** Предупреждение проверки с местом в форме: «Позиция 2, публикация 3». */
+export function checkAlerts(
+  found: Record<string, string>,
+  positions: PositionState[],
+): string[] {
+  const where = (key: string) => {
+    const [kind, id] = key.split('.')
+    for (const [i, p] of positions.entries()) {
+      const slot = p.slots.findIndex((s) => String(s.key) === id)
+      if (kind === 'slots' && slot >= 0) {
+        return `Позиция ${i + 1}, публикация ${slot + 1}. `
+      }
+      if (
+        (kind === 'positions' && String(p.row) === id) ||
+        (kind === 'services' && p.services.some((s) => String(s.key) === id))
+      ) {
+        return `Позиция ${i + 1}. `
+      }
+    }
+    return ''
+  }
+  return Object.entries(found).map(([key, text]) => where(key) + text)
 }
