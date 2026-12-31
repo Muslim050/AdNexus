@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import type { FormState } from '@/lib/forms'
-import { submitOrder } from './submitOrder'
+import { LOST, submitOrder } from './submitOrder'
 
 /** Отправка, на которую сервер отвечает по команде теста. */
 function sending() {
@@ -50,6 +50,15 @@ it('отказ: форма остаётся, места проверяются �
   const s = sending()
   await s.answer({ errors: { 'slots.1.time': 'Занято' } })
   assert.deepEqual(s.log, ['проверка мест'])
+})
+
+it('связь оборвалась после ухода: не говорим, что заказа нет', async () => {
+  const s = sending()
+  s.page.here = false
+  await s.answer({ error: LOST })
+  assert.deepEqual(s.log, [
+    'ошибка: Не удалось узнать, записан ли заказ. Проверьте список заказов.',
+  ])
 })
 
 it('отказ после ухода виден уведомлением: формы на экране уже нет', async () => {

@@ -230,7 +230,8 @@ export function PositionSchedule({
   return (
     <>
       {slots.length > 0 && (
-        <div className="space-y-3">
+        // Колонки — по ширине блока: на странице он уже, чем в панели.
+        <div className="@container space-y-3">
           <p className={caption}>Публикации: {slots.length}</p>
           {target?.kind === 'format' && slots.length > 1 && (
             <Arrange
@@ -269,7 +270,7 @@ export function PositionSchedule({
       )}
 
       {position.services.length > 0 && (
-        <div className="space-y-3">
+        <div className="@container space-y-3">
           <p className={caption}>Услуги</p>
           <ul className="divide-y divide-line border-y border-line">
             {shownServices(position, catalog).map((service, i) => {
@@ -297,7 +298,7 @@ export function PositionSchedule({
               return (
                 <li
                   key={service.key}
-                  className="grid gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+                  className="grid gap-x-4 gap-y-2 py-3 @xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
                 >
                   <LineName
                     name={line?.format.name ?? ''}
@@ -447,10 +448,10 @@ function Publication({
       hidden={hidden}
       role="group"
       aria-label={`Публикация ${index + 1}: ${name}`}
-      className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-3 gap-y-2 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-x-4"
+      className="grid grid-cols-[minmax(0,5fr)_minmax(0,3fr)] gap-x-3 gap-y-2 py-3 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] @2xl:gap-x-4"
     >
       <LineName
-        className="col-span-2 sm:col-span-1"
+        className="col-span-2 @2xl:col-span-1"
         name={`${index + 1}. ${name}`}
         note={note}
       />
@@ -464,6 +465,12 @@ function Publication({
             : window === 'late'
               ? `Дедлайн прошёл: ${formatMoment(deadlineAt(slot))}.`
               : undefined
+        }
+        hint={
+          now &&
+          slot.date &&
+          slot.time &&
+          `Дедлайн: ${formatMoment(deadlineAt(slot))}`
         }
       >
         <DatePicker
@@ -615,8 +622,8 @@ function Arrange({
   const [time, setTime] = useState('10:00')
   const [mode, setMode] = useState<ArrangeMode>('daily')
   return (
-    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 rounded-xl border border-dashed border-input p-3 sm:grid-cols-[1fr_7rem_1fr_auto]">
-      <Field label="Первый выход" className="col-span-full sm:col-span-1">
+    <div className="grid grid-cols-[7rem_1fr] items-end gap-3 rounded-xl border border-dashed border-input p-3 @2xl:grid-cols-[1fr_7rem_1fr_auto]">
+      <Field label="Первый выход" className="col-span-full @2xl:col-span-1">
         <DatePicker
           name={`arrange-date-${row}`}
           value={start}
@@ -645,7 +652,7 @@ function Arrange({
       </Field>
       <Button
         variant="secondary"
-        className="col-span-full sm:col-span-1"
+        className="col-span-full @2xl:col-span-1"
         disabled={!start}
         onClick={() => onArrange(arrangeSlots(start, time, count, mode))}
       >

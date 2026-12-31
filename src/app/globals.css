@@ -265,6 +265,13 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Поле с фокусом не должно остаться под полосой «К оплате» нового заказа. */
+  @media (width < 78rem) {
+    html:has([data-order-bar]) {
+      scroll-padding-bottom: 11rem;
+    }
+  }
+
   body {
     margin: 0;
     background-color: var(--color-paper);

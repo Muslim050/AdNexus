@@ -58,7 +58,7 @@ import {
   waitingCount,
   type PositionState,
 } from './orderForm'
-import { submitOrder } from './submitOrder'
+import { LOST, submitOrder } from './submitOrder'
 import { useAvailability } from './useAvailability'
 import { useSlotChecks } from './useSlotChecks'
 
@@ -87,9 +87,6 @@ export function NewOrderPage(props: NewOrderProps) {
   const [round, next] = useReducer((n: number) => n + 1, 0)
   return <OrderForm key={round} {...props} onReset={next} />
 }
-
-const FAILED =
-  'Не удалось сохранить. Попробуйте ещё раз: второй заказ не появится.'
 
 function OrderForm({
   catalog,
@@ -155,7 +152,7 @@ function OrderForm({
     FormData
   >(async (_, fd) => {
     const result = await submitOrder({
-      send: () => safeAction(createOrder({}, fd), FAILED),
+      send: () => safeAction(createOrder({}, fd), LOST),
       here: () => here.current,
       toast,
       open: (id) => {
@@ -510,7 +507,7 @@ function OrderForm({
 
       {/* На телефоне блок и полоса с кнопкой — прямо в форме: так полоса
           прилипает к низу экрана на всей её высоте. */}
-      <div className="max-lg:contents lg:sticky lg:top-[83px] lg:max-h-[calc(100dvh-99px)] lg:overflow-y-auto lg:rounded-xl lg:border lg:border-line lg:bg-surface">
+      <div className="max-lg:contents lg:sticky lg:top-[83px] lg:max-h-[calc(100dvh-99px)] lg:scroll-pb-24 lg:overflow-y-auto lg:rounded-xl lg:border lg:border-line lg:bg-surface">
         <Panel
           ref={checks}
           title="3. Проверка и цена"
@@ -548,7 +545,10 @@ function OrderForm({
             ничего.
           </p>
         </Panel>
-        <div className="space-y-3 border-line bg-surface max-lg:sticky max-lg:bottom-[calc(53px+max(6px,env(safe-area-inset-bottom)))] max-lg:z-30 max-lg:-mx-4 max-lg:border-y max-lg:px-4 max-lg:py-3 max-lg:sm:-mx-7 max-lg:sm:px-7 max-lg:side:bottom-0 lg:sticky lg:bottom-0 lg:rounded-b-xl lg:border-t lg:p-[18px]">
+        <div
+          data-order-bar
+          className="space-y-3 border-line bg-surface max-lg:sticky max-lg:bottom-[calc(53px+max(6px,env(safe-area-inset-bottom)))] max-lg:z-30 max-lg:-mx-4 max-lg:border-y max-lg:px-4 max-lg:py-3 max-lg:sm:-mx-7 max-lg:sm:px-7 max-lg:side:bottom-0 lg:sticky lg:bottom-0 lg:rounded-b-xl lg:border-t lg:p-[18px]"
+        >
           {waitUpload && (
             <FormError tone="warning">
               Дождитесь окончания загрузки файла.
@@ -561,11 +561,11 @@ function OrderForm({
               <p className="font-display text-base font-bold text-ink tnum [overflow-wrap:anywhere]">
                 {money.counted ? solidSum(money.total) : '—'}
               </p>
-              {warnings > 0 && (
+              {(warnings > 0 || check.status === 'failed') && (
                 <button
                   type="button"
                   className={cn(
-                    'text-left text-xs font-semibold underline underline-offset-2 focus-ring',
+                    '-mb-1.5 py-1.5 text-left text-xs font-semibold underline underline-offset-2 focus-ring',
                     blocked.length ? 'text-danger' : 'text-warning',
                   )}
                   onClick={() => {
@@ -573,7 +573,9 @@ function OrderForm({
                     checks.current?.focus({ preventScroll: true })
                   }}
                 >
-                  Предупреждений: {warnings}
+                  {warnings
+                    ? `Предупреждений: ${warnings}`
+                    : 'Места не проверены'}
                 </button>
               )}
             </div>
@@ -607,6 +609,7 @@ function Panel({
     <section
       ref={ref}
       tabIndex={ref ? -1 : undefined}
+      aria-label={title}
       className={cn(
         'scroll-mt-20 space-y-4 rounded-xl border border-line bg-surface p-[13px] outline-none sm:p-[18px]',
         className,
