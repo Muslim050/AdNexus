@@ -49,6 +49,18 @@ export async function costsOf(
 
 export type CostRow = Awaited<ReturnType<typeof costsOf>>[number]
 
+/** Прямые затраты всех заказов; `pending` — из них ещё не подтверждены. */
+export async function costsTotal() {
+  await requireRight('costs.read')
+  const [row] = await getDb()
+    .select({
+      total: sql<string>`coalesce(sum(${orderCosts.amount}), 0)`,
+      pending: sql<string>`coalesce(sum(${orderCosts.amount}) filter (where ${orderCosts.approvedAt} is null), 0)`,
+    })
+    .from(orderCosts)
+  return { total: Number(row?.total ?? 0), pending: Number(row?.pending ?? 0) }
+}
+
 /**
  * Затраты, которые удалились бы вместе с позициями `scope` заказа: записанные на
  * них самих, а если других позиций не остаётся — и на весь заказ.

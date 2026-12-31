@@ -133,23 +133,43 @@ describe('деньги заказов', () => {
   it('складывает публикации и услуги, а одиночные брони — нет', async () => {
     const before = await as(director, ordersMoney)
     // 9 публикаций по 500 000 и 3 услуги по 200 000.
-    assert.deepEqual(before, { total: 5_100_000, paid: 0 })
+    assert.deepEqual(before, {
+      count: 7,
+      total: 5_100_000,
+      paid: 0,
+      left: 5_100_000,
+    })
     await pay(plans.half.slots[0].id, '300000.50')
     await pay(plans.half.slots[0].id, '100')
     await payItem(plans.serviced, plans.serviced.items[0].id)
     const loose = await single(mine, (await format()).id, { amount: '900000' })
     await pay(loose.id, '900000')
     assert.deepEqual(await as(director, ordersMoney), {
+      count: 7,
       total: 5_100_000,
       paid: 300_200.5,
+      left: 4_799_799.5,
     })
+    // Переплата одной публикации остаток остальных не уменьшает.
+    await pay(plans.half.slots[0].id, '1000000')
+    const over = await as(director, ordersMoney)
+    assert.equal(over.paid, 1_300_200.5)
+    assert.equal(over.left, 4_599_900)
+    // Тот же остаток, что в строках «Взаиморасчётов».
+    const { rows } = await list(director)
+    assert.equal(
+      rows.reduce((sum, r) => sum + r.summary.left, 0),
+      over.left,
+    )
   })
 
   it('менеджеру — только его клиенты, рекламодателю — только свои', async () => {
     const stranger = await person('manager')
-    assert.deepEqual(await as(stranger, ordersMoney), { total: 0, paid: 0 })
-    assert.equal((await as(other.user, ordersMoney)).total, 500_000)
-    assert.equal((await as((await agency()).user, ordersMoney)).total, 0)
+    const nothing = { count: 0, total: 0, paid: 0, left: 0 }
+    assert.deepEqual(await as(stranger, ordersMoney), nothing)
+    assert.deepEqual(await as((await agency()).user, ordersMoney), nothing)
+    const own = await as(other.user, ordersMoney)
+    assert.deepEqual([own.count, own.total, own.left], [1, 500_000, 500_000])
     await assign(other, stranger)
     assert.equal((await as(stranger, ordersMoney)).total, 500_000)
   })

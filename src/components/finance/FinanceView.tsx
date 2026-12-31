@@ -13,7 +13,7 @@ import { addTotals, groupByClient, type ContractRow } from '@/lib/finance'
 import { MoneyCells } from './MoneyCells'
 import { MoneyTiles } from './MoneyTiles'
 
-/** Раздел «Финансы»: итоги, клиенты и их договоры. */
+/** «По договорам» в «Финансах»: итоги, клиенты и их договоры. */
 export function FinanceView({ rows }: { rows: ContractRow[] }) {
   const [q, setQ] = useState('')
   const [lateOnly, setLateOnly] = useState(false)
@@ -32,7 +32,18 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
     )
   }
   return (
-    <div className="space-y-5">
+    <section aria-labelledby="contracts-money-title" className="space-y-5">
+      <div>
+        <h2
+          id="contracts-money-title"
+          className="font-display text-lg font-bold text-ink"
+        >
+          По договорам
+        </h2>
+        <p className="mt-0.5 text-sm text-ink-muted">
+          Заказы вместе с одиночными бронями и авансом.
+        </p>
+      </div>
       {/* Плитки — по тем договорам, что в списке ниже. */}
       <MoneyTiles totals={addTotals(found)} />
       <div>
@@ -68,7 +79,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
               className="rounded-xl border border-line bg-surface *:first:rounded-t-[11px]"
             >
               <div className="flex flex-col gap-3 border-b border-line bg-paper/70 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
-                <h2 className="flex min-w-0 items-center gap-3 font-semibold text-ink">
+                <h3 className="flex min-w-0 items-center gap-3 font-semibold text-ink">
                   <BrandAvatar
                     name={client.name ?? '—'}
                     logo={client.logo}
@@ -78,7 +89,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
                     {client.name ?? 'Без рекламодателя'}
                   </span>
                   {client.isAgency && <Badge tone="info">Агентство</Badge>}
-                </h2>
+                </h3>
                 {client.contracts.length > 1 && (
                   <MoneyCells totals={client.totals} strong withAdvance />
                 )}
@@ -94,7 +105,7 @@ export function FinanceView({ rows }: { rows: ContractRow[] }) {
           ))}
         </ul>
       </div>
-    </div>
+    </section>
   )
 }
 

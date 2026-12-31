@@ -3,6 +3,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   ilike,
@@ -32,7 +33,13 @@ import { todayTashkent } from '@/lib/week'
 import { factsOf } from './banners'
 import { bookingsQuery, withDetails } from './bookings'
 import { visibleOrders } from './clientScope'
-import { advancesOf, itemPaidSql, listPayments, paidSql } from './payments'
+import {
+  advancesOf,
+  charges,
+  itemPaidSql,
+  listPayments,
+  paidSql,
+} from './payments'
 
 export const PLANS_PAGE_SIZE = 20
 
@@ -232,11 +239,17 @@ export async function listPlans({
 
 export type PlanRow = Awaited<ReturnType<typeof listPlans>>['rows'][number]
 
-/** Сколько стоят все заказы, что видны человеку, и сколько на них зачтено. */
+/**
+ * Все заказы, что видны человеку: сколько их, сколько стоят, сколько зачтено и
+ * осталось. Остаток — по строкам, как в карточке заказа: переплата одной
+ * публикации не гасит долг другой, поэтому он бывает больше `total - paid`.
+ */
 export async function ordersMoney() {
   const scope = visibleOrders(await requireRight('money.read'))
-  const [row] = await getDb()
+  const db = getDb()
+  const sums = db
     .select({
+      count: countDistinct(orders.id),
       total: sql<string>`coalesce(sum(${orderItems.amount}), 0)`,
       paid: sql<string>`coalesce(sum(${itemPaidSql} + (
         select coalesce(sum(a.amount), 0) from payment_allocations a
@@ -246,7 +259,19 @@ export async function ordersMoney() {
     .from(orderItems)
     .innerJoin(orders, eq(orders.id, orderItems.orderId))
     .where(scope)
-  return { total: Number(row?.total ?? 0), paid: Number(row?.paid ?? 0) }
+  const [[row], { rows }] = await Promise.all([
+    sums,
+    db.execute<{ left: string }>(sql`
+      select coalesce(sum(c.due), 0) as left
+      from ${charges} c join orders on orders.id = c.order_id
+      ${scope ? sql`where ${scope}` : sql``}`),
+  ])
+  return {
+    count: row?.count ?? 0,
+    total: Number(row?.total ?? 0),
+    paid: Number(row?.paid ?? 0),
+    left: Number(rows[0]?.left ?? 0),
+  }
 }
 
 /**

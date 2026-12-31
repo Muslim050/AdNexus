@@ -30,6 +30,7 @@ const isRealDay = (day: string) =>
 
 function refresh() {
   revalidatePath('/orders/plans/[id]', 'page')
+  revalidatePath('/orders/finance')
   revalidatePath('/orders/finance/[contractId]', 'page')
 }
 
