@@ -3,6 +3,8 @@ export interface FormState {
   ok?: boolean
   /** Сообщение для тоста при успехе. */
   message?: string
+  /** Что записали — чтобы открыть его карточку. */
+  id?: string
   /** Ошибка формы целиком — не привязана к полю. */
   error?: string
   errors?: Record<string, string>

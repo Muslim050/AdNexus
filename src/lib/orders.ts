@@ -423,17 +423,14 @@ function readAmount(value: unknown): number | null | false {
   return amount <= MAX_AMOUNT && toCents(amount)
 }
 
-/**
- * Позиции заказа из скрытого поля формы. Проверяет только само введённое;
- * есть ли такая позиция в прайсе и свободны ли слоты — дело действия.
- * Ошибки: `positions.<row>.…`, `slots.<key>.…`, `services.<key>.…`.
- */
-export function readPositions(raw: string): ReadPositions {
+/** Что введено в форме: значения, а у пустых и неверных ещё и ошибки. */
+function parsePositions(
+  raw: string,
+):
+  | { refusal: string }
+  | { positions: OrderPosition[]; errors: Record<string, string> } {
   const rows = asRecords(parse(raw))
-  const refuse = (message: string): ReadPositions => ({
-    ok: false,
-    errors: { positions: message },
-  })
+  const refuse = (refusal: string) => ({ refusal })
   if (!rows.length) return refuse('Добавьте хотя бы одну позицию')
   if (rows.length > MAX_POSITIONS) {
     return refuse(`Не больше ${MAX_POSITIONS} позиций в заказе`)
@@ -509,9 +506,48 @@ export function readPositions(raw: string): ReadPositions {
   ) {
     return refuse('Форма отправлена с ошибкой — откройте её заново')
   }
-  return Object.keys(errors).length
-    ? { ok: false, errors }
-    : { ok: true, positions }
+  return { positions, errors }
+}
+
+/**
+ * Позиции заказа из скрытого поля формы. Проверяет только само введённое;
+ * есть ли такая позиция в прайсе и свободны ли слоты — дело действия.
+ * Ошибки: `positions.<row>.…`, `slots.<key>.…`, `services.<key>.…`.
+ */
+export function readPositions(raw: string): ReadPositions {
+  const read = parsePositions(raw)
+  if ('refusal' in read) {
+    return { ok: false, errors: { positions: read.refusal } }
+  }
+  return Object.keys(read.errors).length
+    ? { ok: false, errors: read.errors }
+    : { ok: true, positions: read.positions }
+}
+
+/**
+ * Позиции формы, которую ещё заполняют: пустые даты и сроки — не ошибка, а
+ * невыбранная позиция просто пропускается. Количество проверяем сразу: без него
+ * неизвестно, какие публикации проверять.
+ */
+export function draftPositions(
+  raw: string,
+): ReadPositions & { errors: Record<string, string> } {
+  const read = parsePositions(raw)
+  if ('refusal' in read) {
+    return { ok: false, errors: { positions: read.refusal } }
+  }
+  const chosen = read.positions.filter((p) => isUuid(p.id))
+  const field = (p: OrderPosition) => `positions.${p.row}.quantity`
+  return {
+    ok: true,
+    positions: chosen.filter((p) => !read.errors[field(p)]),
+    errors: Object.fromEntries(
+      chosen.flatMap((p) => {
+        const message = read.errors[field(p)]
+        return message ? [[field(p), message]] : []
+      }),
+    ),
+  }
 }
 
 /* ------------------------------ проверки заказа ------------------------------ */
@@ -521,64 +557,85 @@ type Errors = Record<string, string>
 export const MEASURE_CHANGED =
   'Показы этой услуги стали считать иначе, пока форма была открыта. Проверьте строку и отправьте ещё раз'
 
+const KEEP_ADDING = 'уберите позицию и добавьте её заново'
+
+/**
+ * Находит позицию в прайсе и сверяет, что форма знала её состав. Без `target`
+ * публикации и услуги позиции сопоставить не с чем.
+ */
+export function resolveTarget(
+  position: OrderPosition,
+  catalog: OrderCatalog,
+  /** Что делать, если состав пакета сменился под открытой формой. */
+  advice = KEEP_ADDING,
+): { target?: Target; errors: Errors } {
+  const { row, kind, id, quantity } = position
+  const format = catalog.formats.find((f) => f.id === id)
+  const pkg = catalog.packages.find((p) => p.id === id)
+  const target: Target | undefined =
+    kind === 'package'
+      ? pkg && { kind, pkg }
+      : format && { kind: 'format', format }
+  const refusal = orderRefusal(target, quantity)
+  const refuse = (message: string, field = 'target') => ({
+    errors: { [`positions.${row}.${field}`]: message },
+  })
+  if (!target || refusal) {
+    return refuse(refusal?.message ?? 'Позиция не найдена', refusal?.field)
+  }
+  // Даты приходят по порядку состава: сменился состав — встали бы не туда.
+  const same = (a: { formatId: string }[], b: { format: OrderFormat }[]) =>
+    a.length === b.length && a.every((x, i) => x.formatId === b[i].format.id)
+  if (
+    !same(position.slots, publicationsOf(target, quantity)) ||
+    !same(position.services, servicesOf(target, quantity))
+  ) {
+    return refuse(`Состав изменили, пока форма была открыта — ${advice}`)
+  }
+  // По прежнему счёту показов место посчитали бы неверно, а услуга, ставшая
+  // баннером, прошла бы без места.
+  const lines = servicesOf(target, quantity)
+  if (
+    position.services.some(
+      (s, i) => s.banner !== (lines[i].format.banner ?? ''),
+    )
+  ) {
+    return refuse(MEASURE_CHANGED)
+  }
+  const errors: Errors = {}
+  for (const [i, s] of position.services.entries()) {
+    if (
+      s.banner &&
+      !poolsFor(lines[i], catalog.pools).some((p) => p.id === s.poolId)
+    ) {
+      errors[`services.${s.key}.pool`] = POOL_GONE
+    }
+  }
+  return { target, errors }
+}
+
+/** Выходов в заказе больше, чем можно; null — помещаются. */
+export function publicationsRefusal(positions: OrderPosition[]) {
+  const total = positions.reduce((n, p) => n + p.slots.length, 0)
+  return total > MAX_PUBLICATIONS
+    ? `Выходов в заказе — ${total}, а можно не больше ${MAX_PUBLICATIONS}`
+    : null
+}
+
 /** Находит позиции в прайсе и сверяет, что форма знала их состав. */
 export function resolveTargets(
   positions: OrderPosition[],
   catalog: OrderCatalog,
-  /** Что делать, если состав пакета сменился под открытой формой. */
-  advice = 'уберите позицию и добавьте её заново',
+  advice = KEEP_ADDING,
 ) {
   const errors: Errors = {}
   const resolved = positions.flatMap((position) => {
-    const { row, kind, id, quantity } = position
-    const format = catalog.formats.find((f) => f.id === id)
-    const pkg = catalog.packages.find((p) => p.id === id)
-    const target: Target | undefined =
-      kind === 'package'
-        ? pkg && { kind, pkg }
-        : format && { kind: 'format', format }
-    const refusal = orderRefusal(target, quantity)
-    if (!target || refusal) {
-      errors[`positions.${row}.${refusal?.field ?? 'target'}`] =
-        refusal?.message ?? 'Позиция не найдена'
-      return []
-    }
-    // Даты приходят по порядку состава: сменился состав — встали бы не туда.
-    const same = (a: { formatId: string }[], b: { format: OrderFormat }[]) =>
-      a.length === b.length && a.every((x, i) => x.formatId === b[i].format.id)
-    if (
-      !same(position.slots, publicationsOf(target, quantity)) ||
-      !same(position.services, servicesOf(target, quantity))
-    ) {
-      errors[`positions.${row}.target`] =
-        `Состав изменили, пока форма была открыта — ${advice}`
-      return []
-    }
-    // По прежнему счёту показов место посчитали бы неверно, а услуга, ставшая
-    // баннером, прошла бы без места.
-    const lines = servicesOf(target, quantity)
-    if (
-      position.services.some(
-        (s, i) => s.banner !== (lines[i].format.banner ?? ''),
-      )
-    ) {
-      errors[`positions.${row}.target`] = MEASURE_CHANGED
-      return []
-    }
-    for (const [i, s] of position.services.entries()) {
-      if (
-        s.banner &&
-        !poolsFor(lines[i], catalog.pools).some((p) => p.id === s.poolId)
-      ) {
-        errors[`services.${s.key}.pool`] = POOL_GONE
-      }
-    }
-    return [{ position, target }]
+    const found = resolveTarget(position, catalog, advice)
+    Object.assign(errors, found.errors)
+    return found.target ? [{ position, target: found.target }] : []
   })
-  const total = positions.reduce((n, p) => n + p.slots.length, 0)
-  if (total > MAX_PUBLICATIONS) {
-    errors.positions = `Выходов в заказе — ${total}, а можно не больше ${MAX_PUBLICATIONS}`
-  }
+  const tooMany = publicationsRefusal(positions)
+  if (tooMany) errors.positions = tooMany
   return Object.keys(errors).length
     ? { ok: false as const, errors }
     : { ok: true as const, positions: resolved }

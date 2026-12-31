@@ -31,22 +31,14 @@ import { requireRight } from '@/lib/auth'
 import { writeAs } from '@/lib/data/audit'
 import { dropFile } from '@/lib/blob'
 import { DUE_KEPT, removalKept } from '@/lib/clearance'
+import { blockText, isOver, overRefusal, overText } from '@/lib/channels'
+import { deviceOf, poolName } from '@/lib/banners'
 import {
-  blockText,
-  isOver,
-  overRefusal,
-  overText,
-  type ChannelIssue,
-} from '@/lib/channels'
-import { deviceOf, issueText, poolName } from '@/lib/banners'
-import {
-  bannerIssues,
   changedMeasures,
   keepsCapacity,
   keepsMeasures,
   lockPools,
   type Measured,
-  type PlannedBanner,
 } from '@/lib/data/banners'
 import {
   RULES_CHANGED,
@@ -54,12 +46,18 @@ import {
   isRuleBroken,
   keepsRules,
   lockChannels,
-  type Placed,
 } from '@/lib/data/channels'
 import { hasOverdue, isLateKept, keepsLate } from '@/lib/data/clearance'
 import { lockFormat } from '@/lib/data/formats'
-import { usedMaterials } from '@/lib/data/materials'
 import { keepsOffer, lockOffers, offerRefusal } from '@/lib/data/offers'
+import {
+  shortErrors,
+  takenErrors,
+  toPlaced,
+  toPlanned,
+  type NewBanner,
+  type Placement,
+} from '@/lib/data/availability'
 import { orderCatalog } from '@/lib/data/orderCatalog'
 import { visibleOrders } from '@/lib/data/clientScope'
 import { notYourClient } from '@/lib/data/ownership'
@@ -68,7 +66,7 @@ import { costsOn } from '@/lib/data/costs'
 import { lockContract, lockOrder, noUnseenMoney } from '@/lib/data/payments'
 import { formatDay } from '@/lib/dates'
 import { LEAD_MINUTES, bookingRule } from '@/lib/deadline'
-import { parseAttachedFile, type AttachedFile } from '@/lib/files'
+import { parseAttachedFile } from '@/lib/files'
 import {
   formatSum,
   isUniqueViolation,
@@ -85,12 +83,9 @@ import {
   publicationsOf,
   quote,
   readPositions,
-  repeatedSlots,
   resolveTargets,
   servicesOf,
   totalRefusal,
-  type OrderBanner,
-  type OrderFormat,
   type OrderPosition,
   type Quote,
   type Target,
@@ -106,6 +101,7 @@ function refresh() {
   revalidatePath('/today')
   revalidatePath('/calendar')
   revalidatePath('/orders')
+  revalidatePath('/orders/new')
   revalidatePath('/orders/plans')
   revalidatePath('/orders/plans/[id]', 'page')
   revalidatePath('/orders/finance')
@@ -121,6 +117,7 @@ function refresh() {
 async function savedOrder(requestKey: string, user: SessionUser) {
   const rows = await getDb()
     .select({
+      id: orders.id,
       number: orders.number,
       amount: orderItems.amount,
       publications: count(bookings.id),
@@ -134,6 +131,7 @@ async function savedOrder(requestKey: string, user: SessionUser) {
   const amount = rows.reduce((sum, r) => sum + Number(r.amount), 0)
   const publications = rows.reduce((sum, r) => sum + r.publications, 0)
   return {
+    id: rows[0].id,
     title: `Заказ № ${rows[0].number}`,
     about: `публикаций — ${publications}, ${formatSum(amount)}`,
   }
@@ -160,6 +158,7 @@ export async function createOrder(
     refresh()
     return {
       ok: true,
+      id: saved.id,
       message: `${saved.title} уже сохранён прошлой отправкой: ${saved.about}. Правки, внесённые после неё, в заказ не вошли`,
     }
   }
@@ -175,33 +174,10 @@ export async function createOrder(
   const saved = await savedOrder(requestKey, user)
   return {
     ok: true,
+    id: saved?.id,
     message: saved ? `${saved.title} оформлен: ${saved.about}` : undefined,
   }
 }
-
-/** Публикация заказа: к чему относится, где стоит и сколько стоит. */
-interface Placement {
-  id: string
-  key: number
-  itemId: string
-  format: OrderFormat
-  date: string
-  time: string
-  amount: number | null
-  file: AttachedFile | null
-  late: boolean
-  /** Чем публикация нарушает правила канала — с причиной или до неё. */
-  over?: ChannelIssue
-}
-
-const toPlaced = (p: Placement): Placed => ({
-  key: String(p.key),
-  id: p.id,
-  formatId: p.format.id,
-  date: p.date,
-  time: p.time,
-  allowed: !!p.over,
-})
 
 /** Позиция, готовая к записи. */
 interface NewItem {
@@ -210,20 +186,6 @@ interface NewItem {
   target: Target
   quote: Quote
 }
-
-/** Баннер, готовый к записи: `id` — его услуги. */
-type NewBanner = OrderBanner & { id: string }
-
-const toPlanned = (b: NewBanner): PlannedBanner => ({
-  key: String(b.key),
-  id: b.id,
-  formatId: b.formatId,
-  poolId: b.pool.id,
-  startDate: b.startDate,
-  endDate: b.endDate,
-  load: b.load,
-  viewability: b.pool.viewability,
-})
 
 /** Что записываем: позиции с публикациями и баннерами. */
 interface Contents {
@@ -469,28 +431,6 @@ async function checkPositions(
   return { items, placements, banners, reason, overReason }
 }
 
-/** Каким баннерам не хватает показов — у поля «Место» каждого. */
-async function shortErrors(banners: NewBanner[]): Promise<Errors> {
-  const issues = await bannerIssues(banners.map(toPlanned))
-  return Object.fromEntries(
-    banners.flatMap((b) => {
-      const issue = issues.get(String(b.key))
-      return issue
-        ? [
-            [
-              `services.${b.key}.pool`,
-              issueText(issue, {
-                units: b.units,
-                measure: b.measure,
-                viewability: b.pool.viewability,
-              }),
-            ],
-          ]
-        : []
-    }),
-  )
-}
-
 /** Позиции, услуги которых стали считать иначе, пока мы проверяли. */
 async function measureErrors(items: NewItem[]): Promise<Errors> {
   const changed = await changedMeasures(measuresOf(items))
@@ -534,51 +474,6 @@ async function save(
       : { error: 'Слоты заказа только что менялись. Отправьте его ещё раз' }
   }
   return null
-}
-
-/** Занятые слоты и файлы — у каждой публикации отдельно, все сразу. */
-async function takenErrors(placements: Placement[]): Promise<Errors> {
-  if (!placements.length) return {}
-  const unique = (list: string[]) => [...new Set(list)]
-  const [busy, used] = await Promise.all([
-    getDb()
-      .select({
-        formatId: bookings.formatId,
-        channel: bookings.channel,
-        date: bookings.date,
-        time: bookings.time,
-      })
-      .from(bookings)
-      .where(
-        and(
-          inArray(bookings.date, unique(placements.map((p) => p.date))),
-          inArray(bookings.time, unique(placements.map((p) => p.time))),
-        ),
-      ),
-    usedMaterials(placements.flatMap((p) => p.file?.pathname ?? [])),
-  ])
-  const errors: Errors = {}
-  for (const { key, format, date, time, file } of placements) {
-    const there = busy.filter((b) => b.date === date && b.time === time)
-    if (there.some((b) => b.formatId === format.id)) {
-      errors[`slots.${key}.time`] =
-        `Слот занят: ${format.name} на ${formatDay(date)} в ${time} уже забронирован`
-    } else if (
-      format.channel &&
-      there.some((b) => b.channel === format.channel)
-    ) {
-      errors[`slots.${key}.time`] =
-        `Канал занят: «${format.channel}» на ${formatDay(date)} в ${time} уже отдан другой публикации`
-    }
-    if (file && used.has(file.pathname)) {
-      errors[`slots.${key}.file`] =
-        'Этот файл уже приложен к другой брони — загрузите его заново'
-    }
-  }
-  for (const [key, message] of repeatedSlots(placements)) {
-    errors[`slots.${key}.time`] ??= message
-  }
-  return errors
 }
 
 /** Без суммы позиция сюда не доходит; 0 вместо неё не пишем. */
